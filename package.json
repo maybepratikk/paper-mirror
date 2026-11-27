@@ -1,0 +1,19 @@
+{
+  "name": "paper-mirror",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Trusted-LAN Paper window mirroring for macOS",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "build": "npm run build -w @paper-mirror/protocol && npm run build -w @paper-mirror/shared && npm run build -w @paper-mirror/viewer && npm run build -w @paper-mirror/desktop",
+    "dev": "node apps/mirror/index.mjs",
+    "start": "node apps/mirror/index.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "npm run typecheck -ws --if-present",
+    "package:mac": "npm run package:mac -w @paper-mirror/desktop"
+  },
+  "dependencies": { "@babel/parser": "7.29.15", "qrcode": "1.5.4", "react": "19.3.1", "react-dom": "19.3.1" },
+  "devDependencies": { "@types/node": "22.18.12", "typescript": "7.0.2", "vitest": "4.0.15" },
+  "engines": { "node": ">=22" }
+}

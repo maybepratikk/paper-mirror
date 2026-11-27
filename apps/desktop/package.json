@@ -1,0 +1,24 @@
+{
+  "name": "@paper-mirror/desktop", "version": "0.1.0", "private": true, "type": "module", "main": "dist/main/index.js",
+  "scripts": {
+    "build": "vite build --config vite.config.ts && tsup src/main/index.ts --format esm --platform node --external electron --out-dir dist/main --clean && tsup src/preload/index.ts --format cjs --platform node --external electron --out-dir dist/preload --clean",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "electron .",
+    "dev": "npm run build && electron .",
+    "package:mac": "npm run build && electron-builder --mac --arm64"
+  },
+  "dependencies": {
+    "@paper-mirror/protocol": "0.1.0", "@paper-mirror/shared": "0.1.0", "mime-types": "3.0.2", "qrcode": "1.5.4", "react": "19.3.1", "react-dom": "19.3.1", "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/mime-types": "3.0.1", "@types/qrcode": "1.5.6", "@types/react": "19.2.7", "@types/react-dom": "19.2.3", "@types/ws": "8.18.1",
+    "@vitejs/plugin-react": "5.1.2", "electron": "45.5.0", "electron-builder": "26.0.12", "tsup": "8.5.1", "vite": "7.3.8"
+  },
+  "build": {
+    "appId": "design.paper.mirror", "productName": "Paper Mirror", "asar": true,
+    "files": ["dist/**/*", "package.json"],
+    "extraResources": [{ "from": "../viewer/dist", "to": "viewer" }],
+    "mac": { "category": "public.app-category.graphics-design", "target": "dmg", "hardenedRuntime": true, "entitlements": "entitlements.mac.plist", "entitlementsInherit": "entitlements.mac.plist" },
+    "dmg": { "sign": false }
+  }
+}
