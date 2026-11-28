@@ -107,11 +107,13 @@ This stops the helper, removes the login item, and deletes its folder.
 
 ## Project status
 
-Paper Mirror is new. Everything below has been tested except Windows:
+Paper Mirror is new. Here is what has been tested:
 
 | | Status |
 |---|---|
 | Desktop preview with real Paper | Tested |
+| `npx paper-mirror` on macOS | Tested |
+| `npx paper-mirror install` across a restart, and updates from npm | **Not yet tested** |
 | "Just this time" on macOS, including the private Node.js download | Tested |
 | Helper self-update and launcher restart on macOS | Tested |
 | macOS login item across a real restart | Tested |

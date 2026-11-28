@@ -63,7 +63,7 @@ api/                    Vercel functions
   _lib/scripts.js       the Mac and Windows script templates
   _lib/store.js         Upstash REST client and the in-memory store
 bridge/                 the helper (bundled into web/dist/bridge.mjs)
-  cli.mjs               command line: run, --background, --install
+  cli.mjs               command line: run (with --site, or on its own from npm), install, uninstall, --background
   service.mjs           local HTTP server, origin checks, event stream, refresh state
   watcher.mjs           decides when to read Paper (Saver and Live modes), only while a viewer is connected
   paper.mjs             Paper MCP client (JSON-RPC over HTTP, SSE responses), free vs counted calls
@@ -80,8 +80,9 @@ web/                    the site's pages
   src/phone.js          phone page logic: poll the relay
   src/relay-codec.js    gzip/base64 and random ids
   src/toolbar.js        draggable toolbar
+npm/README.md           README of the npm package
 scripts/
-  build.mjs             builds web/dist (esbuild), injects CSP, bundles bridge.mjs
+  build.mjs             builds web/dist (esbuild), injects CSP, bundles bridge.mjs, writes the npm package
   dev.mjs               local Vercel stand-in
 tests/                  Vitest tests
 vercel.json             build settings, rewrites, headers
@@ -96,6 +97,16 @@ vercel.json             build settings, rewrites, headers
 3. Writes `index.html` and `phone.html` with a `Content-Security-Policy` meta tag. The policy includes the hashes of the scripts rendered frames are allowed to run.
 4. Bundles `bridge/cli.mjs` and its dependencies (Babel parser, React's server renderer) into one file, `web/dist/bridge.mjs`, with the local page embedded. The first line must stay `#!/usr/bin/env node`: the launchers check for it before replacing the helper.
 5. Writes `THIRD-PARTY-NOTICES.txt` with the licence of every npm package in those bundles, and appends the same text to `bridge.mjs` as a comment. The build fails if a bundled package has no licence file.
+6. Writes the npm package to `web/dist/npm/`: `bridge.mjs`, a `package.json` with no dependencies and the version from the root `package.json`, `npm/README.md`, the licence and the notices.
+
+## Publishing to npm
+
+1. Raise `"version"` in the root `package.json`. npm never accepts the same version twice.
+2. Commit and push.
+3. Run `npm run build`, then `npm publish web/dist/npm`. Check first with `--dry-run`: it should list 5 files.
+4. npm may take a few minutes to process a release. `npm view paper-mirror version` shows when it's live.
+
+Installed npm helpers pick up the new version within 6 hours. Test with `npx paper-mirror@latest` from outside this repository.
 
 ## Tests
 
@@ -130,6 +141,7 @@ Run this before a release. Note which of these you could check.
 - [ ] Chrome's local network prompt, Firefox, and Safari via `localhost:47831`
 
 **Install**
+- [ ] npm: `npx paper-mirror` opens localhost, `install` survives closing the terminal and a restart, `uninstall` removes everything
 - [ ] macOS login item: notice shown, survives a restart, uninstall removes everything
 - [ ] Redeploy → installed helper updates (kickstart on Mac, or wait for the check)
 - [ ] Windows: scheduled task created as a standard user, survives a restart, uninstall removes everything

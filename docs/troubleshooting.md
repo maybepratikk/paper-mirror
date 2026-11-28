@@ -83,7 +83,18 @@ Paper answered, but the export failed or wasn't static markup.
 
 **Windows: a window flashes at sign-in**: the launcher starts hidden, but Windows may briefly show a PowerShell window. It closes by itself.
 
+## npx: "could not determine executable to run"
+
+- **You're inside a copy of this repository.** Its own `package.json` is also named `paper-mirror`, so npx looks there. Run `cd ~` first.
+- **npx cached an old or placeholder version.** Run `npx paper-mirror@latest`. If it still fails, clear npx's cache with `rm -rf ~/.npm/_npx` and try again.
+
+## The localhost page stops when I close the terminal
+
+That's "just this time". Run `npx paper-mirror install` to keep the helper running and start it at login.
+
 ## Port 47831 is in use
+
+"Paper Mirror is already running for a different setup" means a helper is running for a Vercel site while you started one from npm (or the other way round). Only one can run. Uninstall the one you don't want (`npx paper-mirror uninstall` removes either), then start again.
 
 "Port 47831 is used by another app" means another program is using the port. That's very likely an older Paper Mirror (for example the earlier menu bar app) or a second copy. Quit it and try again.
 

@@ -1,6 +1,52 @@
 # Getting started
 
-This guide takes you from nothing to a live preview of your Paper frame in your browser. It takes about 10 minutes, once. After that, you just open a bookmark.
+This guide takes you from nothing to a live preview of your Paper frame in your browser. There are two ways to set it up. Both use the same helper, and after setup you just open a bookmark.
+
+| | From npm | Your own copy on Vercel |
+|---|---|---|
+| Setup | One command, about a minute | Fork, deploy, then one line, about 10 minutes |
+| Needs | Node.js 22 or newer | A GitHub and a Vercel account |
+| Your mirror page | `http://localhost:47831` | Your own `https://…vercel.app` address |
+| Updates come from | npm | Your site |
+| When the helper isn't running | The browser shows "can't connect" | Your site shows a setup page with the line to run |
+
+---
+
+## The quick way: from npm
+
+You need [Paper Desktop](https://paper.design), [Node.js](https://nodejs.org) 22 or newer, and any browser.
+
+**Try it.** In Terminal (Mac) or PowerShell (Windows):
+
+```bash
+npx paper-mirror
+```
+
+Your browser opens `http://localhost:47831`. Open a file in Paper and select a frame. The helper runs until you close the terminal window.
+
+**Keep it running.** To have the helper start by itself whenever you log in:
+
+```bash
+npx paper-mirror install
+```
+
+Then pin or bookmark `http://localhost:47831`. You won't need the terminal again. macOS may show a "Background Items Added" notice: that's the helper.
+
+**Remove it:**
+
+```bash
+npx paper-mirror uninstall
+```
+
+Installed this way, the helper updates itself from npm when it starts and every 6 hours (never while a mirror tab is open). Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
+
+> Run `npx` from any folder except a copy of this repository. Inside it, npx finds the repository's own `package.json` instead of the published package.
+
+The rest of this guide sets up your own copy on Vercel.
+
+---
+
+## Your own copy on Vercel
 
 **You need**
 
@@ -150,6 +196,8 @@ On Windows, sign out and back in, or restart.
 ---
 
 ## Removing the helper
+
+Installed from npm? Run `npx paper-mirror uninstall`. It runs the same uninstaller as the lines below.
 
 The setup page has these lines under **Remove the helper**. Each one stops the helper, removes the login item, and deletes the helper's folder, including its copy of Node.js.
 

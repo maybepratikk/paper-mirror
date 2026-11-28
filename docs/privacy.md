@@ -1,6 +1,6 @@
 # Privacy
 
-Paper Mirror is self-hosted. There's no Paper Mirror company, server, or account. Your designs only go to places you control, and only when you use the feature that needs them.
+Paper Mirror runs on your computer, from npm or from your own Vercel site. There's no Paper Mirror company, server, or account. Your designs only go to places you control, and only when you use the feature that needs them.
 
 ## Where your design goes
 
@@ -49,6 +49,7 @@ Vercel keeps standard request logs for your project (time, path, status, and sim
 |---|---|---|
 | Your mirror site (Vercel) | When you open the mirror; the helper downloads itself at each start and checks for updates every 6 hours | Your IP address and standard request details. Never your designs. |
 | nodejs.org | Once, when the start command downloads Node.js | Your IP address |
+| npm (`registry.npmjs.org`) | npm installs only: when you run `npx paper-mirror`, at each login, and every 6 hours to check for updates | Your IP address and the package name. Never your designs. |
 | Bunny Fonts | When a frame uses web fonts | The viewer's IP address and the font names |
 | Paper (`app.paper.design/file-assets/`, `shaders.paper.design`) | When a frame contains images or shader images | The viewer's IP address and which images |
 

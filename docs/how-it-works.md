@@ -16,6 +16,8 @@ flowchart LR
 - **Your mirror tab** shows the frame.
 - **Your Vercel site** serves the mirror page, the helper and the install scripts. Your frames never go to it.
 
+Installed from npm (`npx paper-mirror`), there's no Vercel site: the helper serves the mirror page itself at `http://localhost:47831` and comes from the [`paper-mirror`](https://www.npmjs.com/package/paper-mirror) package. Everything else on this page is the same.
+
 ## Why a helper is needed
 
 Paper's MCP server deliberately rejects requests that come from web pages. Any request carrying a browser `Origin` header gets `403 Browser requests not allowed`. That's a good protection: without it, any website you visit could read your design files.
@@ -144,6 +146,14 @@ This is a best-effort reading of the layout, not a full responsive design. Check
 
 ## How the helper is installed and kept up to date
 
+### From npm
+
+The npm package is the same single file, `bridge.mjs`, with no dependencies.
+
+- `npx paper-mirror` starts it with no site. It then answers only its own page at `localhost:47831` and opens that page in your browser.
+- `npx paper-mirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command.
+- `npx paper-mirror uninstall` runs the folder's uninstaller.
+
 ### The one-line scripts
 
 Both the Mac (`sh`) and Windows (PowerShell) scripts do the same thing:
@@ -174,7 +184,9 @@ The Mac script wraps everything in a function that runs only on its last line, s
 
 ### Updates
 
-The launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
+**npm installs:** the launcher runs `npm pack paper-mirror@latest` at each start, which downloads the package and checks it against the registry's integrity hash, then takes `bridge.mjs` out of it. While running, the helper asks the npm registry for the latest version every 6 hours and restarts to update the same way as below.
+
+**Vercel installs:** the launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
 
 While running, the helper checks your site every 6 hours. If `bridge.mjs` changed and no mirror tab is open, it exits with a special code (75), and the launcher downloads the new version and starts it again. If a tab is open, it waits and checks again in 10 minutes.
 
@@ -191,5 +203,5 @@ Only one helper can use port 47831.
 - **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver, colour-only edits show when you come back to the tab or press <kbd>R</kbd>.
 - **Screenshots:** layers shown as screenshots are images (not selectable text), and Paper can only capture frames on the page that's open in Paper.
 - **Frame size:** Paper exports over 4 MB are refused.
-- **One site per helper:** a helper only answers the site it was installed for. Several people can each install a helper for the same site on their own computers.
+- **One site per helper:** a helper only answers the site it was installed for (or, from npm, only its own `localhost` page). Several people can each install a helper for the same site on their own computers.
 - **Interactivity:** the preview is static. Buttons and inputs render as they look in Paper, but nothing happens when you click them.

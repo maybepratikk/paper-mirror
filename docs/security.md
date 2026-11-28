@@ -16,6 +16,8 @@ When you install Paper Mirror, you're trusting:
 6. **Paper's shader package** (`@paper-design/shaders-react`, Apache-2.0), bundled into your site at build time and pinned to an exact version. Frames with shaders run it inside the sandboxed preview, allowed by its exact hash.
 7. **The npm packages in `package-lock.json`** (React, Babel's parser, esbuild and the rest), fetched from npm at build time and pinned with integrity hashes. Babel's parser reads Paper's export inside the helper.
 
+**Installed from npm instead,** you trust the `paper-mirror` package on npm and whoever can publish it (the maintainer's npm account), in place of 1 to 3 above. Node.js is your own install. Installed helpers update from npm, so a new release reaches them within hours. Check the [package page](https://www.npmjs.com/package/paper-mirror) and its source on GitHub before installing.
+
 There's no central Paper Mirror server, no account system, and no third party between you and your own deployment.
 
 ## Protections
@@ -28,7 +30,7 @@ The helper binds to `127.0.0.1`, the loopback address. Other devices on your Wi-
 
 A web page you visit could try to talk to `127.0.0.1:47831`. The helper blocks that:
 
-- **Origin check:** browsers attach an `Origin` header to cross-site requests, and pages can't fake it. The helper only accepts your site's origin (and its own `localhost:47831` page). Anything else gets `403`.
+- **Origin check:** browsers attach an `Origin` header to cross-site requests, and pages can't fake it. The helper only accepts your site's origin (and its own `localhost:47831` page). Run from npm, it has no site and accepts only its own page. Anything else gets `403`.
 - **No-Origin requests from other sites:** some requests (like an `<img>` or `<script>` tag) carry no `Origin`. The helper checks the browser's `Sec-Fetch-Site` header and refuses those requests when they come from another site. Without this, a hostile page could keep a connection open and make the helper read Paper in the background, even though it couldn't see the result.
 - **DNS rebinding:** an attacker's domain could be made to point at `127.0.0.1`. The helper rejects any request whose `Host` isn't `127.0.0.1:47831` or `localhost:47831`.
 - **CORS:** the helper only sends `Access-Control-Allow-Origin` for your site, so no other page can read its responses.
@@ -77,6 +79,10 @@ This keeps everyone current, but it means **whoever controls your site's address
 
 **Uninstall the helper on every computer before you delete the Vercel project.** Once a `*.vercel.app` name is free, someone else could claim it and serve their own `bridge.mjs` to helpers that are still installed. The same goes for a custom domain you let expire.
 
+### npm installs update from npm
+
+Helpers installed with `npx paper-mirror install` take each new release of the `paper-mirror` package. Whoever can publish that package controls the code those helpers run. To stay on a version you've reviewed, use the Vercel route with your own fork instead.
+
 ### The checksum comes from the same place as Node.js
 
 The Node.js checksum is fetched from nodejs.org over HTTPS, the same source as the download. It protects against corrupted or tampered downloads in transit, but not against nodejs.org itself being compromised.
@@ -91,7 +97,7 @@ Chrome and Edge ask before letting a website reach devices on your local network
 
 ## Hardening checklist
 
-- [ ] Turn on two-factor authentication for GitHub and Vercel.
+- [ ] Turn on two-factor authentication for GitHub and Vercel (and npm, if you publish your own package).
 - [ ] Keep your fork private if you change it in ways you don't want public.
 - [ ] Review changes before syncing your fork with upstream.
 - [ ] Uninstall the helper on every computer before deleting your Vercel project or domain.
