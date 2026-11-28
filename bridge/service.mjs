@@ -1,9 +1,9 @@
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
-import { followFrame } from './active-frame.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 import { PaperClient } from './paper.mjs';
-import { RefreshLoop } from './refresh-loop.mjs';
-import { frameKeyHash } from './render.mjs';
+import { frameKeyHash, scriptHash } from './render.mjs';
+import { createStore } from './store.mjs';
+import { Watcher } from './watcher.mjs';
 
 export const PORT = 47831;
 const PING_MS = 15_000;
@@ -16,77 +16,45 @@ function normalizeSite(site) {
 
 // The bridge is the only process that talks to Paper. Browsers reach it on
 // 127.0.0.1 only, and only from the site(s) it was started for.
-export function createBridge({ sites = [], interval = 10, paperFactory, assets = new Map(), version = 'dev', log = () => {} } = {}) {
-  if (!Number.isFinite(interval) || interval < 2 || interval > 300) throw new Error('Choose an interval from 2 to 300 seconds.');
+export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {} } = {}) {
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
-  const viewers = new Set();
-  const loop = new RefreshLoop(update, interval * 1000);
-  const paper = paperFactory ? paperFactory(loop.allowed) : new PaperClient(loop.allowed);
-  let connected = false;
-  let preview = { state: 'waiting' };
-  let activeFrame = null;
+  const viewers = new Map(); // connection id -> response
+  let watcher;
+  const allowed = () => watcher?.allowed() ?? false;
+  const onCall = () => store.recordCall();
+  // Shader frames load /shader-runtime.js from whichever page shows them.
+  const runtimeAsset = assets.get('/shader-runtime.js');
+  const runtimeHash = runtimeAsset ? scriptHash(runtimeAsset.bytes.toString('utf8')) : null;
+  const paperOptions = { onCall, scriptOrigins: [...allowedOrigins], runtimeHash };
+  const paper = paperFactory ? paperFactory(allowed, paperOptions) : new PaperClient(allowed, paperOptions);
+  let frame = null; // { etag, html }
   let server;
   let port = PORT;
-
-  const status = () => ({ state: preview.state, paused: loop.paused, interval });
 
   function send(res, event, data) {
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   }
 
   function broadcast(event, data) {
-    for (const res of viewers) send(res, event, data);
+    for (const res of viewers.values()) send(res, event, data);
   }
 
-  function setState(state) {
-    if (preview.state === state) return;
-    preview = { state };
-    broadcast('state', status());
-  }
-
-  function publish(html) {
+  function setFrame(html) {
     const etag = createHash('sha256').update(html).digest('base64url').slice(0, 22);
-    const changed = preview.etag !== etag;
-    const stateChanged = preview.state !== 'ready';
-    preview = { state: 'ready', html, etag, fileId: activeFrame.fileId, nodeId: activeFrame.nodeId };
-    if (stateChanged) broadcast('state', status());
-    if (changed) broadcast('frame', { etag, html });
+    if (frame?.etag === etag) return false;
+    frame = { etag, html };
+    return true;
   }
 
-  async function refresh() {
-    if (!connected) {
-      await paper.connect();
-      connected = true;
-    }
-    const selection = await paper.selection();
-    activeFrame = await followFrame(activeFrame, selection, (fileId, nodeId) => paper.node(fileId, nodeId).catch(() => null));
-    if (!activeFrame) { setState('select'); return; }
-    const { fileId, nodeId } = activeFrame;
-    if (preview.fileId !== fileId || preview.nodeId !== nodeId) setState('rendering');
-    const dimensions = selection.selectedNodes.find((node) => node.id === nodeId) ?? await paper.node(fileId, nodeId);
-    if (!dimensions) { activeFrame = null; setState('select'); return; }
-    const { html } = await paper.render({ fileId, nodeId, width: dimensions.width, height: dimensions.height, tokenHash: selection.tokenHash });
-    const current = await paper.selection();
-    if (current.fileId !== fileId) { activeFrame = null; setState('select'); return; }
-    if (loop.allowed()) publish(html);
-  }
-
-  async function update() {
-    try {
-      await refresh();
-    } catch {
-      if (!loop.allowed()) return;
-      if (connected) {
-        // Paper may have restarted or dropped the MCP session. Reconnect once.
-        connected = false;
-        try { await refresh(); return; } catch { if (!loop.allowed()) return; }
-      }
-      connected = false;
-      setState(preview.state === 'waiting' || preview.state === 'open-paper' ? 'open-paper' : 'unavailable');
-    }
-  }
+  watcher = new Watcher({
+    paper, store, log,
+    mode: store.settings?.().mode,
+    onStatus: (status) => broadcast('state', status),
+    onFrame: ({ html }) => { if (setFrame(html)) broadcast('frame', frame); },
+  });
+  if (watcher.frame) setFrame(watcher.frame.html);
 
   function corsHeaders(origin) {
     return origin && allowedOrigins.has(origin)
@@ -96,12 +64,12 @@ export function createBridge({ sites = [], interval = 10, paperFactory, assets =
 
   function csp() {
     const relays = siteOrigins.join(' ');
-    return `default-src 'none'; script-src 'self' ${frameKeyHash}; style-src 'self' 'unsafe-inline'; font-src 'self'; `
-      + `img-src 'self' data: https://app.paper.design/file-assets/; connect-src 'self' ${relays}; frame-src 'self' about:; `
+    return `default-src 'none'; script-src 'self' ${frameKeyHash}${runtimeHash ? ' ' + runtimeHash : ''}; style-src 'self' 'unsafe-inline' https://fonts.bunny.net; font-src 'self' https://fonts.bunny.net; `
+      + `img-src 'self' data: blob: https://app.paper.design/file-assets/ https://shaders.paper.design/; connect-src 'self' ${relays}; frame-src 'self' about:; `
       + `frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
   }
 
-  function openEvents(req, res, cors) {
+  function openEvents(req, res, cors, url) {
     res.writeHead(200, {
       ...cors,
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -110,25 +78,34 @@ export function createBridge({ sites = [], interval = 10, paperFactory, assets =
       'X-Accel-Buffering': 'no',
     });
     res.write('retry: 2000\n\n');
+    const given = url.searchParams.get('c');
+    const id = given && /^[\w-]{8,64}$/.test(given) && !viewers.has(given) ? given : randomUUID();
     const wasIdle = viewers.size === 0;
-    viewers.add(res);
-    send(res, 'state', status());
-    if (preview.state === 'ready') send(res, 'frame', { etag: preview.etag, html: preview.html });
+    viewers.set(id, res);
+    send(res, 'state', watcher.status());
+    if (frame) send(res, 'frame', frame);
     const ping = setInterval(() => send(res, 'ping', { at: Date.now() }), PING_MS);
-    if (wasIdle) {
-      log('A preview tab is open. Reading your selection from Paper.');
-      loop.setActive(true);
-    }
+    if (wasIdle) log('A preview tab is open. Watching Paper.');
+    watcher.addViewer(id, url.searchParams.get('visible') !== '0');
     req.on('close', () => {
       clearInterval(ping);
-      viewers.delete(res);
-      if (viewers.size === 0) {
-        loop.setActive(false);
-        // Opening the link again starts a fresh live session.
-        if (loop.paused) loop.resume();
-        log('No preview tabs are open. Paper Mirror stopped reading from Paper.');
-      }
+      viewers.delete(id);
+      watcher.removeViewer(id);
+      if (viewers.size === 0) log('No preview tabs are open. Paper Mirror stopped reading from Paper.');
     });
+  }
+
+  function control(action, url) {
+    switch (action) {
+      case 'pause': watcher.pause(); return true;
+      case 'resume': watcher.resume(); return true;
+      case 'refresh': watcher.refresh(); return true;
+      case 'mode': watcher.setMode(url.searchParams.get('m')); return true;
+      case 'view':
+        watcher.view(url.searchParams.get('c') ?? '', { visible: url.searchParams.get('visible') === '1', returned: url.searchParams.get('returned') === '1' });
+        return true;
+      default: return null;
+    }
   }
 
   function handler(req, res) {
@@ -174,16 +151,15 @@ export function createBridge({ sites = [], interval = 10, paperFactory, assets =
 
     if (url.pathname === '/events') {
       if (req.method !== 'GET') { res.writeHead(405, cors).end(); return; }
-      openEvents(req, res, cors);
+      openEvents(req, res, cors, url);
       return;
     }
 
-    if (url.pathname === '/control/pause' || url.pathname === '/control/resume') {
+    if (url.pathname.startsWith('/control/')) {
       if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
-      if (url.pathname.endsWith('/pause')) loop.pause();
-      else loop.resume();
-      broadcast('state', status());
-      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(status()));
+      const result = control(url.pathname.slice('/control/'.length), url);
+      if (result === null) { res.writeHead(404, cors).end(); return; }
+      res.writeHead(result ? 200 : 409, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(watcher.status()));
       return;
     }
 
@@ -196,7 +172,8 @@ export function createBridge({ sites = [], interval = 10, paperFactory, assets =
   }
 
   return {
-    get paused() { return loop.paused; },
+    get paused() { return watcher.paused; },
+    get watcher() { return watcher; },
     get viewers() { return viewers.size; },
     get port() { return port; },
     async listen(listenPort = PORT) {
@@ -209,8 +186,9 @@ export function createBridge({ sites = [], interval = 10, paperFactory, assets =
       return port;
     },
     async close() {
-      loop.setActive(false);
-      for (const res of viewers) res.end();
+      for (const id of [...viewers.keys()]) watcher.removeViewer(id);
+      store.flush?.();
+      for (const res of viewers.values()) res.end();
       viewers.clear();
       if (!server) return;
       server.closeAllConnections();

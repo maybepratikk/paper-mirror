@@ -12,24 +12,27 @@ function fakePaper(canRead) {
   return {
     calls,
     async connect() { guard('connect'); },
+    async basicInfo() {
+      guard('basic');
+      return { fileId: 'file', pageId: 'p', tokenHash: 't', nodeCount: 3, tokens: [], artboards: [{ id: 'frame', name: 'Home', width: 390, height: 844, childCount: 1 }] };
+    },
     async selection() {
       guard('selection');
-      return { fileId: 'file', selectedNodes: [{ id: 'frame', component: 'Frame', width: 390, height: 844 }], tokenHash: 't' };
+      return { fileId: 'file', selectedNodes: [{ id: 'frame', component: 'Frame', artboardId: null, width: 390, height: 844 }] };
     },
-    async node() { guard('node'); return null; },
     async render() { guard('render'); return { html: '<!doctype html><p>Hi</p>' }; },
   };
 }
 
 async function start() {
   let paper;
-  bridge = createBridge({ sites: [site], interval: 5, paperFactory: (canRead) => (paper = fakePaper(canRead)) });
+  bridge = createBridge({ sites: [site], paperFactory: (canRead) => (paper = fakePaper(canRead)) });
   const port = await bridge.listen(0);
   return { port, paper, base: `http://127.0.0.1:${port}` };
 }
 
 // Reads server-sent events until `count` events arrive, then closes the stream.
-function readEvents(port, count, headers = { Origin: site }) {
+function readEvents(port, count, headers = { Origin: site }, until = (_event) => false) {
   return new Promise((resolve, reject) => {
     const events = [];
     const req = request({ host: '127.0.0.1', port, path: '/events', headers }, (res) => {
@@ -44,7 +47,7 @@ function readEvents(port, count, headers = { Origin: site }) {
           const event = /^event: (.*)$/m.exec(block)?.[1];
           const data = /^data: (.*)$/m.exec(block)?.[1];
           if (event) events.push({ event, data: JSON.parse(data) });
-          if (events.length >= count) {
+          if (events.length >= count || (event && until(event))) {
             resolve({ status: 200, events, cors: res.headers['access-control-allow-origin'] });
             req.destroy();
             return;
@@ -82,15 +85,17 @@ describe('bridge', () => {
   it('reads Paper only while a preview tab is connected', async () => {
     const { port, paper } = await start();
     expect(paper.calls).toEqual([]);
-    const { events, cors } = await readEvents(port, 4);
+    const { events, cors } = await readEvents(port, 50, undefined, (event) => event === 'frame');
     expect(cors).toBe(site);
-    expect(events.map((e) => [e.event, e.data.state])).toEqual([['state', 'waiting'], ['state', 'rendering'], ['state', 'ready'], ['frame', undefined]]);
-    expect(events[3].data.html).toContain('<p>Hi</p>');
+    const frame = events.find((e) => e.event === 'frame');
+    expect(frame.data.html).toContain('<p>Hi</p>');
+    expect(events.at(-1).event).toBe('frame');
     await vi.waitFor(() => expect(bridge.viewers).toBe(0));
     const callsAfterClose = paper.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(paper.calls.length).toBe(callsAfterClose);
-    expect(paper.calls.slice(0, 3)).toEqual(['connect', 'selection', 'render']);
+    expect(paper.calls.slice(0, 4)).toEqual(['connect', 'basic', 'selection', 'basic']);
+    expect(paper.calls).toContain('render');
   });
 
   it('pauses and resumes for the allowed site', async () => {

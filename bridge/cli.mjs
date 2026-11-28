@@ -5,13 +5,13 @@ import { dirname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createBridge, PORT } from './service.mjs';
 import { loadAssets } from './assets.mjs';
+import { createStore, defaultDataDir } from './store.mjs';
 import { install, UPDATE_EXIT_CODE } from './install.mjs';
 
 const version = typeof PAPER_MIRROR_VERSION === 'string' ? PAPER_MIRROR_VERSION : 'dev';
 const { values } = parseArgs({
   options: {
     site: { type: 'string', multiple: true, default: [] },
-    interval: { type: 'string', default: '10' },
     install: { type: 'boolean', default: false },
     background: { type: 'boolean', default: false },
   },
@@ -48,7 +48,7 @@ if (values.install) {
 
 let bridge;
 try {
-  bridge = createBridge({ sites, interval: Number(values.interval), assets: await loadAssets(), version, log: say });
+  bridge = createBridge({ sites, store: createStore(defaultDataDir()), assets: await loadAssets(), version, log: say });
 } catch (error) {
   say(error.message);
   process.exit(1);
