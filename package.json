@@ -2,6 +2,7 @@
   "name": "paper-mirror",
   "version": "0.3.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Live browser preview of a Paper frame on desktop and phone, self-hosted on Vercel",
   "scripts": {

@@ -91,10 +91,11 @@ vercel.json             build settings, rewrites, headers
 
 `npm run build` (also what Vercel runs):
 
-1. Bundles `web/src/app.js` and `web/src/phone.js` for the browser.
+1. Bundles `web/src/app.js` and `web/src/phone.js` for the browser, and `web/src/shader-runtime.js` (Paper's shader package) on its own.
 2. Copies the CSS and the Inter font.
-3. Writes `index.html` and `phone.html` with a `Content-Security-Policy` meta tag. The policy includes a hash of the one inline script that rendered frames are allowed to run.
+3. Writes `index.html` and `phone.html` with a `Content-Security-Policy` meta tag. The policy includes the hashes of the scripts rendered frames are allowed to run.
 4. Bundles `bridge/cli.mjs` and its dependencies (Babel parser, React's server renderer) into one file, `web/dist/bridge.mjs`, with the local page embedded. The first line must stay `#!/usr/bin/env node`: the launchers check for it before replacing the helper.
+5. Writes `THIRD-PARTY-NOTICES.txt` with the licence of every npm package in those bundles, and appends the same text to `bridge.mjs` as a comment. The build fails if a bundled package has no licence file.
 
 ## Tests
 

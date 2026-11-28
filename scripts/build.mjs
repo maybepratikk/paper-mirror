@@ -1,7 +1,7 @@
 // Builds the static site (web/dist) that Vercel serves, including bridge.mjs:
 // the single-file helper the start scripts download and run with Node.js.
 import { build } from 'esbuild';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LOCAL_FILES } from '../bridge/assets.mjs';
 import { pageCsp, scriptHash } from '../bridge/render.mjs';
@@ -10,55 +10,88 @@ import { PORT } from '../bridge/service.mjs';
 const root = new URL('../', import.meta.url);
 const at = (path) => fileURLToPath(new URL(path, root));
 
+// The npm packages esbuild bundled into an output, from its metafile.
+function bundledPackages(metafile) {
+  const packages = new Set();
+  for (const input of Object.keys(metafile.inputs)) {
+    const match = input.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//);
+    if (match) packages.add(match[1]);
+  }
+  return packages;
+}
+
+// Bundling strips the licence comments, so every bundled package's licence
+// (and NOTICE) goes into one file. A package without a licence file fails the build.
+async function noticesFor(packages) {
+  const sections = [];
+  for (const name of [...packages].sort()) {
+    const dir = at('node_modules/' + name + '/');
+    const { version, license } = JSON.parse(await readFile(dir + 'package.json', 'utf8'));
+    const files = (await readdir(dir)).filter((file) => /^(licen[cs]e|notice)(\.(md|txt))?$/i.test(file)).sort();
+    if (!files.some((file) => /^licen/i.test(file))) throw new Error(`No licence file found for ${name}`);
+    const texts = await Promise.all(files.map((file) => readFile(dir + file, 'utf8')));
+    sections.push(`== ${name} ${version} (${license}) ==\n\n${texts.map((text) => text.trim()).join('\n\n')}`);
+  }
+  return `Third-party software in Paper Mirror
+
+Paper Mirror is MIT licensed. It bundles these packages, which keep their own
+licences. The Inter font and Lucide icons ship with their licences in
+Inter-LICENSE.txt and Lucide-LICENSE.txt.
+
+${sections.join('\n\n')}
+`;
+}
 
 export async function buildAll({ quiet = false } = {}) {
   const { version } = JSON.parse(await readFile(at('package.json'), 'utf8'));
   await rm(at('web/dist'), { recursive: true, force: true });
   await mkdir(at('web/dist'), { recursive: true });
 
-  await build({
+  const pages = await build({
     entryPoints: { app: at('web/src/app.js'), phone: at('web/src/phone.js') },
     outdir: at('web/dist'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
-    minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info',
+    minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info', metafile: true,
   });
   // Shader frames load this separately, so frames stay small (it's ~150 KB gzipped).
-  await build({
+  const shaderRuntime = await build({
     entryPoints: { 'shader-runtime': at('web/src/shader-runtime.js') },
     outdir: at('web/dist'), bundle: true, format: 'iife', platform: 'browser', target: 'es2022',
-    minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info',
+    minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info', metafile: true,
     define: { 'process.env.NODE_ENV': '"production"' },
   });
   for (const file of ['style.css', 'InterVariable.ttf', 'Inter-LICENSE.txt', 'Lucide-LICENSE.txt']) {
     await copyFile(at('web/' + file), at('web/dist/' + file));
   }
-  // @paper-design/shaders(-react) is Apache-2.0: ship its license with the bundle.
-  const shaderNotices = await Promise.all(['LICENSE', 'NOTICE'].map((name) => readFile(at('node_modules/@paper-design/shaders-react/' + name), 'utf8')));
-  await writeFile(at('web/dist/Paper-Shaders-LICENSE.txt'), shaderNotices.join('\n\n'));
   // Vercel pages carry their CSP in a meta tag. The bridge's local copy gets
   // its CSP from a header instead, because it must allow the relay site.
   const runtimeHash = scriptHash(await readFile(at('web/dist/shader-runtime.js'), 'utf8'));
-  const pages = {};
+  const templates = {};
   for (const page of ['index.html', 'phone.html']) {
     const template = await readFile(at('web/' + page), 'utf8');
-    pages[page] = template;
+    templates[page] = template;
     await writeFile(at('web/dist/' + page), template.replace('<!--CSP-->', `<meta http-equiv="Content-Security-Policy" content="${pageCsp({ runtimeHash, connectSrc: `http://127.0.0.1:${PORT}` })}">`));
   }
 
   const assets = {};
   for (const [path, mime] of Object.entries(LOCAL_FILES)) {
     const bytes = path === '/index.html'
-      ? Buffer.from(pages['index.html'].replace('<!--CSP-->', ''))
+      ? Buffer.from(templates['index.html'].replace('<!--CSP-->', ''))
       : await readFile(at('web/dist' + path));
     assets[path] = { mime, base64: bytes.toString('base64') };
   }
-  await build({
+  const bridge = await build({
     entryPoints: [at('bridge/cli.mjs')], outfile: at('web/dist/bridge.mjs'),
     bundle: true, format: 'esm', platform: 'node', target: 'node22', minify: true, legalComments: 'none',
-    logLevel: quiet ? 'warning' : 'info',
+    logLevel: quiet ? 'warning' : 'info', metafile: true,
     define: { PAPER_MIRROR_VERSION: JSON.stringify(version), PAPER_MIRROR_ASSETS: JSON.stringify(assets) },
     // Bundled CommonJS (React) still calls require() for Node built-ins.
     banner: { js: "import { createRequire as __pmRequire } from 'node:module'; const require = __pmRequire(import.meta.url);" },
   });
+
+  const notices = await noticesFor(new Set([...[pages, shaderRuntime, bridge].flatMap(({ metafile }) => [...bundledPackages(metafile)])]));
+  await writeFile(at('web/dist/THIRD-PARTY-NOTICES.txt'), notices);
+  // bridge.mjs runs away from the site (and embeds the shader runtime), so it carries the notices too.
+  await appendFile(at('web/dist/bridge.mjs'), `\n/*\n${notices.replaceAll('*/', '* /')}*/\n`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await buildAll();

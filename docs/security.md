@@ -2,7 +2,7 @@
 
 Paper Mirror reads your designs and runs a small program on your computer, so it's fair to ask what could go wrong. This page lists what Paper Mirror protects against, how, and the risks that remain.
 
-If you find a security problem, please report it privately to the repository owner (for example through GitHub's **Security → Report a vulnerability**) rather than in a public issue.
+If you find a security problem, please report it privately as described in [SECURITY.md](../SECURITY.md), not in a public issue.
 
 ## What you're trusting
 
