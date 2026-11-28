@@ -19,7 +19,9 @@ describe('Paper frame rendering', () => {
   it('accepts static markup without rendering executable elements or event bindings', () => {
     const page = renderFrame('<div onClick={handler}><script /><span>{variable}</span></div>', {});
     expect(page).toContain('<span></span>');
-    expect(page).not.toMatch(/<script|onClick|variable/);
+    expect(page).not.toMatch(/onClick|variable/);
+    expect(page.match(/<script>/g)).toHaveLength(1);
+    expect(page).toContain("script-src 'sha256-");
     expect(() => renderFrame('renderDesign()', {})).toThrow();
   });
 

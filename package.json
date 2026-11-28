@@ -8,6 +8,7 @@
     "build": "npm run build -w @paper-mirror/protocol && npm run build -w @paper-mirror/shared && npm run build -w @paper-mirror/viewer && npm run build -w @paper-mirror/desktop",
     "dev": "node apps/mirror/index.mjs",
     "start": "node apps/mirror/index.mjs",
+    "start:live": "node apps/mirror/index.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "npm run typecheck -ws --if-present",

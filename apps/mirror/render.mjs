@@ -1,4 +1,5 @@
-import { parse, parseExpression } from '@babel/parser';
+import { parseExpression } from '@babel/parser';
+import { createHash } from 'node:crypto';
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -10,6 +11,8 @@ const tags = new Set((
 ).split(' '));
 const safeAttribute = /^(?:[a-zA-Z][a-zA-Z\d-]*|xml:space)$/;
 const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
+const frameKeys = "addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&!e.target.closest('input,textarea,select,[contenteditable=true]')){e.preventDefault();parent.postMessage('mirror-toggle','*')}})";
+export const frameKeyHash = "'sha256-" + createHash('sha256').update(frameKeys).digest('base64') + "'";
 
 function literal(node) {
   switch (node.type) {
@@ -192,7 +195,7 @@ function renderTree(ast, { width, height }, tokens) {
   }
   const body = renderToStaticMarkup(createElement('div', { className: mode, style: dimensions }, element(ast, layout)));
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: https://app.paper.design/file-assets/; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}; style-src 'unsafe-inline'; img-src data: https://app.paper.design/file-assets/; base-uri 'none'; form-action 'none'">
 <style>
 html,body{margin:0;padding:0}
 *,*::before,*::after{box-sizing:border-box}
@@ -216,34 +219,10 @@ ${layout.breakpoint ? `
   .responsive-shell [data-mirror-layout="wrap"]>*{flex-basis:min(14rem,100%)!important}
 }` : ''}
 </style>
-<body>${body}</body></html>`;
+<body>${body}<script>${frameKeys}</script></body></html>`;
 }
 
 export function renderFrame(jsx, dimensions, tokens = []) {
   if (typeof jsx !== 'string' || jsx.length > 4_000_000) throw new Error('Paper export is too large');
   return renderTree(parseExpression(jsx.trim(), { plugins: ['jsx'] }), dimensions, tokens);
-}
-
-export function renderClipboardFrame(source, tokens = []) {
-  if (typeof source !== 'string' || source.length > 4_000_000) throw new Error('Invalid clipboard export');
-  const code = source.trim().replace(/^```(?:jsx|tsx|javascript|js|react)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i, '$1');
-  const module = parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'] }).program;
-  const fromFunction = (node) => {
-    if (!['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node?.type)) return [];
-    if (node.body.type !== 'BlockStatement') return [node.body];
-    return node.body.body.filter((item) => item.type === 'ReturnStatement').map((item) => item.argument);
-  };
-  const trees = module.body.flatMap((statement) => {
-    if (statement.type === 'ExpressionStatement') return [statement.expression];
-    const declaration = statement.declaration ?? statement;
-    if (declaration.type === 'VariableDeclaration') return declaration.declarations.flatMap((item) => fromFunction(item.init));
-    if (statement.type === 'ExportDefaultDeclaration' && ['JSXElement', 'JSXFragment'].includes(declaration.type)) return [declaration];
-    return fromFunction(declaration);
-  }).filter((node) => node && ['JSXElement', 'JSXFragment'].includes(node.type));
-  if (trees.length !== 1) throw new Error('Copy a single frame as React CSS from Paper');
-  const [root] = trees;
-  const { width, height } = nodeStyle(root);
-  const childWidths = directElements(root).map((node) => pixels(nodeStyle(node).width)).filter(Number.isFinite);
-  const inferredWidth = pixels(width) ?? (childWidths.length === 1 ? childWidths[0] : undefined);
-  return renderTree(root, { width: inferredWidth, height: pixels(height) }, tokens);
 }

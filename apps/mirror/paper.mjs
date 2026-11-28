@@ -3,12 +3,14 @@ import { renderFrame } from './render.mjs';
 const endpoint = 'http://127.0.0.1:29979/mcp';
 
 export class PaperClient {
+  constructor(canRead = () => true) { this.canRead = canRead; }
   #session;
   #protocol;
   #id = 0;
   #tokens;
 
   async #request(method, params, notification = false) {
+    if (!this.canRead()) throw new Error('Preview paused');
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
     if (this.#session) headers['Mcp-Session-Id'] = this.#session;
     if (this.#protocol) headers['MCP-Protocol-Version'] = this.#protocol;

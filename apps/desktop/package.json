@@ -1,7 +1,8 @@
 {
-  "name": "@paper-mirror/desktop", "version": "0.1.0", "private": true, "type": "module", "main": "dist/main/index.js",
+  "name": "@paper-mirror/desktop", "version": "0.2.0", "private": true, "type": "module", "main": "dist/companion/companion.cjs",
+  "description": "Paper Mirror menu bar companion for local browser previews",
   "scripts": {
-    "build": "vite build --config vite.config.ts && tsup src/main/index.ts --format esm --platform node --external electron --out-dir dist/main --clean && tsup src/preload/index.ts --format cjs --platform node --external electron --out-dir dist/preload --clean",
+    "build": "tsup --config tsup.companion.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "electron .",
     "dev": "npm run build && electron .",
@@ -16,9 +17,11 @@
   },
   "build": {
     "appId": "design.paper.mirror", "productName": "Paper Mirror", "asar": true,
-    "files": ["dist/**/*", "package.json"],
-    "extraResources": [{ "from": "../viewer/dist", "to": "viewer" }],
-    "mac": { "category": "public.app-category.graphics-design", "target": "dmg", "hardenedRuntime": true, "entitlements": "entitlements.mac.plist", "entitlementsInherit": "entitlements.mac.plist" },
+    "directories": { "output": "release" },
+    "afterPack": "./scripts/after-pack.cjs",
+    "files": ["dist/companion/**/*", "package.json"],
+    "extraResources": [{ "from": "../mirror", "to": "mirror", "filter": ["viewer.html", "viewer.js", "viewer.css", "toolbar.js", "InterVariable.ttf", "*LICENSE.txt"] }],
+    "mac": { "category": "public.app-category.graphics-design", "target": ["dmg", "zip"], "identity": null, "hardenedRuntime": true, "entitlements": "entitlements.mac.plist", "entitlementsInherit": "entitlements.mac.plist", "extendInfo": { "LSUIElement": true } },
     "dmg": { "sign": false }
   }
 }

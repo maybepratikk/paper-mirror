@@ -6,11 +6,24 @@
     <title>Paper Mirror</title>
     <link rel="stylesheet" href="/viewer.css">
     <script type="module" src="/viewer.js"></script>
+    <script type="module" src="/toolbar.js"></script>
   </head>
   <body>
     <main>
-      <iframe id="design" title="Current design selected in Paper" sandbox hidden></iframe>
+      <iframe id="design" title="Current design selected in Paper" sandbox="allow-scripts" hidden></iframe>
       <p id="status" role="status">Connecting to Paper…</p>
     </main>
+    <div class="controls" role="group" tabindex="0" aria-label="Mirror controls. Drag to move, or use arrow keys. Home resets position." data-paused="true">
+      <div class="control-info">
+        <span class="control-title">Paper Mirror</span>
+        <button id="connection-status" class="status-indicator" type="button" aria-label="Paused. Preview held." aria-describedby="activity"><span aria-hidden="true"></span></button>
+        <span id="activity" role="tooltip">Paused · Preview held</span>
+      </div>
+      <button id="toggle" type="button" aria-pressed="false">
+        <svg class="toggle-icon play-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>
+        <svg class="toggle-icon pause-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg>
+        <span id="toggle-label">Resume</span>
+      </button>
+    </div>
   </body>
 </html>
