@@ -13,6 +13,8 @@ When you install Paper Mirror, you're trusting:
 3. **Your GitHub account,** for the same reason, if Vercel deploys automatically from it.
 4. **nodejs.org,** where Node.js comes from (checked against nodejs.org's published checksums).
 5. **Upstash,** if you turn on phone previews. It stores compressed frames for up to 30 minutes.
+6. **Bunny Fonts,** for web fonts in the preview. It only serves font files and stylesheets, which the preview's content policy allows for fonts and styles and nothing else.
+7. **Paper's shader package** (`@paper-design/shaders-react`, Apache-2.0), bundled into your site at build time and pinned to an exact version. Frames with shaders run it inside the sandboxed preview, allowed by its exact hash.
 
 There's no central Paper Mirror server, no account system, and no third party between you and your own deployment.
 

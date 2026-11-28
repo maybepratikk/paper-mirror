@@ -68,10 +68,12 @@ sequenceDiagram
   else running for this site
     Tab->>H: open /events stream
     H->>P: connect (first time only)
-    loop every 10 s while the tab is connected
-      H->>P: get selection
-      H->>P: get frame JSX (and tokens, if changed)
-      H->>P: get selection again (did you switch files?)
+    H->>P: get selection, then the frame's JSX
+    H-->>Tab: frame
+    loop while the tab is connected
+      H->>P: get_basic_info (free: frame sizes, layer counts, tokens)
+      Note over H: something changed and settled? (Saver)<br/>or every few seconds (Live)
+      H->>P: get frame JSX
       H-->>Tab: frame (only when it changed)
     end
   end
@@ -88,7 +90,8 @@ sequenceDiagram
 Paper is read **only while at least one mirror tab is connected and not paused.** That's the whole rule.
 
 - Opening a mirror tab starts reading immediately.
-- Each refresh runs about 10 seconds after the previous one finishes, so refreshes never overlap and a slow one doesn't cause a pile-up.
+- Only one Paper request runs at a time, so a slow one never causes a pile-up.
+- How often it reads depends on the mode (**Saver** or **Live**, below).
 - **Pause** (or <kbd>Space</kbd>) stops reading. The preview stays on screen.
 - **Closing the tab** closes the connection, and the helper stops right away. If a refresh is halfway through, its remaining Paper calls are refused.
 - If the browser crashes or the computer sleeps, the operating system closes the connection, with the same result.
@@ -96,19 +99,19 @@ Paper is read **only while at least one mirror tab is connected and not paused.*
 
 An idle helper with no tabs open makes **no Paper calls at all**.
 
-### What a refresh reads
+### What it reads, and what it costs
 
-Each refresh uses Paper's MCP tools:
+Paper counts MCP tool calls against a weekly allowance (about 100 on the free plan, 1 million on Pro). Not every tool is counted:
 
-| Call | Why |
-|---|---|
-| `get_selection` | Which file and frame you have selected |
-| `get_node_info` | Only when needed, to find which frame a selected layer belongs to |
-| `get_basic_info` | Your file's design tokens (colors and so on). Only re-read when they change. |
-| `get_jsx` | The selected frame as JSX with inline styles |
-| `get_selection` | A second check that you didn't switch files during the refresh |
+| Call | Counted? | Why the mirror uses it |
+|---|---|---|
+| `get_basic_info` | No | Frame sizes, layer counts and design tokens. Polled every 2.5 s (faster right after an edit) to notice changes. |
+| `finish_working_on_nodes` | No | Clears Paper's "agent is working on this" outline right after each counted read |
+| `get_selection` | Yes | Which frame you have selected: when a tab opens, when you come back to the tab, on <kbd>R</kbd>, and every second in Live |
+| `get_jsx` | Yes | The frame itself, only when there's something new to show |
+| `get_screenshot` | Yes | Only for layers the preview can't draw (at most 4 per frame, reused until they change), or a frame it can't rebuild |
 
-When the helper first connects, it also calls `initialize` and `get_guide`, as Paper's MCP instructions require. A typical refresh is three calls.
+**Saver** (default) spends a counted call only when a free check sees an edit settle, when you come back to the tab, or when you press <kbd>R</kbd>. Idle costs nothing. **Live** follows the selection every second and re-reads the frame every 2–30 seconds, depending on how recently it changed. It slows down when the tab is hidden. If Paper reports the weekly limit, the helper switches to Saver and stops spending calls until you refresh or about 30 minutes pass.
 
 ### Which frame is shown
 
@@ -118,7 +121,8 @@ The preview follows the frame you're working in:
 - Select text or a layer inside it → the preview stays on that frame.
 - Select a nested frame inside the frame being previewed → it stays on the outer frame.
 - Select a different top-level frame → it switches.
-- Switch to another file → it waits until you select a frame there.
+- Select nothing (click empty canvas) → back to "Select a frame in Paper".
+- Switch to another file → it keeps the last frame and says Paper is showing another file, until you switch back or select a frame there.
 
 ## From JSX to a safe web page
 
@@ -129,8 +133,10 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 3. Event handlers (`onClick` and friends) and React escape hatches are removed. Only literal values survive, never expressions like `{someVariable}`.
 4. Images are kept only if they come from Paper's own file storage (`app.paper.design/file-assets/`) or are inline `data:image` images. Links are kept only for in-document SVG references (`#gradient`).
 5. Your file's design tokens become CSS variables, so `var(--color-text)` works.
-6. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images, and no scripts except one tiny known script that forwards the <kbd>Space</kbd> key.
-7. The page is shown in a **sandboxed iframe**, which can't reach the mirror page, your cookies, or the helper.
+6. Paper shaders become placeholders with their settings as plain data. The page fills them with Paper's own open-source shader package (`@paper-design/shaders-react`), shipped with your site as `/shader-runtime.js`. Layers the preview can't draw are replaced by Paper's screenshot of them.
+7. Fonts the frame uses are loaded from [Bunny Fonts](https://fonts.bunny.net) (the Google Fonts catalogue, without visitor logging).
+8. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images and fonts, and no scripts except a tiny known key script and, for frames with shaders, the shader runtime (allowed by its exact hash).
+9. The page is shown in a **sandboxed iframe**, which can't reach the mirror page, your cookies, or the helper.
 
 ### Responsive previews
 
@@ -218,8 +224,9 @@ Only one helper can use port 47831.
 
 ## Limits
 
-- **Fonts:** the preview uses fonts installed on the viewing device. Web fonts aren't loaded, because the rendered page isn't allowed to make network requests.
-- **Refresh rate:** about every 10 seconds, plus however long Paper takes to export. Each refresh is about three Paper calls.
+- **Fonts:** fonts from the Google Fonts catalogue are loaded. Custom or paid fonts fall back to the next font in the design's list, unless they're installed on the viewing device.
+- **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver, colour-only edits show when you come back to the tab or press <kbd>R</kbd>.
+- **Screenshots:** layers shown as screenshots are images (not selectable text), and Paper can only capture frames on the page that's open in Paper.
 - **Frame size:** Paper exports over 4 MB are refused. Phone previews are limited to about 700 KB after compression, which is usually several megabytes of HTML.
 - **One site per helper:** a helper only answers the site it was installed for. Several people can each install a helper for the same site on their own computers.
 - **Interactivity:** the preview is static. Buttons and inputs render as they look in Paper, but nothing happens when you click them.

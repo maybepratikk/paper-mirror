@@ -14,7 +14,9 @@ The mirror page itself is downloaded from your Vercel site, but your frames neve
 
 ## What's collected
 
-**Nothing is collected for analytics.** Paper Mirror has no telemetry, tracking, crash reporting, cookies, or third-party scripts. The pages load fonts and code only from your own site.
+**Nothing is collected for analytics.** Paper Mirror has no telemetry, tracking, crash reporting, cookies, or third-party scripts. The pages load code only from your own site.
+
+**Web fonts come from Bunny Fonts.** When a frame uses fonts like Geist or JetBrains Mono, the preview asks [Bunny Fonts](https://fonts.bunny.net) for them. Bunny receives the viewer's IP address and the font names (not your design), and says it doesn't log or track visitors. Frames that use only system fonts make no such request.
 
 **One outside request:** if your frame contains images you placed in Paper, the device showing the preview loads them straight from Paper's file storage (`app.paper.design/file-assets/`), as Paper itself does. No referrer is sent. Frames without images make no outside requests.
 

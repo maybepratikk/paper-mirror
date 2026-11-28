@@ -54,12 +54,13 @@ Paper answered, but the export failed or wasn't static markup.
 ## The preview doesn't update
 
 - Is it **paused**? The toolbar says **Resume** when it is. Press <kbd>Space</kbd>.
-- Updates come about every 10 seconds, plus Paper's export time.
+- In **Saver** mode, colour and text-only edits show when you come back to the mirror tab or press <kbd>R</kbd>. Switch to **Live** (click **Paper Mirror ●**) if you want them to follow on their own.
+- If the toolbar says Paper's **weekly MCP limit** is used up, the mirror keeps the last frame until the limit resets (Paper's message gives the date). Paper Pro raises the limit.
 - Are you editing a **different frame** from the one shown? The preview stays on the frame you were working in until you select another top-level frame.
 
 ## The preview looks different from Paper
 
-- **Fonts:** the preview uses fonts installed on the device showing it. Install the font on that device, or expect a fallback font.
+- **Fonts:** fonts from the Google Fonts catalogue load automatically. Custom or paid fonts only show if they're installed on the device showing the preview.
 - **Images:** only images stored in Paper (or inline images) are shown.
 - **Effects:** a few CSS effects Paper supports may look different, or be dropped, in a browser. Check on the device you care about.
 - **Layout on narrow screens:** see [Responsive previews](how-it-works.md#responsive-previews). Desktop layouts are stacked on narrow screens by a best-effort rule.

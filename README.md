@@ -2,12 +2,13 @@
 
 **See the frame you're designing in [Paper](https://paper.design) as a live web page, on your computer and your phone.**
 
-Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits every few seconds. Scan a QR code and the same frame shows on your phone.
+Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits, including Paper shaders and web fonts. Scan a QR code and the same frame shows on your phone.
 
 - **Free and open source.** You host your own copy on Vercel's free plan.
 - **No accounts.** No sign-up and no login. Nothing is shared with anyone but you.
 - **No app to download.** One line in Terminal or PowerShell sets it up on Mac or Windows.
 - **Only reads Paper while you're looking.** Close the tab and it stops.
+- **Easy on Paper's free plan.** Saver mode spends about one Paper call per update you see. ([why it matters](docs/getting-started.md#saver-and-live))
 
 ---
 
@@ -65,7 +66,7 @@ You don't need Node.js installed. If it's missing, the helper downloads its own 
 - **The helper listens on `127.0.0.1` only.** Other devices can't reach it. It rejects every website except yours, and it's protected against DNS-rebinding and cross-site tricks.
 - **Paper is read only while a mirror tab is open.** No tab, no reads, even with the helper running.
 - **Paper's export is never executed.** It's parsed and rebuilt from an allow-list of static HTML and SVG, then shown in a sandboxed frame with a strict content policy.
-- **No telemetry, tracking, cookies, or third-party scripts.**
+- **No telemetry, tracking, cookies, or third-party scripts.** The only outside request is for web fonts, from [Bunny Fonts](https://fonts.bunny.net), which doesn't log visitors.
 - **Installed helpers update from your site.** Protect your Vercel and GitHub accounts, and **uninstall the helper before deleting your Vercel project.**
 
 Details: [Security](docs/security.md) · [Privacy](docs/privacy.md)

@@ -108,14 +108,30 @@ Go back to your mirror site. Within a couple of seconds it finds the helper and 
 2. Open your mirror site.
 3. Select a frame (or artboard) in Paper.
 
-The preview shows the frame as a real web page, with real text and layout, and updates about every 10 seconds while you work. Click any text or layer inside the frame and the preview stays on that frame. Select a different frame and it switches.
+The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Click any text or layer inside the frame and the preview stays on that frame. Select a different frame, then come back to the mirror tab, and it switches. Click empty canvas in Paper (nothing selected) and the mirror goes back to "Select a frame in Paper".
 
 The floating toolbar in the corner:
 
-- **The dot:** hover it to see the status (for example "Live · Every 10s").
+- **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
 - **Phone icon:** opens the phone preview (below).
-- **Pause / Resume:** stops updates and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
+- **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - Drag the toolbar anywhere. It remembers its position. With the toolbar focused, the arrow keys move it and <kbd>Home</kbd> resets it.
+
+### Saver and Live
+
+Paper counts MCP calls against a weekly allowance: about **100 a week on the free plan** and 1 million on Pro. Other tools you connect to Paper, like AI agents, share the same allowance. So the mirror has two modes:
+
+| | Saver (default) | Live |
+|---|---|---|
+| **Switching frames** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within about a second |
+| **Edits that change size or layers** | About a second after you stop editing | Within a couple of seconds |
+| **Colour or text-only edits** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within a few seconds |
+| **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible |
+| **Best for** | Paper's free plan | Paper Pro |
+
+Saver notices edits with a Paper call that isn't counted, and only spends a counted call when there's something new to show. If Paper says the weekly limit is used up, the mirror keeps the last frame, shows Paper's message with the reset date, and stops spending calls.
+
+Paper shows a brief shimmer on anything an agent reads. To turn it off, enable **Reduce agent animations** in Paper's menus (next to Layout guides and Multiplayer cursors).
 
 **Close the tab when you're done.** The helper stops reading from Paper as soon as no mirror tab is open.
 
@@ -128,6 +144,9 @@ The floating toolbar in the corner:
 Good to know:
 
 - Your phone doesn't need to be on the same Wi-Fi. It works on mobile data too.
+- It needs the Upstash store from [step 3 of part 1](#3-optional-turn-on-phone-previews). Without it, the phone dialog says the relay isn't set up.
+- Fonts and shaders show on the phone too.
+- In Saver mode, the phone updates when the computer's mirror tab does. Press <kbd>R</kbd> on the computer to push a colour or text change right away.
 - **Keep the mirror tab open on your computer.** That tab is what sends frames to your phone. It can sit in the background, but don't close it.
 - If you close the computer's tab, the phone says **"Your computer stopped sharing"**, usually right away and at most within about a minute.
 - The phone link keeps working on later days. Bookmark it or add it to your home screen.
