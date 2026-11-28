@@ -11,6 +11,7 @@ const $ = (selector) => document.querySelector(selector);
 const frame = $('#design');
 const status = $('#status');
 const setup = $('#setup');
+const empty = $('#empty');
 const toolbar = $('.controls');
 const toggle = $('#toggle');
 const toggleLabel = $('#toggle-label');
@@ -36,41 +37,30 @@ let site = servedByBridge ? null : location.origin;
 
 // ---------- Setup page (shown whenever the helper isn't reachable) ----------
 
-const copy = {
-  mac: {
-    open: 'Open Terminal.</strong> Press <kbd>⌘</kbd> <kbd>Space</kbd>, type <em>Terminal</em>, and press <kbd>Return</kbd>.',
-    paste: 'Paste this line and press <kbd>Return</kbd>.',
-    install: '<strong>That’s it.</strong> The helper now starts by itself when you log in, so you can close Terminal. macOS may show a “Background Items Added” notice.',
-    app: 'Terminal',
-  },
-  windows: {
-    open: 'Open PowerShell.</strong> Press the <kbd>Windows</kbd> key, type <em>PowerShell</em>, and press <kbd>Enter</kbd>.',
-    paste: 'Paste this line and press <kbd>Enter</kbd>.',
-    install: '<strong>That’s it.</strong> The helper now starts by itself when you sign in to Windows, so you can close PowerShell.',
-    app: 'PowerShell',
-  },
-};
 let setupOs = /Windows/i.test(navigator.userAgent) ? 'windows' : 'mac';
 let setupMode = 'install';
 
 function renderSetup() {
   const origin = site ?? location.origin;
-  const text = copy[setupOs];
   const install = setupMode === 'install';
   for (const os of ['mac', 'windows']) {
     const tab = $(`#tab-${os}`);
     tab.setAttribute('aria-selected', String(os === setupOs));
     tab.tabIndex = os === setupOs ? 0 : -1;
   }
-  $('#steps').setAttribute('aria-labelledby', `tab-${setupOs}`);
-  $('#step-open').innerHTML = '<strong>' + text.open;
-  $('#step-paste').innerHTML = text.paste;
   $('#command').textContent = startCommand(setupOs, origin, install);
-  $('#step-after').innerHTML = install ? text.install : '<strong>Keep the window open.</strong> This page connects by itself.';
+  const ghosts = $('#command-ghosts');
+  ghosts.replaceChildren(...['mac', 'windows'].flatMap((os) => [true, false].map((mode) => {
+    const ghost = document.createElement('code');
+    ghost.textContent = startCommand(os, origin, mode);
+    return ghost;
+  })));
+  $('#command-manual').textContent = setupOs === 'windows' ? 'Ctrl+C' : '⌘C';
+  $('.os-switch').dataset.os = setupOs;
+  $('#mode-toggle-label').textContent = install ? 'Run it just this time instead' : 'Install it once instead';
   $('#note-node').textContent = install
     ? 'It downloads its own copy of Node.js from nodejs.org (about 30–50 MB) into a folder in your home, so system updates can’t break it. Nothing else is installed.'
     : 'The first time, it downloads a private copy of Node.js from nodejs.org (about 30–50 MB). If Node.js 22 or newer is already installed, it uses that.';
-  $('#uninstall-app').textContent = text.app;
   $('#uninstall-command').textContent = setupOs === 'windows' ? WINDOWS_UNINSTALL : MAC_UNINSTALL;
 }
 
@@ -78,16 +68,34 @@ for (const os of ['mac', 'windows']) {
   $(`#tab-${os}`).addEventListener('click', () => { setupOs = os; renderSetup(); });
   $(`#tab-${os}`).addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    // Keyboard changes move instantly; animation is for pointer clicks.
+    const toggle = $('.os-switch');
+    toggle.dataset.instant = 'true';
     setupOs = os === 'mac' ? 'windows' : 'mac';
     renderSetup();
     $(`#tab-${setupOs}`).focus();
+    requestAnimationFrame(() => requestAnimationFrame(() => { delete toggle.dataset.instant; }));
   });
 }
-for (const radio of document.querySelectorAll('input[name="mode"]')) {
-  radio.addEventListener('change', () => { setupMode = radio.value; renderSetup(); });
-}
+$('#mode-toggle').addEventListener('click', () => {
+  setupMode = setupMode === 'install' ? 'once' : 'install';
+  renderSetup();
+});
 const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/.test(navigator.userAgent);
 $('#safari-note').classList.toggle('highlight', isSafari);
+
+// The info card opens on hover or keyboard focus (CSS). A click or tap pins it
+// open, which is what touch screens need; Escape or a click elsewhere closes it.
+const info = $('#info');
+function setInfo(open) {
+  info.dataset.open = String(open);
+  $('#info-button').setAttribute('aria-expanded', String(open));
+}
+$('#info-button').addEventListener('click', () => setInfo(info.dataset.open !== 'true'));
+document.addEventListener('click', (event) => { if (!info.contains(event.target)) setInfo(false); });
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && info.dataset.open === 'true') { setInfo(false); $('#info-button').focus(); }
+});
 
 function showSetup(reason) {
   closeEvents();
@@ -95,30 +103,36 @@ function showSetup(reason) {
   toolbar.hidden = true;
   status.hidden = true;
   setup.hidden = false;
+  empty.hidden = true;
   document.body.dataset.view = 'setup';
   renderSetup();
-  $('#setup-title').textContent = reason === 'other-site'
-    ? 'Paper Mirror is running for a different site'
-    : reason === 'stopped' ? 'The Paper Mirror helper stopped' : 'Set up Paper Mirror on this computer';
-  $('#setup-lead').textContent = reason === 'other-site'
-    ? 'A helper is already running, but for another mirror site. Close its terminal window, or remove it with the line under “Remove the helper”, then set it up again below.'
-    : reason === 'stopped'
-      ? 'Its terminal window was closed or it was stopped. Install it once so it starts by itself, or run it again just this time.'
-      : 'Paper only shares designs with apps running on your computer, so Paper Mirror uses a small helper. There’s no account and no app to download.';
+  // Every state uses the same first-time copy from the design.
 }
 
+// Copy buttons name what they copy (data-copy) and, optionally, which part of
+// the button shows the feedback (data-copy-label), so the command stays visible.
 document.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-copy]');
   if (!button) return;
-  const text = $('#' + button.dataset.copy).textContent;
+  const source = $('#' + button.dataset.copy);
+  const label = button.dataset.copyLabel ? $('#' + button.dataset.copyLabel) : button;
+  const stacked = 'state' in label.dataset;
+  if (!stacked) label.dataset.original ??= label.textContent;
+  const show = (state, text) => { if (stacked) label.dataset.state = state; else label.textContent = text; };
   try {
-    await navigator.clipboard.writeText(text);
-    button.textContent = 'Copied';
+    await navigator.clipboard.writeText(source.textContent);
+    show('done', 'Copied');
+    if (stacked) $('#copy-status').textContent = 'Copied to clipboard';
   } catch {
-    getSelection().selectAllChildren($('#' + button.dataset.copy));
-    button.textContent = setupOs === 'windows' ? 'Press Ctrl+C' : 'Press ⌘C';
+    source.hidden = false;
+    getSelection().selectAllChildren(source);
+    show('manual', setupOs === 'windows' ? 'Press Ctrl+C' : 'Press ⌘C');
   }
-  setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+  clearTimeout(label.resetTimer);
+  label.resetTimer = setTimeout(() => {
+    show('idle', label.dataset.original);
+    if (stacked) $('#copy-status').textContent = '';
+  }, 1600);
 });
 
 // ---------- Finding and connecting to the helper ----------
@@ -126,7 +140,12 @@ document.addEventListener('click', async (event) => {
 let checking = false;
 let everConnected = false;
 
+const previewSetup = new URLSearchParams(location.search).has('setup');
+const previewSelect = new URLSearchParams(location.search).has('select');
+
 async function check() {
+  if (previewSetup) { showSetup('offline'); return; }
+  if (previewSelect) { toolbar.hidden = false; controls(); showEmpty(); return; }
   if (checking || events) return;
   checking = true;
   try {
@@ -164,6 +183,7 @@ function connect() {
     if (previewState !== 'ready' && !paused) {
       // Keep the last good frame on screen while Paper retries.
       if (previewState === 'unavailable' && html) activity.textContent = messages.unavailable;
+      else if (previewState === 'waiting' || previewState === 'select') showEmpty();
       else showMessage(messages[previewState] ?? messages.waiting, previewState !== 'unavailable');
     }
     controls();
@@ -175,6 +195,7 @@ function connect() {
     frame.srcdoc = html;
     frame.hidden = false;
     status.hidden = true;
+    hideEmpty();
     pushToPhone();
   });
   events.addEventListener('ping', () => touchPhone());
@@ -185,7 +206,24 @@ function connect() {
   });
 }
 
+function showEmpty() {
+  frame.hidden = true;
+  frame.removeAttribute('srcdoc');
+  html = undefined;
+  etag = undefined;
+  status.hidden = true;
+  empty.hidden = false;
+  document.body.dataset.view = 'empty';
+}
+
+function hideEmpty() {
+  if (empty.hidden) return;
+  empty.hidden = true;
+  document.body.dataset.view = 'preview';
+}
+
 function showMessage(message, clear = false) {
+  hideEmpty();
   status.textContent = message;
   status.hidden = false;
   if (clear) {
@@ -344,3 +382,4 @@ addEventListener('pageshow', (event) => {
 
 controls();
 check();
+requestAnimationFrame(() => requestAnimationFrame(() => { $('.os-switch').dataset.ready = 'true'; }));

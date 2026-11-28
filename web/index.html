@@ -15,41 +15,62 @@
       <p id="status" role="status">Looking for Paper Mirror on this computer…</p>
 
       <section id="setup" class="setup" hidden aria-labelledby="setup-title">
-        <h1 id="setup-title">Set up Paper Mirror on this computer</h1>
-        <p class="lead" id="setup-lead">Paper only shares designs with apps running on your computer, so Paper Mirror uses a small helper. There’s no account and no app to download.</p>
-
-        <div class="choices">
-          <div class="tabs" role="tablist" aria-label="Your computer">
-            <button type="button" role="tab" id="tab-mac" data-os="mac" aria-controls="steps" aria-selected="true">Mac</button>
-            <button type="button" role="tab" id="tab-windows" data-os="windows" aria-controls="steps" aria-selected="false" tabindex="-1">Windows</button>
-          </div>
-          <div class="modes" role="radiogroup" aria-label="How to run the helper">
-            <label><input type="radio" name="mode" value="install" checked><span><strong>Install once</strong> Recommended. Starts by itself when you log in.</span></label>
-            <label><input type="radio" name="mode" value="once"><span><strong>Just this time</strong> Runs while a terminal window stays open.</span></label>
+        <div class="setup-top">
+          <p class="helper-tag" role="status"><span class="dot" aria-hidden="true"></span><span id="setup-waiting">Waiting for helper</span></p>
+          <div class="info" id="info">
+            <button type="button" class="info-button" id="info-button" aria-label="How the helper works" aria-describedby="info-card" aria-expanded="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+            </button>
+            <div class="info-card" id="info-card" role="tooltip">
+              <ul class="notes">
+                <li><svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span id="note-node"></span></li>
+                <li><svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg><span>Chrome or Edge may ask to let this site connect to devices on your local network. Choose <strong>Allow</strong>. The helper only listens on this computer.</span></li>
+                <li id="safari-note"><svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z"/></svg><span>Using Safari? Safari blocks secure sites from reaching the helper. While it runs, open <a href="http://localhost:47831">localhost:47831</a> instead.</span></li>
+              </ul>
+              <div class="info-actions">
+                <button type="button" class="card-row" id="mode-toggle"><svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6"/><path d="M12 19h8"/></svg><span id="mode-toggle-label"></span></button>
+                <button type="button" class="card-row" data-copy="uninstall-command" data-copy-label="uninstall-state"><svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span>Copy the line that removes the helper</span><span class="stack row-trailing" id="uninstall-state" data-state="idle"><span data-for="idle"><svg class="row-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span><span data-for="done"><svg class="row-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span data-for="manual"><svg class="row-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></span></button>
+                <code id="uninstall-command" hidden></code>
+              </div>
+            </div>
           </div>
         </div>
 
-        <ol id="steps" class="steps" role="tabpanel" aria-labelledby="tab-mac">
-          <li><div class="step-body" id="step-open"></div></li>
-          <li><div class="step-body"><strong id="step-paste"></strong>
-            <div class="command"><code id="command"></code><button type="button" class="copy" data-copy="command">Copy</button></div>
-          </div></li>
-          <li><div class="step-body" id="step-after"></div></li>
-        </ol>
+        <div class="setup-main">
+          <div class="setup-copy">
+            <h1 id="setup-title">Setup Paper mirror on this computer</h1>
+            <p id="setup-lead">Paper only shares designs with apps running on your computer, so Paper mirror uses a small helper. There’s no account and no app to download.</p>
+          </div>
+          <div class="setup-command">
+            <div class="os-switch" role="tablist" aria-label="Your computer" data-os="mac">
+              <span class="os-thumb" aria-hidden="true"></span>
+              <button type="button" role="tab" id="tab-mac" aria-label="Mac" title="Mac" aria-selected="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" class="logo-apple"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>
+              </button>
+              <button type="button" role="tab" id="tab-windows" aria-label="Windows" title="Windows" aria-selected="false" tabindex="-1">
+                <svg width="11" height="11" viewBox="0 0 11 11" fill="currentColor" aria-hidden="true" class="logo-windows" shape-rendering="crispEdges"><rect width="5" height="5"/><rect x="6" width="5" height="5"/><rect y="6" width="5" height="5"/><rect x="6" y="6" width="5" height="5"/></svg>
+              </button>
+            </div>
+            <button type="button" class="command-pill" data-copy="command" data-copy-label="command-hint">
+              <!-- Every variant is stacked in one grid cell; the pill keeps the width of the longest, so it never jumps. -->
+              <span class="stack command-text"><code id="command"></code><span class="ghost" id="command-ghosts" aria-hidden="true"></span></span>
+              <span class="stack command-hint" id="command-hint" data-state="idle"><span data-for="idle">Copy</span><span data-for="done" aria-label="Copied"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span data-for="manual" id="command-manual">⌘C</span></span>
+              <span class="sr-only" aria-live="polite" id="copy-status"></span>
+            </button>
+          </div>
+        </div>
+      </section>
 
-        <ul class="notes">
-          <li id="note-node"></li>
-          <li>Chrome or Edge may ask to let this site connect to devices on your local network. Choose <strong>Allow</strong>. The helper only listens on this computer.</li>
-          <li id="safari-note">Using Safari? Safari blocks secure sites from reaching the helper. While it runs, open <a href="http://localhost:47831">localhost:47831</a> instead.</li>
-        </ul>
-
-        <p class="waiting" role="status"><span class="dot" aria-hidden="true"></span><span id="setup-waiting">Waiting for the helper…</span></p>
-
-        <details class="uninstall">
-          <summary>Remove the helper</summary>
-          <p>If you installed it, paste this in <span id="uninstall-app">Terminal</span> to stop it, remove it from your login items, and delete its folder. Do this before deleting your mirror site.</p>
-          <div class="command"><code id="uninstall-command"></code><button type="button" class="copy" data-copy="uninstall-command">Copy</button></div>
-        </details>
+      <section id="empty" class="setup empty" hidden aria-labelledby="empty-title">
+        <div class="setup-top">
+          <p class="helper-tag connected" role="status"><span class="dot" aria-hidden="true"></span><span>Connected</span></p>
+        </div>
+        <div class="setup-main">
+          <div class="setup-copy">
+            <h1 id="empty-title">Select a frame in Paper</h1>
+            <p>Paper mirror is connected and ready.<br>Select any frame or artboard in Paper to preview it here.</p>
+          </div>
+        </div>
       </section>
     </main>
 
@@ -63,9 +84,9 @@
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
       </button>
       <button id="toggle" type="button" aria-pressed="true">
-        <svg class="toggle-icon play-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>
-        <svg class="toggle-icon pause-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg>
-        <span id="toggle-label">Pause</span>
+        <!-- Icons are stacked so play/pause can cross-fade; the label reserves the width of "Resume" so the toolbar never resizes. -->
+        <span class="toggle-icons" aria-hidden="true"><svg class="toggle-icon play-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><svg class="toggle-icon pause-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></span>
+        <span class="toggle-text"><span id="toggle-label">Pause</span><span class="toggle-ghost" aria-hidden="true">Resume</span></span>
       </button>
     </div>
 
