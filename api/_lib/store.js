@@ -43,21 +43,20 @@ class RestStore {
       headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(commands),
     });
-    if (!response.ok) throw new Error('Store request failed');
+    if (!response.ok) throw new Error(`Store request failed (${response.status})`);
     return (await response.json()).map((reply) => {
-      if (reply.error) throw new Error('Store command failed');
+      if (reply.error) throw new Error('Store command failed: ' + reply.error);
       return reply.result;
     });
   }
 }
 
 let memory;
-export function getStore(env = process.env) {
+export function getStore() {
+  const env = process.env;
   const url = env.KV_REST_API_URL ?? env.UPSTASH_REDIS_REST_URL;
   const token = env.KV_REST_API_TOKEN ?? env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token) return new RestStore(url, token);
   if (env.PAPER_MIRROR_MEMORY_STORE === '1') return (memory ??= new MemoryStore());
   return null;
 }
-
-export { MemoryStore };

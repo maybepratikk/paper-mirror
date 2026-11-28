@@ -19,7 +19,6 @@ const activity = $('#activity');
 
 const messages = {
   waiting: 'Connecting to Paper…',
-  select: 'Select a frame in Paper.',
   rendering: 'Loading your frame…',
   'open-paper': 'Open a design file in Paper Desktop.',
   unavailable: 'Paper couldn’t render this frame.',
@@ -32,7 +31,6 @@ let paused = false;
 let mode = 'saver';
 let usage = null;
 let notice = null;
-let previewState = 'waiting';
 const viewerId = randomId().slice(0, 24);
 let etag;
 let html;
@@ -54,9 +52,9 @@ function renderSetup() {
   }
   $('#command').textContent = startCommand(setupOs, origin, install);
   const ghosts = $('#command-ghosts');
-  ghosts.replaceChildren(...['mac', 'windows'].flatMap((os) => [true, false].map((mode) => {
+  ghosts.replaceChildren(...['mac', 'windows'].flatMap((os) => [true, false].map((isInstall) => {
     const ghost = document.createElement('code');
-    ghost.textContent = startCommand(os, origin, mode);
+    ghost.textContent = startCommand(os, origin, isInstall);
     return ghost;
   })));
   $('#command-manual').textContent = setupOs === 'windows' ? 'Ctrl+C' : '⌘C';
@@ -73,12 +71,12 @@ for (const os of ['mac', 'windows']) {
   $(`#tab-${os}`).addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     // Keyboard changes move instantly; animation is for pointer clicks.
-    const toggle = $('.os-switch');
-    toggle.dataset.instant = 'true';
+    const osSwitch = $('.os-switch');
+    osSwitch.dataset.instant = 'true';
     setupOs = os === 'mac' ? 'windows' : 'mac';
     renderSetup();
     $(`#tab-${setupOs}`).focus();
-    requestAnimationFrame(() => requestAnimationFrame(() => { delete toggle.dataset.instant; }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { delete osSwitch.dataset.instant; }));
   });
 }
 $('#mode-toggle').addEventListener('click', () => {
@@ -101,7 +99,7 @@ addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && info.dataset.open === 'true') { setInfo(false); $('#info-button').focus(); }
 });
 
-function showSetup(reason) {
+function showSetup() {
   closeEvents();
   frame.hidden = true;
   toolbar.hidden = true;
@@ -110,7 +108,6 @@ function showSetup(reason) {
   empty.hidden = true;
   document.body.dataset.view = 'setup';
   renderSetup();
-  // Every state uses the same first-time copy from the design.
 }
 
 // Copy buttons name what they copy (data-copy) and, optionally, which part of
@@ -142,25 +139,24 @@ document.addEventListener('click', async (event) => {
 // ---------- Finding and connecting to the helper ----------
 
 let checking = false;
-let everConnected = false;
 
 const previewSetup = new URLSearchParams(location.search).has('setup');
 const previewSelect = new URLSearchParams(location.search).has('select');
 
 async function check() {
-  if (previewSetup) { showSetup('offline'); return; }
-  if (previewSelect) { toolbar.hidden = false; controls(); showEmpty(); return; }
+  if (previewSetup) { showSetup(); return; }
+  if (previewSelect) { toolbar.hidden = false; renderToolbar(); showEmpty(); return; }
   if (checking || events) return;
   checking = true;
   try {
     const response = await fetch(bridge + '/status', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-    const info = await response.json();
-    if (info.app !== 'paper-mirror') throw new Error('Not Paper Mirror');
-    if (!info.allowed) { showSetup('other-site'); return; }
-    if (servedByBridge) site = info.site ?? null;
+    const helper = await response.json();
+    if (helper.app !== 'paper-mirror') throw new Error('Not Paper Mirror');
+    if (!helper.allowed) { showSetup(); return; }
+    if (servedByBridge) site = helper.site ?? null;
     connect();
   } catch {
-    showSetup(everConnected ? 'stopped' : 'offline');
+    showSetup();
   } finally {
     checking = false;
     if (!events) setTimeout(check, 2000);
@@ -176,24 +172,21 @@ function connect() {
   setup.hidden = true;
   document.body.dataset.view = 'preview';
   toolbar.hidden = false;
-  if (!html) showMessage('Connecting to Paper…');
+  if (!html) showMessage(messages.waiting);
   events = new EventSource(`${bridge}/events?c=${viewerId}&visible=${isVisible() ? 1 : 0}`);
-  events.addEventListener('open', () => { everConnected = true; });
   events.addEventListener('state', (event) => {
-    const state = JSON.parse(event.data);
-    ({ paused, mode, usage, notice } = state);
-    previewState = state.state;
+    let state;
+    ({ state, paused, mode, usage, notice } = JSON.parse(event.data));
     // Keep the last good frame on screen whenever there is one.
-    if (previewState === 'select') showEmpty();
-    else if (previewState !== 'ready' && !html) showMessage(notice ?? messages[previewState] ?? messages.waiting);
-    controls();
+    if (state === 'select') showEmpty();
+    else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
+    renderToolbar();
   });
   events.addEventListener('frame', (event) => {
     const data = JSON.parse(event.data);
     etag = data.etag;
     html = data.html;
     const shown = html;
-    // Frames with Paper shaders get the shader runtime inlined first.
     void withRuntime(shown).then((ready) => { if (html === shown) frame.srcdoc = ready; });
     frame.hidden = false;
     status.hidden = true;
@@ -224,16 +217,10 @@ function hideEmpty() {
   document.body.dataset.view = 'preview';
 }
 
-function showMessage(message, clear = false) {
+function showMessage(message) {
   hideEmpty();
   status.textContent = message;
   status.hidden = false;
-  if (clear) {
-    frame.hidden = true;
-    frame.removeAttribute('srcdoc');
-    html = undefined;
-    etag = undefined;
-  }
 }
 
 function activityText() {
@@ -242,7 +229,7 @@ function activityText() {
   return mode === 'live' ? 'Live · Follows Paper' : 'Saver · Updates after edits';
 }
 
-function controls() {
+function renderToolbar() {
   toggle.setAttribute('aria-label', paused ? 'Resume updates' : 'Pause updates');
   toolbar.dataset.paused = String(paused);
   toolbar.dataset.mode = mode;
@@ -253,13 +240,12 @@ function controls() {
   // A gentle heads-up near the free plan's weekly limit (about 100 calls) is
   // enough. Hitting the limit shows Paper's own message instead.
   $('#menu-usage').textContent = mode === 'saver' && usage?.week >= 80 ? 'You may be close to Paper’s free weekly limit.' : '';
-  $('#phone').dataset.on = String(Boolean(phone?.on));
 }
 
 async function toggleUpdates() {
   if (controlling || !events) return;
   controlling = true;
-  controls();
+  renderToolbar();
   try {
     const response = await fetch(bridge + '/control/' + (paused ? 'resume' : 'pause'), { method: 'POST', signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error('Control unavailable');
@@ -268,21 +254,15 @@ async function toggleUpdates() {
     activity.textContent = 'Couldn’t change updates. Try again.';
   } finally {
     controlling = false;
-    controls();
+    renderToolbar();
   }
 }
 
-async function post(action, params = {}) {
-  if (!events) return null;
+// Best effort: the helper's state events show the outcome.
+function post(action, params = {}) {
+  if (!events) return;
   const query = new URLSearchParams(params).toString();
-  try {
-    const response = await fetch(`${bridge}/control/${action}${query ? '?' + query : ''}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
-    return response.ok ? response.json() : null;
-  } catch { return null; }
-}
-
-async function refresh() {
-  await post('refresh');
+  fetch(`${bridge}/control/${action}${query ? '?' + query : ''}`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {});
 }
 
 // ---------- Options menu (opened from the mode button) ----------
@@ -309,18 +289,18 @@ menu.addEventListener('keydown', (event) => {
 for (const option of document.querySelectorAll('.menu-option')) {
   option.addEventListener('click', () => {
     mode = option.dataset.mode;
-    controls();
-    void post('mode', { m: mode });
+    renderToolbar();
+    post('mode', { m: mode });
   });
 }
 
 toggle.addEventListener('click', toggleUpdates);
-$('#refresh').addEventListener('click', () => { setMenu(false); void refresh(); });
+$('#refresh').addEventListener('click', () => { setMenu(false); post('refresh'); });
 addEventListener('keydown', (event) => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
     || event.target.closest('button,input,textarea,select,dialog,[contenteditable=true]')) return;
   if (event.code === 'Space') { event.preventDefault(); void toggleUpdates(); }
-  else if (event.code === 'KeyR') { event.preventDefault(); void refresh(); }
+  else if (event.code === 'KeyR') { event.preventDefault(); post('refresh'); }
 });
 
 // The helper reads Paper less while this tab is hidden, and refreshes when you
@@ -331,7 +311,7 @@ function reportView() {
   const here = isVisible() && document.hasFocus();
   const returned = here && awaySince > 0 && Date.now() - awaySince > 800;
   awaySince = here ? 0 : (awaySince || Date.now());
-  void post('view', { c: viewerId, visible: isVisible() ? 1 : 0, returned: returned ? 1 : 0 });
+  post('view', { c: viewerId, visible: isVisible() ? 1 : 0, returned: returned ? 1 : 0 });
 }
 document.addEventListener('visibilitychange', reportView);
 addEventListener('focus', reportView);
@@ -339,7 +319,7 @@ addEventListener('blur', reportView);
 addEventListener('message', (event) => {
   if (event.source !== frame.contentWindow) return;
   if (event.data === 'mirror-toggle') void toggleUpdates();
-  else if (event.data === 'mirror-refresh') void refresh();
+  else if (event.data === 'mirror-refresh') post('refresh');
 });
 
 // ---------- Phone preview (frames go through this site's /api/relay) ----------
@@ -359,7 +339,7 @@ let phone = !PHONE_PREVIEW ? null : (() => {
 let pushing = false;
 let pushQueued = false;
 let lastTouch = 0;
-const dialog = $('#phone-dialog');
+const phoneDialog = $('#phone-dialog');
 
 function savePhone() {
   try { localStorage.setItem(PHONE_KEY, JSON.stringify(phone)); } catch { /* the link lasts for this tab */ }
@@ -377,7 +357,7 @@ async function relay(body, keepalive = false) {
     const detail = await response.json().catch(() => ({}));
     throw Object.assign(new Error(detail.message ?? 'The phone relay is unavailable.'), { status: response.status });
   }
-  return response.json().catch(() => ({}));
+  return response.json();
 }
 
 function phoneError(error) {
@@ -392,8 +372,7 @@ async function pushToPhone() {
   if (pushing) { pushQueued = true; return; }
   pushing = true;
   try {
-    const sentEtag = etag;
-    await relay({ id: phone.id, key: phone.key, etag: sentEtag, data: await gzipBase64(html) });
+    await relay({ id: phone.id, key: phone.key, etag, data: await gzipBase64(html) });
     lastTouch = Date.now();
     phoneError(null);
   } catch (error) {
@@ -419,14 +398,13 @@ async function openPhone() {
     phoneError(new Error('Phone preview needs the mirror site. Open your Vercel link instead.'));
     return;
   }
-  if (!phone) phone = { id: randomId(), key: randomId(), on: true };
+  phone ??= { id: randomId(), key: randomId() };
   phone.on = true;
   savePhone();
   $('#phone-link').textContent = phoneLink();
   $('#phone-qr').src = await QRCode.toDataURL(phoneLink(), { width: 464, margin: 1, color: { dark: '#191a19', light: '#ffffff' } });
   phoneError(null);
-  if (!dialog.open) dialog.showModal();
-  controls();
+  if (!phoneDialog.open) phoneDialog.showModal();
   void pushToPhone();
 }
 
@@ -437,8 +415,7 @@ $('#phone-stop').addEventListener('click', () => {
     savePhone();
     relay({ id: phone.id, key: phone.key, stop: true }).catch(() => {});
   }
-  dialog.close();
-  controls();
+  phoneDialog.close();
 });
 $('#phone-reset').addEventListener('click', () => {
   if (phone) relay({ id: phone.id, key: phone.key, stop: true }).catch(() => {});
@@ -456,6 +433,6 @@ addEventListener('pageshow', (event) => {
   if (event.persisted) { html = undefined; check(); }
 });
 
-controls();
+renderToolbar();
 check();
 requestAnimationFrame(() => requestAnimationFrame(() => { $('.os-switch').dataset.ready = 'true'; }));

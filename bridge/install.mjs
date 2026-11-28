@@ -11,9 +11,8 @@ import { promisify } from 'node:util';
 import { MAC_UNINSTALL, WINDOWS_UNINSTALL } from './commands.mjs';
 
 export const LABEL = 'app.papermirror.helper';
-export const TASK_NAME = 'Paper Mirror';
+const TASK_NAME = 'Paper Mirror';
 export const UPDATE_EXIT_CODE = 75;
-export { MAC_UNINSTALL, WINDOWS_UNINSTALL };
 
 const sh = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const ps = (value) => `'${String(value).replace(/'/g, "''")}'`;

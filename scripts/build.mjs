@@ -4,19 +4,12 @@ import { build } from 'esbuild';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { LOCAL_FILES } from '../bridge/assets.mjs';
-import { frameKeyHash, scriptHash } from '../bridge/render.mjs';
+import { pageCsp, scriptHash } from '../bridge/render.mjs';
 import { PORT } from '../bridge/service.mjs';
 
 const root = new URL('../', import.meta.url);
 const at = (path) => fileURLToPath(new URL(path, root));
 
-// runtimeHash: the inlined shader runtime runs inside preview frames, which
-// inherit this page's CSP.
-export function siteCsp(runtimeHash = '') {
-  return `default-src 'none'; script-src 'self' ${frameKeyHash}${runtimeHash ? ' ' + runtimeHash : ''}; style-src 'self' 'unsafe-inline' https://fonts.bunny.net; font-src 'self' https://fonts.bunny.net; `
-    + `img-src 'self' data: blob: https://app.paper.design/file-assets/ https://shaders.paper.design/; connect-src 'self' http://127.0.0.1:${PORT}; `
-    + `frame-src 'self' about:; base-uri 'none'; form-action 'none'`;
-}
 
 export async function buildAll({ quiet = false } = {}) {
   const { version } = JSON.parse(await readFile(at('package.json'), 'utf8'));
@@ -39,10 +32,7 @@ export async function buildAll({ quiet = false } = {}) {
     await copyFile(at('web/' + file), at('web/dist/' + file));
   }
   // @paper-design/shaders(-react) is Apache-2.0: ship its license with the bundle.
-  const shaderNotices = [];
-  for (const name of ['LICENSE', 'NOTICE']) {
-    try { shaderNotices.push(await readFile(at('node_modules/@paper-design/shaders-react/' + name), 'utf8')); } catch { /* not shipped */ }
-  }
+  const shaderNotices = await Promise.all(['LICENSE', 'NOTICE'].map((name) => readFile(at('node_modules/@paper-design/shaders-react/' + name), 'utf8')));
   await writeFile(at('web/dist/Paper-Shaders-LICENSE.txt'), shaderNotices.join('\n\n'));
   // Vercel pages carry their CSP in a meta tag. The bridge's local copy gets
   // its CSP from a header instead, because it must allow the relay site.
@@ -51,7 +41,7 @@ export async function buildAll({ quiet = false } = {}) {
   for (const page of ['index.html', 'phone.html']) {
     const template = await readFile(at('web/' + page), 'utf8');
     pages[page] = template;
-    await writeFile(at('web/dist/' + page), template.replace('<!--CSP-->', `<meta http-equiv="Content-Security-Policy" content="${siteCsp(runtimeHash)}">`));
+    await writeFile(at('web/dist/' + page), template.replace('<!--CSP-->', `<meta http-equiv="Content-Security-Policy" content="${pageCsp({ runtimeHash, connectSrc: `http://127.0.0.1:${PORT}` })}">`));
   }
 
   const assets = {};

@@ -26,10 +26,10 @@ function cors(request) {
   return origin && LOCAL_ORIGINS.has(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : { Vary: 'Origin' };
 }
 
-function json(request, status, body, headers = {}) {
+function json(request, status, body) {
   return new Response(body === undefined ? null : JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(request), ...headers },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(request) },
   });
 }
 
@@ -51,7 +51,8 @@ export async function GET(request) {
     const [frame] = await store.run([['GET', k.frame]]);
     if (frame === null) return json(request, 404, { message: 'Nothing shared yet.' });
     return new Response(frame, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ETag: etag } });
-  } catch {
+  } catch (error) {
+    console.error(error);
     return json(request, 502, { message: 'The store is unavailable.' });
   }
 }
@@ -66,7 +67,7 @@ export async function POST(request) {
     return json(request, 400, { message: 'Invalid request.' });
   }
   const { id, key } = body ?? {};
-  if (!SECRET.test(id ?? '') || !SECRET.test(key ?? '')) return json(request, 400, { message: 'Invalid request.' });
+  if (typeof id !== 'string' || typeof key !== 'string' || !SECRET.test(id) || !SECRET.test(key)) return json(request, 400, { message: 'Invalid request.' });
   const store = getStore();
   if (!store) return notConfigured(request);
   const k = keys(id);
@@ -96,7 +97,8 @@ export async function POST(request) {
       ['EXPIRE', k.owner, TTL],
     ]);
     return json(request, 200, { ok: true });
-  } catch {
+  } catch (error) {
+    console.error(error);
     return json(request, 502, { message: 'The store is unavailable. Try again.' });
   }
 }

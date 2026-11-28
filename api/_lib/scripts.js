@@ -3,7 +3,7 @@
 // of Node.js from nodejs.org, checks its SHA-256, and keeps it in a folder in the
 // user's home. Then it fetches this site's bridge.mjs and runs it.
 
-export const NODE_MAJOR = 24;
+const NODE_MAJOR = 24;
 
 // install: always use the private Node.js copy (a login item must not break when
 // the system Node.js is upgraded or removed), then register it to start at login.

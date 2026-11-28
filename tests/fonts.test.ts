@@ -22,12 +22,11 @@ describe('fonts in the preview', () => {
     expect(html).toContain("style-src 'unsafe-inline' https://fonts.bunny.net; font-src https://fonts.bunny.net;");
   });
 
-  it('adds nothing for system fonts, and can be turned off', () => {
+  it('adds nothing for system fonts', () => {
     const system = '<div style={{ fontFamily: "system-ui, -apple-system, sans-serif" }}><p>Hi</p></div>';
-    for (const html of [renderFrame(system, { width: 100, height: 100 }), renderFrame(frame, { width: 100, height: 100 }, [], { loadFonts: false })]) {
-      expect(html).not.toContain('fonts.bunny.net');
-      expect(html).not.toContain('font-src');
-    }
+    const html = renderFrame(system, { width: 100, height: 100 });
+    expect(html).not.toContain('fonts.bunny.net');
+    expect(html).not.toContain('font-src');
   });
 
   it('ignores font names that could break out of the URL', () => {

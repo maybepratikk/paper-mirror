@@ -83,21 +83,6 @@ for (let waiting = false; ; waiting = true) {
   }
 }
 
-if (values.background) {
-  say(`Paper Mirror ${version} is running in the background for ${site}.`);
-  scheduleUpdateCheck();
-} else {
-  say('');
-  say('  Paper Mirror is running.');
-  say('');
-  say(`  Open ${site} in your browser and select a frame in Paper.`);
-  say(`  Using Safari? Open http://localhost:${PORT} instead.`);
-  say('');
-  say('  Keep this window open while you preview. Paper is only read while a preview tab is open.');
-  say('  Press Ctrl+C to stop.');
-  say('');
-}
-
 // Installed helpers pick up redeploys: every 6 hours, if the site has a newer
 // bridge.mjs and no preview tab is open, exit so the launcher downloads it.
 const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 6 * 60 * 60_000;
@@ -118,6 +103,21 @@ function scheduleUpdateCheck(delay = UPDATE_CHECK_MS) {
     } catch { /* Offline or the site is down. Try again later. */ }
     scheduleUpdateCheck();
   }, delay);
+}
+
+if (values.background) {
+  say(`Paper Mirror ${version} is running in the background for ${site}.`);
+  scheduleUpdateCheck();
+} else {
+  say('');
+  say('  Paper Mirror is running.');
+  say('');
+  say(`  Open ${site} in your browser and select a frame in Paper.`);
+  say(`  Using Safari? Open http://localhost:${PORT} instead.`);
+  say('');
+  say('  Keep this window open while you preview. Paper is only read while a preview tab is open.');
+  say('  Press Ctrl+C to stop.');
+  say('');
 }
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

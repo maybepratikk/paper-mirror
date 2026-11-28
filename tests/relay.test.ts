@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const id = 'a'.repeat(43);
 const key = 'b'.repeat(43);
@@ -16,7 +16,7 @@ async function load(memory = true) {
 const post = (relay, body, headers = {}) => relay.POST(new Request(url, { method: 'POST', body: JSON.stringify(body), headers }));
 const get = (relay, headers = {}) => relay.GET(new Request(url, { headers: { 'X-Mirror-Id': id, ...headers } }));
 
-beforeEach(() => vi.unstubAllEnvs());
+afterEach(() => vi.unstubAllEnvs());
 
 describe('phone relay', () => {
   it('explains how to set up storage when none is connected', async () => {
@@ -70,6 +70,9 @@ describe('phone relay', () => {
     const relay = await load();
     expect((await relay.GET(new Request(url, { headers: { 'X-Mirror-Id': 'short' } }))).status).toBe(400);
     expect((await post(relay, { id, key, etag: 'e1', data: '<script>' })).status).toBe(400);
+    // Secrets must be strings: an array would pass the pattern test and then crash the hash.
+    expect((await post(relay, { id: [id], key, etag: 'e1', data: 'AAAA' })).status).toBe(400);
+    expect((await post(relay, { id, key: [key], etag: 'e1', data: 'AAAA' })).status).toBe(400);
     expect((await post(relay, { id, key, etag: 'e1', data: 'A'.repeat(700_004) })).status).toBe(413);
   });
 

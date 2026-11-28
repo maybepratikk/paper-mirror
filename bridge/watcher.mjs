@@ -13,7 +13,7 @@ import { LimitError, PaperError } from './paper.mjs';
 //   - follows the Paper selection every second while a tab is visible
 //   - get_jsx soon after an edit, then less often while nothing changes
 
-export const MODES = ['saver', 'live'];
+const MODES = ['saver', 'live'];
 const TICK = 250;
 const PROBE = { visible: 2500, hidden: 15_000, editing: 600 };
 const EDITING = 10_000; // check faster for this long after an edit
@@ -59,7 +59,7 @@ export class Watcher {
     this.connected = false;
     this.info = null; // last get_basic_info result
     this.target = null; // { fileId, pageId, nodeId, artboardId, name, width, height }
-    this.frame = null; // { etag, html, at }
+    this.frame = null; // { html, at }
     this.fingerprint = null;
     this.changedAt = 0; // when the fingerprint last changed (edits in progress)
     this.dirty = false; // an edit happened since the last frame fetch
@@ -67,12 +67,12 @@ export class Watcher {
     this.lastSelection = 0;
     this.lastFetch = 0;
     this.liveStep = 0;
-    this.requests = new Set(); // 'follow'
+    this.followPending = false; // read Paper's selection on the next tick
     this.timer = undefined;
     this.running = false;
     this.retryAt = 0;
 
-    const cached = store?.loadFrame?.();
+    const cached = store?.loadFrame();
     if (cached?.target && cached.html) {
       this.target = cached.target;
       this.frame = { html: cached.html, at: cached.at };
@@ -81,7 +81,6 @@ export class Watcher {
 
   get active() { return this.viewers.size > 0 && !this.paused; }
   get visible() { return [...this.viewers.values()].some((viewer) => viewer.visible); }
-  allowed = () => this.active;
 
   status() {
     return {
@@ -91,7 +90,7 @@ export class Watcher {
       notice: this.notice,
       target: this.target ? { nodeId: this.target.nodeId, name: this.target.name ?? null } : null,
       updatedAt: this.frame?.at ?? null,
-      usage: this.store?.usage?.() ?? null,
+      usage: this.store?.usage() ?? null,
     };
   }
 
@@ -103,14 +102,13 @@ export class Watcher {
     this.#emit();
   }
 
-  // ---------- Viewers and controls ----------
 
   addViewer(id, visible = true) {
     const wasIdle = this.viewers.size === 0;
     this.viewers.set(id, { visible });
     if (wasIdle) {
       // A new tab shows what's selected in Paper now.
-      this.requests.add('follow');
+      this.followPending = true;
       this.#kick();
     }
   }
@@ -130,31 +128,30 @@ export class Watcher {
     viewer.visible = visible;
     if (returned && visible) {
       // Back from Paper: show what's selected there now, and its latest look.
-      if (Date.now() - Math.max(this.lastFetch, this.lastSelection) > FOCUS_STALE) this.requests.add('follow');
+      if (Date.now() - Math.max(this.lastFetch, this.lastSelection) > FOCUS_STALE) this.followPending = true;
     }
     this.#kick();
   }
 
   pause() { this.paused = true; this.#stop(); this.#emit(); }
-  resume() { this.paused = false; this.requests.add('follow'); this.#kick(); this.#emit(); }
+  resume() { this.paused = false; this.followPending = true; this.#kick(); this.#emit(); }
 
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
     this.mode = mode;
     this.liveStep = 0;
-    this.store?.saveSettings?.({ mode });
+    this.store?.saveSettings({ mode });
     this.#emit();
     this.#kick();
   }
 
-  refresh() { this.limitUntil = 0; this.requests.add('follow'); this.#kick(); }
+  refresh() { this.limitUntil = 0; this.followPending = true; this.#kick(); }
 
-  // ---------- Scheduling ----------
 
   #stop() {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.requests.clear();
+    this.followPending = false;
   }
 
   #kick() {
@@ -190,7 +187,7 @@ export class Watcher {
     const now = Date.now();
     const visible = this.visible;
 
-    if (this.requests.delete('follow')) { await this.#follow(); return; }
+    if (this.followPending) { this.followPending = false; await this.#follow(); return; }
 
     const probeEvery = !visible ? PROBE.hidden : now - this.changedAt < EDITING ? PROBE.editing : PROBE.visible;
     if (now - this.lastProbe >= probeEvery) { await this.#probe(); return; }
@@ -233,7 +230,6 @@ export class Watcher {
     this.#set(this.state === 'waiting' || this.state === 'open-paper' ? 'open-paper' : 'unavailable');
   }
 
-  // ---------- Paper reads ----------
 
   async #probe() {
     const info = await this.paper.basicInfo(this.target?.pageId);
@@ -247,7 +243,7 @@ export class Watcher {
       this.fingerprint = null;
       return;
     }
-    if (this.state === 'other-file') { this.#set(this.frame ? 'ready' : 'rendering'); this.requests.add('follow'); }
+    if (this.state === 'other-file') { this.#set(this.frame ? 'ready' : 'rendering'); this.followPending = true; }
     const artboard = info.artboards.find((item) => item.id === target.artboardId);
     if (!artboard) {
       // The frame was deleted, or the page has more frames than Paper lists.
@@ -275,7 +271,7 @@ export class Watcher {
       this.#set('select');
       return;
     }
-    if (next === this.target || (this.target && next.nodeId === this.target.nodeId && next.fileId === this.target.fileId)) {
+    if (this.target && next.nodeId === this.target.nodeId && next.fileId === this.target.fileId) {
       if (!quiet) await this.#fetch();
       return;
     }
@@ -294,7 +290,7 @@ export class Watcher {
     this.fingerprint = null;
     this.dirty = false;
     this.liveStep = 0;
-    if (!target) { this.frame = null; this.store?.saveFrame?.(null); }
+    if (!target) { this.frame = null; this.store?.saveFrame(null); }
     else if (this.frame) this.#set('rendering');
     this.#emit();
   }
@@ -313,7 +309,7 @@ export class Watcher {
     this.state = 'ready';
     this.notice = null;
     this.onFrame(this.frame, changed);
-    this.store?.saveFrame?.({ target, html, at: this.frame.at });
+    this.store?.saveFrame({ target, html, at: this.frame.at });
     this.#emit();
   }
 }

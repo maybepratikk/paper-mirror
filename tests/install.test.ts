@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, statSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { install, LABEL, macFiles, windowsFiles, UPDATE_EXIT_CODE } from '../bridge/install.mjs';
@@ -13,7 +13,7 @@ describe('install at login', () => {
   it('registers a macOS LaunchAgent without touching the real system (fake launchctl)', async () => {
     const home = temp();
     const dir = join(home, '.paper-mirror');
-    execFileSync('mkdir', ['-p', dir]);
+    mkdirSync(dir, { recursive: true });
     const calls = [];
     const result = await install({ site, dir, node: join(dir, 'node/bin/node'), platform: 'darwin', home, run: async (cmd, args) => { calls.push([cmd, ...args]); return ''; } });
     expect(result).toEqual({ method: 'launchagent', uninstall: MAC_UNINSTALL });

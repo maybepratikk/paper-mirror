@@ -1,5 +1,4 @@
 const toolbar = document.querySelector('.controls');
-const handle = toolbar;
 const storageKey = 'paper-mirror-toolbar';
 let position = { x: 1, y: 1 };
 let drag;
@@ -15,12 +14,12 @@ function bounds() {
   const viewport = window.visualViewport;
   const style = getComputedStyle(toolbar);
   const safe = (edge) => Number.parseFloat(style.getPropertyValue('--safe-' + edge)) || 0;
-  const left = (viewport?.offsetLeft ?? 0) + safe('left') + 12;
-  const top = (viewport?.offsetTop ?? 0) + safe('top') + 12;
+  const left = viewport.offsetLeft + safe('left') + 12;
+  const top = viewport.offsetTop + safe('top') + 12;
   return {
     left, top,
-    width: Math.max(0, (viewport?.width ?? innerWidth) - toolbar.offsetWidth - safe('left') - safe('right') - 24),
-    height: Math.max(0, (viewport?.height ?? innerHeight) - toolbar.offsetHeight - safe('top') - safe('bottom') - 24),
+    width: Math.max(0, viewport.width - toolbar.offsetWidth - safe('left') - safe('right') - 24),
+    height: Math.max(0, viewport.height - toolbar.offsetHeight - safe('top') - safe('bottom') - 24),
   };
 }
 
@@ -28,8 +27,6 @@ function place() {
   const area = bounds();
   toolbar.style.left = area.left + position.x * area.width + 'px';
   toolbar.style.top = area.top + position.y * area.height + 'px';
-  toolbar.style.right = 'auto';
-  toolbar.style.bottom = 'auto';
   // The options menu opens toward the middle of the screen.
   toolbar.dataset.menuAlign = position.x > 0.5 ? 'end' : 'start';
   toolbar.dataset.menuBelow = String(area.top + position.y * area.height < 280);
@@ -53,10 +50,10 @@ function save() {
 const DRAG_SLOP = 4;
 function startDrag() {
   drag.active = true;
-  handle.setPointerCapture(drag.id);
+  toolbar.setPointerCapture(drag.id);
   toolbar.classList.add('dragging');
 }
-handle.addEventListener('pointerdown', (event) => {
+toolbar.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || !event.isPrimary) return;
   const rect = toolbar.getBoundingClientRect();
   drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top, startX: event.clientX, startY: event.clientY, active: false };
@@ -64,10 +61,10 @@ handle.addEventListener('pointerdown', (event) => {
   // Keep receiving moves even when the pointer leaves the button (for example over the preview).
   if (button) { button.setPointerCapture(event.pointerId); return; }
   event.preventDefault();
-  handle.focus({ preventScroll: true });
+  toolbar.focus({ preventScroll: true });
   startDrag();
 });
-handle.addEventListener('pointermove', (event) => {
+toolbar.addEventListener('pointermove', (event) => {
   if (!drag || drag.id !== event.pointerId) return;
   if (!drag.active) {
     if (event.buttons === 0) { drag = undefined; return; }
@@ -80,7 +77,7 @@ function swallowClick(event) { event.stopPropagation(); event.preventDefault(); 
 function finish(event) {
   if (!drag || event.pointerId !== drag.id) return;
   // A button hands its capture to the toolbar when a drag starts; that isn't the end.
-  if (event.type === 'lostpointercapture' && event.target !== handle) return;
+  if (event.type === 'lostpointercapture' && event.target !== toolbar) return;
   const moved = drag.active;
   drag = undefined;
   if (!moved) return;
@@ -89,10 +86,10 @@ function finish(event) {
   toolbar.addEventListener('click', swallowClick, { capture: true, once: true });
   setTimeout(() => toolbar.removeEventListener('click', swallowClick, { capture: true }));
 }
-handle.addEventListener('pointerup', finish);
-handle.addEventListener('pointercancel', finish);
-handle.addEventListener('lostpointercapture', finish);
-handle.addEventListener('keydown', (event) => {
+toolbar.addEventListener('pointerup', finish);
+toolbar.addEventListener('pointercancel', finish);
+toolbar.addEventListener('lostpointercapture', finish);
+toolbar.addEventListener('keydown', (event) => {
   if (event.target !== toolbar) return;
   if (event.key === 'Home') {
     event.preventDefault();
@@ -111,6 +108,6 @@ handle.addEventListener('keydown', (event) => {
 });
 new ResizeObserver(place).observe(toolbar);
 addEventListener('resize', place);
-visualViewport?.addEventListener('resize', place);
-visualViewport?.addEventListener('scroll', place);
+visualViewport.addEventListener('resize', place);
+visualViewport.addEventListener('scroll', place);
 place();

@@ -46,9 +46,7 @@ async function poll() {
       show('Live', 'live');
     } else if (response.status === 304) {
       show('Live', 'live');
-    } else if (response.status === 410) {
-      show('Your computer stopped sharing. Open the mirror tab on your computer to continue.', 'stopped');
-    } else if (response.status === 404 && shown) {
+    } else if (response.status === 410 || (response.status === 404 && shown)) {
       show('Your computer stopped sharing. Open the mirror tab on your computer to continue.', 'stopped');
     } else if (response.status === 404) {
       show('Waiting for your computer. Open your mirror link there and keep the tab open.', 'waiting');

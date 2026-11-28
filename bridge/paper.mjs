@@ -12,7 +12,7 @@ const SHOT_CACHE = 64;
 // plan, 1M on Pro). get_basic_info and get_guide are not counted, so the mirror
 // uses get_basic_info to notice edits and spends counted calls only to read
 // the selection (get_selection) or the frame itself (get_jsx).
-export const FREE_TOOLS = new Set(['get_basic_info', 'get_guide', 'finish_working_on_nodes']);
+const FREE_TOOLS = new Set(['get_basic_info']);
 
 // Paper refused the call because the weekly allowance is used up. Refused calls
 // are not counted.
@@ -27,7 +27,7 @@ export class PaperClient {
     this.scriptOrigins = scriptOrigins;
     this.runtimeHash = runtimeHash;
   }
-  #shots = new Map(); // key -> data URL, or { frame html } for whole frames
+  #shots = new Map(); // key -> a layer's data URL, or a whole-frame screenshot page
   #session;
   #protocol;
   #id = 0;
@@ -99,10 +99,8 @@ export class PaperClient {
     const data = JSON.parse(info.text);
     return {
       fileId: file?.id,
-      fileName: data.fileName ?? file?.name ?? null,
       tokenHash: contentHash?.tokens,
       pageId: data.pageId,
-      pageName: data.pageName,
       nodeCount: data.nodeCount,
       artboards: (data.artboards ?? []).map(({ id, name, width, height, childCount }) => ({ id, name, width, height, childCount })),
       tokens: data.tokens?.items ?? [],
@@ -139,7 +137,7 @@ export class PaperClient {
     let result;
     try {
       result = renderFrameDetailed(text, { width, height }, tokens, options);
-    } catch (error) {
+    } catch {
       // The preview can't rebuild this frame at all: show Paper's screenshot.
       const key = 'frame:' + nodeId + ':' + createHash('sha256').update(String(text)).digest('base64url');
       let html = this.#shots.get(key);
@@ -166,6 +164,6 @@ export class PaperClient {
       }
       result = renderFrameDetailed(text, { width, height }, tokens, options);
     }
-    return { html: result.html, shaders: result.shaders };
+    return { html: result.html };
   }
 }

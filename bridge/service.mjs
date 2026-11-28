@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { PaperClient } from './paper.mjs';
-import { frameKeyHash, scriptHash } from './render.mjs';
+import { pageCsp, scriptHash } from './render.mjs';
 import { createStore } from './store.mjs';
 import { Watcher } from './watcher.mjs';
 
@@ -22,13 +22,14 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
   const viewers = new Map(); // connection id -> response
   let watcher;
-  const allowed = () => watcher?.allowed() ?? false;
+  // Paper is only read while a preview tab is open and not paused.
+  const canRead = () => watcher?.active ?? false;
   const onCall = () => store.recordCall();
   // Shader frames load /shader-runtime.js from whichever page shows them.
   const runtimeAsset = assets.get('/shader-runtime.js');
   const runtimeHash = runtimeAsset ? scriptHash(runtimeAsset.bytes.toString('utf8')) : null;
   const paperOptions = { onCall, scriptOrigins: [...allowedOrigins], runtimeHash };
-  const paper = paperFactory ? paperFactory(allowed, paperOptions) : new PaperClient(allowed, paperOptions);
+  const paper = paperFactory ? paperFactory(canRead, paperOptions) : new PaperClient(canRead, paperOptions);
   let frame = null; // { etag, html }
   let server;
   let port = PORT;
@@ -50,7 +51,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
 
   watcher = new Watcher({
     paper, store, log,
-    mode: store.settings?.().mode,
+    mode: store.settings().mode,
     onStatus: (status) => broadcast('state', status),
     onFrame: ({ html }) => { if (setFrame(html)) broadcast('frame', frame); },
   });
@@ -62,12 +63,8 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       : { Vary: 'Origin' };
   }
 
-  function csp() {
-    const relays = siteOrigins.join(' ');
-    return `default-src 'none'; script-src 'self' ${frameKeyHash}${runtimeHash ? ' ' + runtimeHash : ''}; style-src 'self' 'unsafe-inline' https://fonts.bunny.net; font-src 'self' https://fonts.bunny.net; `
-      + `img-src 'self' data: blob: https://app.paper.design/file-assets/ https://shaders.paper.design/; connect-src 'self' ${relays}; frame-src 'self' about:; `
-      + `frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
-  }
+  // The local page posts phone frames to the site's relay.
+  const localCsp = `${pageCsp({ runtimeHash, connectSrc: siteOrigins.join(' ') })}; frame-ancestors 'none'`;
 
   function openEvents(req, res, cors, url) {
     res.writeHead(200, {
@@ -104,7 +101,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       case 'view':
         watcher.view(url.searchParams.get('c') ?? '', { visible: url.searchParams.get('visible') === '1', returned: url.searchParams.get('returned') === '1' });
         return true;
-      default: return null;
+      default: return false;
     }
   }
 
@@ -121,8 +118,8 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     const cors = corsHeaders(origin);
 
     if (req.method === 'OPTIONS') {
-      const allowed = url.pathname === '/status' || (origin && allowedOrigins.has(origin));
-      res.writeHead(allowed ? 204 : 403, {
+      const preflightOk = url.pathname === '/status' || (origin && allowedOrigins.has(origin));
+      res.writeHead(preflightOk ? 204 : 403, {
         ...(url.pathname === '/status' ? { 'Access-Control-Allow-Origin': '*' } : cors),
         'Access-Control-Allow-Methods': 'GET, POST',
         'Access-Control-Allow-Private-Network': 'true',
@@ -157,9 +154,8 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
 
     if (url.pathname.startsWith('/control/')) {
       if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
-      const result = control(url.pathname.slice('/control/'.length), url);
-      if (result === null) { res.writeHead(404, cors).end(); return; }
-      res.writeHead(result ? 200 : 409, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(watcher.status()));
+      if (!control(url.pathname.slice('/control/'.length), url)) { res.writeHead(404, cors).end(); return; }
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(watcher.status()));
       return;
     }
 
@@ -167,15 +163,12 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     const asset = assets.get(url.pathname === '/' ? '/index.html' : url.pathname);
     if (!asset) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found'); return; }
     const headers = { 'Content-Type': asset.mime };
-    if (asset.mime.startsWith('text/html')) headers['Content-Security-Policy'] = csp();
+    if (asset.mime.startsWith('text/html')) headers['Content-Security-Policy'] = localCsp;
     res.writeHead(200, headers).end(asset.bytes);
   }
 
   return {
-    get paused() { return watcher.paused; },
-    get watcher() { return watcher; },
     get viewers() { return viewers.size; },
-    get port() { return port; },
     async listen(listenPort = PORT) {
       server = createServer(handler);
       await new Promise((resolve, reject) => {
@@ -187,7 +180,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     },
     async close() {
       for (const id of [...viewers.keys()]) watcher.removeViewer(id);
-      store.flush?.();
+      store.flush();
       for (const res of viewers.values()) res.end();
       viewers.clear();
       if (!server) return;

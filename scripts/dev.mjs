@@ -6,6 +6,8 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadAssets } from '../bridge/assets.mjs';
+import { createBridge, PORT } from '../bridge/service.mjs';
 import { buildAll } from './build.mjs';
 
 process.env.PAPER_MIRROR_MEMORY_STORE = '1';
@@ -15,9 +17,8 @@ const routes = {
   '/api/relay': () => import('../api/relay.js'),
   '/api/start': () => import('../api/start.js'),
 };
-const rewrites = {
-  '/start': '/api/start?os=mac', '/start.ps1': '/api/start?os=windows',
-  '/install': '/api/start?os=mac&mode=install', '/install.ps1': '/api/start?os=windows&mode=install', '/p': '/phone.html', '/': '/index.html' };
+const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+const rewrites = { '/': '/index.html', ...Object.fromEntries(vercel.rewrites.map(({ source, destination }) => [source, destination])) };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
 
 await buildAll({ quiet: true });
@@ -25,8 +26,8 @@ await buildAll({ quiet: true });
 const server = createServer(async (req, res) => {
   const incoming = new URL(req.url, site);
   const url = new URL(rewrites[incoming.pathname] ?? incoming.pathname + incoming.search, site);
-  try {
-    if (routes[url.pathname]) {
+  if (routes[url.pathname]) {
+    try {
       const handlers = await routes[url.pathname]();
       const handler = handlers[req.method];
       if (!handler) { res.writeHead(405).end(); return; }
@@ -40,8 +41,13 @@ const server = createServer(async (req, res) => {
       const response = await handler(request);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
-      return;
+    } catch (error) {
+      console.error(error);
+      res.writeHead(500, { 'Content-Type': 'text/plain' }).end('Server error');
     }
+    return;
+  }
+  try {
     const file = fileURLToPath(new URL('../web/dist' + url.pathname, import.meta.url));
     if (!file.startsWith(fileURLToPath(new URL('../web/dist/', import.meta.url)))) throw new Error('Outside dist');
     const bytes = await readFile(file);
@@ -54,8 +60,6 @@ await new Promise((resolve) => server.listen(SITE_PORT, '127.0.0.1', resolve));
 console.log(`Site: ${site}`);
 
 if (!process.argv.includes('--site-only')) {
-  const { createBridge, PORT } = await import('../bridge/service.mjs');
-  const { loadAssets } = await import('../bridge/assets.mjs');
   const bridge = createBridge({ sites: [site], assets: await loadAssets(), log: console.log });
   await bridge.listen(PORT);
   console.log(`Bridge: http://localhost:${PORT} (for ${site})`);

@@ -17,9 +17,7 @@ async function load() {
   const code = await response.text();
   // Allowed by hash. The hash is worked out here because the helper can be from
   // an older deploy than this page (installed helpers update within hours).
-  let hash = null;
-  try { hash = `'sha256-${await sha256(code)}'`; } catch { /* No WebCrypto: rely on the helper's hash. */ }
-  return { code, hash };
+  return { code, hash: `'sha256-${await sha256(code)}'` };
 }
 
 export async function withRuntime(html) {
@@ -28,6 +26,6 @@ export async function withRuntime(html) {
   const loaded = await runtime;
   if (!loaded) { runtime = undefined; return html; }
   let page = html.replace(MARKER, () => `<script>${loaded.code}</script>`);
-  if (loaded.hash && !page.includes(loaded.hash)) page = page.replace(FRAME_SCRIPTS, (start) => `${start}${loaded.hash} `);
+  if (!page.includes(loaded.hash)) page = page.replace(FRAME_SCRIPTS, (start) => `${start}${loaded.hash} `);
   return page;
 }

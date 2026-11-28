@@ -12,17 +12,16 @@ const tags = new Set((
 const safeAttribute = /^(?:[a-zA-Z][a-zA-Z\d-]*|xml:space)$/;
 const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
 const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}})";
-export const frameKeyHash = "'sha256-" + createHash('sha256').update(frameKeys).digest('base64') + "'";
+export const scriptHash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
+export const frameKeyHash = scriptHash(frameKeys);
 
 // Paper exports shader layers as components from @paper-design/shaders-react,
 // with an import line above the JSX. The preview mounts the same components
 // with /shader-runtime.js, so shaders animate in the browser like in Paper.
-export const SHADER_PACKAGE = '@paper-design/shaders-react';
-export const SHADER_IMAGE = /^(https:\/\/(app\.paper\.design\/file-assets|shaders\.paper\.design)\/|data:image\/)/i;
-export const RUNTIME_PATH = '/shader-runtime.js';
+const SHADER_PACKAGE = '@paper-design/shaders-react';
+const SHADER_IMAGE = /^(https:\/\/(app\.paper\.design\/file-assets|shaders\.paper\.design)\/|data:image\/)/i;
 // The page swaps this tag for the inlined runtime (see web/src/frame-runtime.js).
-export const RUNTIME_TAG = `<script src="${RUNTIME_PATH}" data-mirror-runtime defer></script>`;
-export const scriptHash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
+const RUNTIME_TAG = '<script src="/shader-runtime.js" data-mirror-runtime defer></script>';
 const MAX_SHADERS = 12;
 
 // Fonts. Paper designs often use web fonts (Geist, JetBrains Mono, ...) that
@@ -31,6 +30,16 @@ const MAX_SHADERS = 12;
 // families or weights are simply skipped. System and generic fonts aren't loaded.
 export const FONT_HOST = 'https://fonts.bunny.net';
 const MAX_FONTS = 12;
+// Images a preview may show: inline ones, the blob: URLs image shaders prepare,
+// and Paper's own image hosts.
+const IMAGE_SOURCES = 'data: blob: https://app.paper.design/file-assets/ https://shaders.paper.design/';
+
+// The CSP of the pages that show previews: the site, and the helper's local copy
+// for Safari. Preview frames inherit it, so it allows the inlined shader runtime.
+export function pageCsp({ runtimeHash, connectSrc }) {
+  return `default-src 'none'; script-src 'self' ${frameKeyHash}${runtimeHash ? ' ' + runtimeHash : ''}; style-src 'self' 'unsafe-inline' ${FONT_HOST}; `
+    + `font-src 'self' ${FONT_HOST}; img-src 'self' ${IMAGE_SOURCES}; connect-src 'self' ${connectSrc}; frame-src 'self' about:; base-uri 'none'; form-action 'none'`;
+}
 const SYSTEM_FONTS = new Set(('system-ui sans-serif serif monospace cursive fantasy math emoji fangsong ui-sans-serif ui-serif ui-monospace ui-rounded '
   + '-apple-system blinkmacsystemfont sf-pro sf-pro-display sf-pro-text sf-mono new-york helvetica helvetica-neue arial times times-new-roman '
   + 'georgia courier courier-new menlo monaco consolas segoe-ui roboto-flex apple-color-emoji segoe-ui-emoji inherit initial unset').split(' '));
@@ -39,7 +48,7 @@ function noteFont(fonts, style, vars) {
   let family = style.fontFamily;
   if (typeof family !== 'string') return;
   family = family.replace(/var\((--[\w-]+)\)/g, (all, name) => (typeof vars[name] === 'string' ? vars[name] : all));
-  const first = family.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
+  const first = family.split(',')[0].trim().replace(/^["']|["']$/g, '');
   if (!first || !/^[A-Za-z0-9][A-Za-z0-9 \-]{0,60}$/.test(first)) return;
   const slug = first.toLowerCase().replace(/\s+/g, '-');
   if (SYSTEM_FONTS.has(slug)) return;
@@ -50,7 +59,7 @@ function noteFont(fonts, style, vars) {
 }
 
 // One stylesheet for every family: family=geist:400,700|jetbrains-mono:400i
-export function fontLink(fonts) {
+function fontLink(fonts) {
   if (!fonts.size) return '';
   const families = [...fonts].sort(([a], [b]) => a.localeCompare(b))
     .map(([slug, variants]) => `${slug}:${[...variants].sort().join(',')}`).join('|');
@@ -77,11 +86,11 @@ export function prepareJsx(jsx) {
 }
 
 // Any JSON-like literal: numbers, strings, booleans, arrays and plain objects.
-function value(node) {
+function jsonValue(node) {
   if (!node) return undefined;
-  if (node.type === 'JSXExpressionContainer') return value(node.expression);
+  if (node.type === 'JSXExpressionContainer') return jsonValue(node.expression);
   if (node.type === 'ArrayExpression') {
-    const items = node.elements.map(value);
+    const items = node.elements.map(jsonValue);
     return items.every((item) => item !== undefined) ? items : undefined;
   }
   if (node.type === 'ObjectExpression') {
@@ -89,7 +98,7 @@ function value(node) {
     for (const item of node.properties) {
       if (item.type !== 'ObjectProperty' || item.computed) return undefined;
       const key = item.key.name ?? item.key.value;
-      const inner = value(item.value);
+      const inner = jsonValue(item.value);
       if (typeof key !== 'string' || inner === undefined) return undefined;
       object[key] = inner;
     }
@@ -104,10 +113,10 @@ function shaderProps(attributes) {
     if (attr.type !== 'JSXAttribute' || attr.name.type !== 'JSXIdentifier') continue;
     const key = attr.name.name;
     if (['style', 'id', 'key', 'ref', 'className', 'webGlContextAttributes'].includes(key) || /^on|^dangerously/i.test(key) || !/^[a-zA-Z]\w*$/.test(key)) continue;
-    const result = attr.value === null ? true : value(attr.value);
-    if (result === undefined) continue;
-    if (key === 'image' && !(typeof result === 'string' && SHADER_IMAGE.test(result))) continue;
-    props[key] = result;
+    const propValue = attr.value === null ? true : jsonValue(attr.value);
+    if (propValue === undefined) continue;
+    if (key === 'image' && !(typeof propValue === 'string' && SHADER_IMAGE.test(propValue))) continue;
+    props[key] = propValue;
   }
   return props;
 }
@@ -167,16 +176,12 @@ function element(node, layout) {
   const tag = name.type === 'JSXIdentifier' ? name.name : '';
   const idAttribute = attributes.find((attr) => attr.type === 'JSXAttribute' && attr.name.name === 'id');
   const nodeId = idAttribute ? literal(idAttribute.value) : undefined;
-  const style = () => {
-    const attribute = attributes.find((attr) => attr.type === 'JSXAttribute' && attr.name.name === 'style');
-    return styles(attribute?.value?.expression);
-  };
 
   const shader = layout.shaders.get(tag);
   if (shader && layout.shaderCount < MAX_SHADERS) {
     layout.shaderCount++;
     const props = shaderProps(attributes);
-    const css = style();
+    const css = nodeStyle(node);
     // Until the shader starts (or if WebGL is off), show its base colour.
     const base = [props.colorBack, props.colors?.[0]].find((color) => typeof color === 'string' && /^#[\da-f]{3,8}$/i.test(color));
     if (base && css.backgroundColor === undefined && css.background === undefined) css.backgroundColor = base;
@@ -193,8 +198,8 @@ function element(node, layout) {
       const shot = layout.shots.get(key);
       if (!shot) layout.missing.push({ nodeId, key });
       return createElement('img', {
-        src: shot ?? undefined, alt: '', 'data-mirror-shot': '',
-        style: { display: 'block', objectFit: 'fill', ...style() },
+        src: shot, alt: '', 'data-mirror-shot': '',
+        style: { display: 'block', objectFit: 'fill', ...nodeStyle(node) },
       });
     }
     const children = node.children.map((child) => element(child, layout));
@@ -224,11 +229,10 @@ function element(node, layout) {
     }
     props['data-preview-root'] = '';
   }
-  if (props.style && layout.fonts) noteFont(layout.fonts, props.style, layout.vars);
+  if (props.style) noteFont(layout.fonts, props.style, layout.vars);
   const role = layout.roles.get(node);
   if (role) props['data-mirror-layout'] = role;
-  if (['img', 'br', 'hr', 'input'].includes(tag)) return createElement(tag, props);
-  if (tag === 'textarea') return createElement(tag, props);
+  if (['img', 'br', 'hr', 'input', 'textarea'].includes(tag)) return createElement(tag, props);
   return createElement(tag, props, ...children);
 }
 
@@ -261,7 +265,7 @@ function planLayout(root, authoredWidth) {
     const candidates = directElements(row).filter((child) => {
       const childStyle = nodeStyle(child);
       const width = pixels(childStyle.width);
-      return childStyle.display === 'flex' && (childStyle.width === '100%' || width === authoredWidth || width === undefined)
+      return childStyle.display === 'flex' && (width === undefined || width === authoredWidth)
         && !['absolute', 'fixed'].includes(childStyle.position);
     });
     const fullWidth = candidates.filter((child) => {
@@ -309,45 +313,46 @@ function planLayout(root, authoredWidth) {
 }
 
 function canReflow(root) {
-  const layout = nodeStyle(root);
-  if (layout.display !== 'flex' || layout.minWidth || layout.flexWrap === 'nowrap' && layout.flexDirection !== 'column') return false;
-  const children = root.children.filter((child) => child.type === 'JSXElement').map(nodeStyle);
-  if (children.some((style) => ['absolute', 'fixed'].includes(style.position))) return false;
-  const fixed = (style) => pixels(style.width) !== undefined;
-  if (layout.flexDirection === 'column') return !children.some(fixed);
-  return layout.flexWrap === 'wrap' || !children.some(fixed);
+  const style = nodeStyle(root);
+  if (style.display !== 'flex' || style.minWidth || style.flexWrap === 'nowrap' && style.flexDirection !== 'column') return false;
+  const children = directElements(root).map(nodeStyle);
+  if (children.some((child) => ['absolute', 'fixed'].includes(child.position))) return false;
+  const fixed = (child) => pixels(child.width) !== undefined;
+  if (style.flexDirection === 'column') return !children.some(fixed);
+  return style.flexWrap === 'wrap' || !children.some(fixed);
 }
 
-function renderTree(ast, { width, height }, tokens, { shaders = new Map(), source = '', shots = null, scriptOrigins = [], runtimeHash = null, loadFonts = true } = {}) {
+function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, scriptOrigins = [], runtimeHash = null }) {
   if (!['JSXElement', 'JSXFragment'].includes(ast.type)) throw new Error('Paper export is not static JSX');
-  const dimensions = Object.create(null);
+  // The shell around the frame: the file's tokens as CSS variables, plus the frame's size.
+  const shellStyle = Object.create(null);
   for (const token of tokens) {
-    if (/^--[\w-]+$/.test(token.name) && typeof token.value === 'string') dimensions[token.name] = token.value;
+    if (/^--[\w-]+$/.test(token.name) && typeof token.value === 'string') shellStyle[token.name] = token.value;
   }
-  if (Number.isFinite(width) && width > 0) dimensions.width = width;
-  if (Number.isFinite(height) && height > 0) dimensions.minHeight = height;
+  if (Number.isFinite(width) && width > 0) shellStyle.width = width;
+  if (Number.isFinite(height) && height > 0) shellStyle.minHeight = height;
 
   const layout = planLayout(ast, width);
-  Object.assign(layout, { shaders, source, shots, missing: [], shaderCount: 0, fonts: loadFonts ? new Map() : null, vars: dimensions });
+  Object.assign(layout, { shaders, source, shots, missing: [], shaderCount: 0, fonts: new Map(), vars: shellStyle });
   const mode = layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast) ? 'frame-layout flexible' : 'frame-layout';
   if (layout.breakpoint) {
-    delete dimensions.width;
-    delete dimensions.minHeight;
-  } else if (dimensions.minHeight) {
-    layout.fill = { height: `${dimensions.minHeight}px` };
+    delete shellStyle.width;
+    delete shellStyle.minHeight;
+  } else if (shellStyle.minHeight) {
+    layout.fill = { height: `${shellStyle.minHeight}px` };
   }
   // Let the frame's own background fill the page, so a dark frame on a wide
   // screen doesn't sit on white. Only plain color values are copied.
-  const rootBackground = ast.type === 'JSXElement' ? nodeStyle(ast).backgroundColor : undefined;
+  const rootBackground = nodeStyle(ast).backgroundColor;
   const pageBackground = typeof rootBackground === 'string'
     && /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([\d\s.,%/-]+\)|[a-z]+)$/i.test(rootBackground) ? rootBackground : null;
-  const body = renderToStaticMarkup(createElement('div', { className: mode, style: dimensions }, element(ast, layout)));
+  const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle }, element(ast, layout)));
   const origins = scriptOrigins.filter((origin) => /^https?:\/\/[\w.-]+(:\d+)?$/.test(origin));
   const runtimeSources = [...(/^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '') ? [runtimeHash] : []), ...origins];
   const runtime = layout.shaderCount > 0 && runtimeSources.length > 0;
-  const fonts = layout.fonts ? fontLink(layout.fonts) : '';
+  const fonts = fontLink(layout.fonts);
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}${runtime ? ' ' + runtimeSources.join(' ') : ''}; style-src 'unsafe-inline'${fonts ? ' ' + FONT_HOST : ''}; ${fonts ? `font-src ${FONT_HOST}; ` : ''}img-src data: blob: https://app.paper.design/file-assets/ https://shaders.paper.design/; base-uri 'none'; form-action 'none'">${fonts}
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}${runtime ? ' ' + runtimeSources.join(' ') : ''}; style-src 'unsafe-inline'${fonts ? ' ' + FONT_HOST : ''}; ${fonts ? `font-src ${FONT_HOST}; ` : ''}img-src ${IMAGE_SOURCES}; base-uri 'none'; form-action 'none'">${fonts}
 <style>
 html,body{margin:0;padding:0}${pageBackground ? `\nhtml{background:${pageBackground}}` : ''}
 *,*::before,*::after{box-sizing:border-box}

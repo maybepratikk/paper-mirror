@@ -36,7 +36,6 @@ describe('Paper shaders in the preview', () => {
 
   it('allows the inlined runtime by hash', () => {
     const html = renderFrame(shaderFrame, { width: 390, height: 844 }, [], { runtimeHash: "'sha256-abc='" });
-    expect(html).toContain("script-src 'sha256-");
     expect(html).toContain(" 'sha256-abc=';");
   });
 

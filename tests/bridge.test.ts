@@ -31,7 +31,7 @@ async function start() {
   return { port, paper, base: `http://127.0.0.1:${port}` };
 }
 
-// Reads server-sent events until `count` events arrive, then closes the stream.
+// Reads server-sent events until `count` arrive or `until(event)` is true, then closes the stream.
 function readEvents(port, count, headers = { Origin: site }, until = (_event) => false) {
   return new Promise((resolve, reject) => {
     const events = [];
