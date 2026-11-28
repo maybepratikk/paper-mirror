@@ -1,0 +1,42 @@
+# Paper Mirror
+
+**See the frame you're designing in [Paper](https://paper.design) as a live web page in your browser.**
+
+Select a frame in Paper Desktop, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits, including Paper shaders and web fonts.
+
+## Use it
+
+Try it (runs until you close the terminal):
+
+```bash
+npx paper-mirror
+```
+
+Install it to start by itself when you log in, then pin `http://localhost:47831` in your browser:
+
+```bash
+npx paper-mirror install
+```
+
+Remove it:
+
+```bash
+npx paper-mirror uninstall
+```
+
+Needs Node.js 22 or newer, on macOS or Windows. No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https://github.com/maybepratikk/paper-mirror#readme).
+
+## Safety
+
+- The helper listens on `127.0.0.1` only. Run from npm, it answers only its own page at `localhost:47831`.
+- Paper is read only while a mirror tab is open. Close the tab and it stops.
+- Paper's export is never executed: it's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
+- No accounts, telemetry, tracking or cookies.
+
+Details: [Security](https://github.com/maybepratikk/paper-mirror/blob/main/docs/security.md) · [Privacy](https://github.com/maybepratikk/paper-mirror/blob/main/docs/privacy.md)
+
+## Disclaimer
+
+Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers.
+
+MIT licensed. Bundled libraries keep their own licences, listed in `THIRD-PARTY-NOTICES.txt`.

@@ -59,7 +59,7 @@ export async function buildAll({ quiet = false } = {}) {
     minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info', metafile: true,
     define: { 'process.env.NODE_ENV': '"production"' },
   });
-  for (const file of ['style.css', 'InterVariable.ttf', 'Inter-LICENSE.txt', 'Lucide-LICENSE.txt']) {
+  for (const file of ['style.css', 'favicon.svg', 'InterVariable.ttf', 'Inter-LICENSE.txt', 'Lucide-LICENSE.txt']) {
     await copyFile(at('web/' + file), at('web/dist/' + file));
   }
   // Vercel pages carry their CSP in a meta tag. The bridge's local copy gets
@@ -92,6 +92,28 @@ export async function buildAll({ quiet = false } = {}) {
   await writeFile(at('web/dist/THIRD-PARTY-NOTICES.txt'), notices);
   // bridge.mjs runs away from the site (and embeds the shader runtime), so it carries the notices too.
   await appendFile(at('web/dist/bridge.mjs'), `\n/*\n${notices.replaceAll('*/', '* /')}*/\n`);
+
+  // The npm package (npx paper-mirror): the same single-file helper, with no
+  // dependencies. Publish it with: npm publish web/dist/npm
+  const npm = at('web/dist/npm/');
+  await mkdir(npm, { recursive: true });
+  await copyFile(at('web/dist/bridge.mjs'), npm + 'bridge.mjs');
+  await copyFile(at('LICENSE'), npm + 'LICENSE');
+  await copyFile(at('web/dist/THIRD-PARTY-NOTICES.txt'), npm + 'THIRD-PARTY-NOTICES.txt');
+  await copyFile(at('npm/README.md'), npm + 'README.md');
+  await writeFile(npm + 'package.json', JSON.stringify({
+    name: 'paper-mirror',
+    version,
+    description: 'See the frame you are designing in Paper as a live web page in your browser.',
+    license: 'MIT',
+    type: 'module',
+    bin: { 'paper-mirror': 'bridge.mjs' },
+    files: ['bridge.mjs', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md'],
+    engines: { node: '>=22' },
+    repository: { type: 'git', url: 'git+https://github.com/maybepratikk/paper-mirror.git' },
+    homepage: 'https://github.com/maybepratikk/paper-mirror#readme',
+    keywords: ['paper', 'paper-design', 'design', 'preview', 'mirror', 'mcp'],
+  }, null, 2) + '\n');
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await buildAll();

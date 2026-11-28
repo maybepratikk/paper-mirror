@@ -7,6 +7,7 @@ export const LOCAL_FILES = {
   '/app.js': 'text/javascript; charset=utf-8',
   '/style.css': 'text/css; charset=utf-8',
   '/shader-runtime.js': 'text/javascript; charset=utf-8',
+  '/favicon.svg': 'image/svg+xml',
 };
 
 export async function loadAssets() {

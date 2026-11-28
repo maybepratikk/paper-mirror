@@ -1,8 +1,8 @@
 // "Install once": registers the helper to start at login, per user, without admin rights.
 //   macOS: a LaunchAgent in ~/Library/LaunchAgents that runs a small launcher script.
 //   Windows: a scheduled task at logon, or a Startup-folder shortcut if that's refused.
-// The launcher re-downloads bridge.mjs from the site on every start, so redeploys
-// reach installed helpers. Exit code 75 from the helper means "restart to update".
+// The launcher refreshes bridge.mjs on every start, so updates reach installed
+// helpers: from the site (Vercel installs) or from npm (npm installs, site null). Exit code 75 from the helper means "restart to update".
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
@@ -18,7 +18,7 @@ const sh = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const ps = (value) => `'${String(value).replace(/['\u2018-\u201B]/g, '$&$&')}'`;
 const xml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 
-export function macFiles({ site, dir, node, home }) {
+export function macFiles({ site, dir, node, home, npmCli }) {
   const launcher = join(dir, 'Paper Mirror Helper');
   const log = join(dir, 'bridge.log');
   const plistPath = join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`);
@@ -26,20 +26,26 @@ export function macFiles({ site, dir, node, home }) {
     launcher,
     plistPath,
     launcherScript: `#!/bin/sh
-# Paper Mirror helper for ${site}. Started at login by launchd.
+# Paper Mirror helper for ${site ?? 'localhost (from npm)'}. Started at login by launchd.
 DIR=${sh(dir)}
-SITE=${sh(site)}
+${site ? `SITE=${sh(site)}` : `NPM=${sh(npmCli)}`}
 NODE=${sh(node)}
 cd "$DIR" || exit 1
 while :; do
   if [ -f bridge.log ] && [ "$(wc -c < bridge.log)" -gt 1048576 ]; then : > bridge.log; fi
-  # Get the latest helper from the site. Keep the current one if offline.
+${site ? `  # Get the latest helper from the site. Keep the current one if offline.
   if curl -fsSL --proto '=https' --proto-redir '=https' --max-time 30 "$SITE/bridge.mjs" -o bridge.mjs.part && head -n 1 bridge.mjs.part | grep -q '^#!/usr/bin/env node'; then
     mv bridge.mjs.part bridge.mjs
   else
     rm -f bridge.mjs.part
   fi
-  "$NODE" bridge.mjs --site "$SITE" --background
+  "$NODE" bridge.mjs --site "$SITE" --background` : `  # Get the latest helper from npm (checked against the registry's hash). Keep the current one if offline.
+  rm -rf .update && mkdir .update
+  if "$NODE" "$NPM" pack paper-mirror@latest --silent --pack-destination .update >/dev/null 2>&1 && tar -xzf .update/*.tgz -C .update package/bridge.mjs 2>/dev/null && head -n 1 .update/package/bridge.mjs | grep -q '^#!/usr/bin/env node'; then
+    mv .update/package/bridge.mjs bridge.mjs
+  fi
+  rm -rf .update
+  "$NODE" bridge.mjs --background`}
   code=$?
   [ "$code" -eq ${UPDATE_EXIT_CODE} ] || exit "$code"
 done
@@ -70,15 +76,15 @@ echo "Paper Mirror helper removed."
   };
 }
 
-export function windowsFiles({ site, dir, node }) {
+export function windowsFiles({ site, dir, node, npmCli }) {
   const launcher = join(dir, 'launcher.ps1');
   const args = `-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "${launcher}"`;
   return {
     launcher,
     registerPath: join(dir, 'register.ps1'),
-    launcherScript: `# Paper Mirror helper for ${site}. Started at sign-in.
+    launcherScript: `# Paper Mirror helper for ${site ?? 'localhost (from npm)'}. Started at sign-in.
 $Dir = ${ps(dir)}
-$Site = ${ps(site)}
+${site ? `$Site = ${ps(site)}` : `$Npm = ${ps(npmCli)}`}
 $Node = ${ps(node)}
 $Log = Join-Path $Dir 'bridge.log'
 $Bridge = Join-Path $Dir 'bridge.mjs'
@@ -87,12 +93,26 @@ Set-Location $Dir
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 while ($true) {
   if ((Test-Path $Log) -and (Get-Item $Log).Length -gt 1MB) { Clear-Content $Log }
-  # Get the latest helper from the site. Keep the current one if offline.
+${site ? `  # Get the latest helper from the site. Keep the current one if offline.
   try {
     Invoke-WebRequest -Uri "$Site/bridge.mjs" -OutFile $Part -UseBasicParsing -TimeoutSec 30
     if ((Get-Content $Part -TotalCount 1) -eq '#!/usr/bin/env node') { Move-Item -Force $Part $Bridge } else { Remove-Item $Part }
   } catch { Remove-Item $Part -ErrorAction SilentlyContinue }
-  & $Node $Bridge --site $Site --background 2>&1 | Out-File -Append -Encoding utf8 $Log
+  & $Node $Bridge --site $Site --background 2>&1 | Out-File -Append -Encoding utf8 $Log` : `  # Get the latest helper from npm (checked against the registry's hash). Keep the current one if offline.
+  $Update = Join-Path $Dir '.update'
+  try {
+    Remove-Item -Recurse -Force $Update -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory $Update | Out-Null
+    & $Node $Npm pack paper-mirror@latest --silent --pack-destination $Update *> $null
+    $Tgz = Get-ChildItem $Update -Filter *.tgz | Select-Object -First 1
+    if ($Tgz) {
+      tar -xzf $Tgz.FullName -C $Update package/bridge.mjs
+      $New = Join-Path $Update 'package\bridge.mjs'
+      if ((Test-Path $New) -and (Get-Content $New -TotalCount 1) -eq '#!/usr/bin/env node') { Move-Item -Force $New $Bridge }
+    }
+  } catch { }
+  Remove-Item -Recurse -Force $Update -ErrorAction SilentlyContinue
+  & $Node $Bridge --background 2>&1 | Out-File -Append -Encoding utf8 $Log`}
   $code = $LASTEXITCODE
   if ($code -eq ${UPDATE_EXIT_CODE}) { continue }
   if ($code -eq 0) { break }
@@ -143,9 +163,9 @@ async function defaultRun(command, args) {
   return stdout.trim();
 }
 
-export async function install({ site, dir, node = process.execPath, platform = process.platform, home = homedir(), run = defaultRun }) {
+export async function install({ site = null, dir, npmCli = null, node = process.execPath, platform = process.platform, home = homedir(), run = defaultRun }) {
   if (platform === 'darwin') {
-    const files = macFiles({ site, dir, node, home });
+    const files = macFiles({ site, dir, node, home, npmCli });
     await mkdir(join(home, 'Library', 'LaunchAgents'), { recursive: true });
     await writeFile(files.launcher, files.launcherScript, { mode: 0o755 });
     await chmod(files.launcher, 0o755);
@@ -157,7 +177,7 @@ export async function install({ site, dir, node = process.execPath, platform = p
     return { method: 'launchagent', uninstall: MAC_UNINSTALL };
   }
   if (platform === 'win32') {
-    const files = windowsFiles({ site, dir, node });
+    const files = windowsFiles({ site, dir, node, npmCli });
     await writeFile(files.launcher, files.launcherScript);
     await writeFile(join(dir, 'uninstall.ps1'), files.uninstallScript);
     await writeFile(files.registerPath, files.registerScript);

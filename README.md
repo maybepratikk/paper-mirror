@@ -4,9 +4,9 @@
 
 Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits, including Paper shaders and web fonts.
 
-- **Free and open source.** You host your own copy on Vercel's free plan.
+- **Free and open source.** Run it from npm, or host your own copy on Vercel's free plan.
 - **No accounts.** No sign-up and no login. Your designs stay between Paper and your browser.
-- **No app to download.** One line in Terminal or PowerShell sets it up on Mac or Windows.
+- **No app to download.** `npx paper-mirror`, or one line in Terminal or PowerShell, sets it up on Mac or Windows.
 - **Only reads Paper while you're looking.** Close the tab and it stops.
 - **Easy on Paper's free plan.** Saver mode spends about one Paper call per update you see. ([why it matters](docs/getting-started.md#saver-and-live))
 
@@ -29,6 +29,28 @@ Paper only shares designs with programs running on your computer, and it blocks 
 → The full explanation is in **[How it works](docs/how-it-works.md)**.
 
 ## Get started
+
+### Quickest: from npm
+
+If you have Node.js 22 or newer:
+
+```bash
+npx paper-mirror
+```
+
+Your browser opens `http://localhost:47831`. Select a frame in Paper and the preview appears. It runs until you close the terminal.
+
+To have it start by itself when you log in, so you can pin `localhost:47831` and never open a terminal again:
+
+```bash
+npx paper-mirror install
+```
+
+Remove it with `npx paper-mirror uninstall`. Installed helpers update themselves from npm.
+
+### Your own copy on Vercel
+
+For your own URL, a setup page that helps when the helper isn't running, no Node.js needed, or to change the code:
 
 1. **Fork** this repository and **import it into Vercel**. The default settings work. ([guide](docs/getting-started.md#part-1-put-your-mirror-site-on-vercel))
 2. **Open your site.** It shows one line to paste:
