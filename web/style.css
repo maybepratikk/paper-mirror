@@ -169,9 +169,17 @@ a { color: inherit; text-underline-offset: 3px; }
   position: fixed; z-index: 10;
   display: flex; align-items: center; gap: 2px;
   box-sizing: border-box; padding: 2px;
-  border-radius: 999px; background: #171717b3; outline: 1px solid #ffffff08;
+  border-radius: 999px; outline: 1px solid rgb(255 255 255 / 8%);
   color: #fff; cursor: grab; touch-action: none; user-select: none;
+  /* Frosted glass for the toolbar and its menu. What's behind is blurred and
+     darkened before the tint, so text keeps its contrast over light frames too. */
+  --glass: rgb(23 23 23 / 72%);
+  --glass-filter: blur(32px) saturate(160%) brightness(0.4);
 }
+/* The toolbar's glass sits on its own layer: a backdrop-filter on .controls
+   itself would stop the menu inside it from blurring the page. */
+.controls::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--glass); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
+@media (prefers-reduced-transparency: reduce) { .controls { --glass: #171717; } }
 .controls:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .controls.dragging { cursor: grabbing; }
 .control-info { display: flex; }
@@ -195,13 +203,16 @@ a { color: inherit; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .icon-button, .mode-icon, .toggle-icon, .mode-icons, .info-button, dialog, dialog::backdrop { transition: none !important; } .icon-button:active, .info-button:active { scale: none; } }
 
 /* ---------- Options menu ---------- */
-.mirror-menu { position: absolute; z-index: 20; bottom: calc(100% + 12px); left: 0; box-sizing: border-box; width: min(310px, calc(100vw - 24px)); padding: 2px; border-radius: 8px; background: #171717b3; outline: 1px solid #ffffff08; backdrop-filter: blur(100px); -webkit-backdrop-filter: blur(100px); color: #e5e5e5; cursor: default; transform-origin: bottom left; animation: menu-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+.mirror-menu { position: absolute; z-index: 20; bottom: calc(100% + 12px); left: 0; box-sizing: border-box; width: min(310px, calc(100vw - 24px)); padding: 2px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; cursor: default; transform-origin: bottom left; animation: menu-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
 .controls[data-menu-align="end"] .mirror-menu { left: auto; right: 0; transform-origin: bottom right; }
 .controls[data-menu-below="true"] .mirror-menu { top: calc(100% + 12px); bottom: auto; transform-origin: top left; }
 .controls[data-menu-below="true"][data-menu-align="end"] .mirror-menu { transform-origin: top right; }
 @keyframes menu-in { from { opacity: 0; scale: 0.97; } }
 .menu-section { display: grid; gap: 2px; }
 .mirror-menu .card-row { border-radius: 6px; transition: none; }
+@media (hover: hover) and (pointer: fine) { .mirror-menu .card-row:hover { background: #ffffff0d; } }
+.mirror-menu .card-row:active { background: #ffffff14; }
+.mirror-menu .note-icon { color: #8f8f8f; }
 .menu-option { grid-template-columns: 16px minmax(0, 240px); align-items: start; }
 .menu-option .note-icon { margin-top: 3px; }
 .option-text { display: grid; gap: 2px; }
@@ -209,9 +220,9 @@ a { color: inherit; text-underline-offset: 3px; }
 .option-detail { color: #a3a3a3; font-weight: 400; line-height: 140%; text-wrap: balance; }
 .menu-option[aria-checked="true"] { background: #ffffff0d; }
 .menu-option[aria-checked="true"] .note-icon { color: #d4d4d4; }
-.mirror-menu .info-actions { border-top-color: #ffffff0d; }
-.mirror-menu kbd { display: grid; place-items: center; min-width: 16px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px #333; color: #a3a3a3; font: 500 11px/1 Inter, system-ui, sans-serif; }
-.menu-usage { margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid #262626; color: #737373; font-size: 12px; line-height: 1.5; }
+.mirror-menu .info-actions { border-top-color: rgb(255 255 255 / 8%); }
+.mirror-menu kbd { display: grid; place-items: center; min-width: 16px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%); color: #a3a3a3; font: 500 11px/1 Inter, system-ui, sans-serif; }
+.menu-usage { margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid rgb(255 255 255 / 8%); color: #a3a3a3; font-size: 12px; line-height: 1.5; }
 .menu-usage:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .mirror-menu { animation: none; } }
 
