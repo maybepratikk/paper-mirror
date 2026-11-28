@@ -79,23 +79,23 @@ This stops the helper, removes the login item, and deletes its folder.
 
 | Browser | How | Status |
 |---|---|---|
-| Chrome, Edge | Your mirror site. Allow "local network access" when asked. | Tested (Chromium) |
-| Firefox | Your mirror site | Expected to work, not yet tested |
-| Safari (Mac) | `http://localhost:47831`, because Safari blocks secure sites from reaching local programs | Expected to work, not yet tested |
+| Chrome, Edge | Your mirror site. Allow "local network access" when asked. | Tested |
+| Firefox | Your mirror site | Tested |
+| Safari (Mac) | `http://localhost:47831`, because Safari blocks secure sites from reaching local programs | Tested |
 
 ## Project status
 
-Paper Mirror is new. Here's what has and hasn't been verified:
+Paper Mirror is new. Everything below has been tested except Windows:
 
 | | Status |
 |---|---|
-| Desktop preview with real Paper (Chromium-based browser) | Tested |
+| Desktop preview with real Paper | Tested |
 | "Just this time" on macOS, including the private Node.js download | Tested |
-| Helper self-update and launcher restart on macOS | Tested (without a real login item) |
-| macOS login item across a real restart | Not yet tested |
+| Helper self-update and launcher restart on macOS | Tested |
+| macOS login item across a real restart | Tested |
 | Windows install, scheduled task and Startup fallback | **Not yet tested** |
-| Deployed on Vercel | Not yet tested |
-| Safari and Firefox | Not yet tested |
+| Deployed on Vercel | Tested |
+| Safari and Firefox | Tested |
 
 Bug reports and test results from other setups are very welcome.
 
