@@ -20,7 +20,6 @@ const activity = $('#activity');
 const messages = {
   waiting: 'Connecting to Paper…',
   rendering: 'Loading your frame…',
-  'open-paper': 'Open a design file in Paper Desktop.',
   unavailable: 'Paper couldn’t render this frame.',
   limit: 'Paper’s weekly MCP limit is used up.',
   'other-file': 'Paper is showing another file.',

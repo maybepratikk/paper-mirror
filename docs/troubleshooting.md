@@ -33,16 +33,14 @@ A helper is running, but it was installed or started for another mirror site add
 
 The helper was running and then went away: its terminal window was closed, it crashed, or it was uninstalled. Install it once so it restarts by itself, or run the line again. If it keeps stopping, check the log.
 
-## The preview says "Open a design file in Paper Desktop"
+## The preview says "Select a frame in Paper"
 
-The helper can't reach Paper.
+**Nothing usable is selected.** Click a frame or artboard in Paper's canvas or layers panel. Selecting a layer inside a frame works too. Selecting several things at once doesn't.
+
+**Or the helper can't reach Paper.** The mirror also shows this page while Paper is closed, so it never shows a frame from a file that isn't open. When Paper is back, it shows your selection by itself. If it doesn't:
 - Make sure **Paper Desktop** (not the web app) is open with a design file.
 - Paper's local MCP server needs to be available. If you've turned it off, turn it back on (see Paper's documentation).
 - Quit and reopen Paper. The helper reconnects by itself.
-
-## The preview says "Select a frame in Paper"
-
-Nothing usable is selected. Click a frame or artboard in Paper's canvas or layers panel. Selecting a layer inside a frame works too. Selecting several things at once doesn't.
 
 ## The preview says "Paper couldn't render this frame. Retrying…"
 

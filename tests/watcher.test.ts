@@ -13,9 +13,10 @@ function fakePaper() {
     calls,
     state,
     metered: () => calls.filter((name) => name !== 'basic' && name !== 'connect').length,
-    async connect() { calls.push('connect'); },
+    async connect() { calls.push('connect'); if (state.closed) throw new Error('connect ECONNREFUSED'); },
     async basicInfo() {
       calls.push('basic');
+      if (state.closed) throw new Error('fetch failed');
       return {
         fileId: 'file', pageId: 'p1', tokenHash: 't', nodeCount: state.nodeCount, tokens: [],
         artboards: [
@@ -134,6 +135,23 @@ describe('Saver mode', () => {
     const tried = paper.calls.filter((c) => c === 'selection').length;
     await vi.advanceTimersByTimeAsync(minutes(10));
     expect(paper.calls.filter((c) => c === 'selection').length).toBe(tried);
+  });
+});
+
+describe('Paper closing', () => {
+  it('goes back to "Select a frame" when Paper quits, and follows the selection when it is back', async () => {
+    const { paper, watcher, frames, statuses } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames).toEqual(['<p>home v1</p>']);
+    paper.state.closed = true;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statuses.at(-1)).toMatchObject({ state: 'select', target: null });
+    expect(watcher.frame).toBeNull();
+    paper.state.closed = false;
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
   });
 });
 

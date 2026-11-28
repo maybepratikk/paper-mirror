@@ -188,7 +188,12 @@ export class Watcher {
   async #step() {
     if (!this.connected) {
       this.retryAt = 0;
-      await this.paper.connect();
+      try {
+        await this.paper.connect();
+      } catch (error) {
+        this.#paperClosed();
+        throw error;
+      }
       this.connected = true;
       if (!this.frame) this.#set('waiting');
       await this.#probe();
@@ -219,6 +224,13 @@ export class Watcher {
     }
   }
 
+  // Paper isn't running. Don't keep showing a frame from a file that's closed:
+  // go back to "Select a frame", and follow the selection once Paper is back.
+  #paperClosed() {
+    if (this.target || this.frame) this.#setTarget(null);
+    this.followPending = true;
+  }
+
   #failed(error) {
     if (!this.active) return;
     if (error instanceof LimitError) {
@@ -237,7 +249,7 @@ export class Watcher {
     // Paper quit or dropped the session: reconnect in a moment.
     this.connected = false;
     this.retryAt = Date.now() + 2000;
-    this.#set(this.state === 'waiting' || this.state === 'open-paper' ? 'open-paper' : 'unavailable');
+    this.#set(this.target ? 'unavailable' : 'select');
   }
 
 
