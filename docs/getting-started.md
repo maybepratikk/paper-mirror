@@ -160,8 +160,10 @@ Paper counts MCP calls against a weekly allowance: about **100 a week on the fre
 | **Switching frames** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within about a second |
 | **Edits that change size or layers** | About a second after you stop editing | Within a couple of seconds |
 | **Colour or text-only edits** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within a few seconds |
-| **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible |
+| **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible. None after 5 minutes without changes (below). |
 | **Best for** | Paper's free plan | Paper Pro |
+
+**Live rests when you do.** After 5 minutes with no edits in Paper, no frame switch and no return to the tab, Live stops spending calls and only runs the free check, like Saver. Your next edit, or coming back to the mirror tab, wakes it. So a Live tab left open over lunch doesn't use up your week. While it rests, switching frames in Paper without editing shows when you come back to the tab, as in Saver.
 
 Saver notices edits with a Paper call that isn't counted, and only spends a counted call when there's something new to show. If Paper says the weekly limit is used up, the mirror keeps the last frame, shows Paper's message with the reset date, and stops spending calls.
 

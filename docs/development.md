@@ -118,7 +118,7 @@ npm run test:watch
 | File | Covers |
 |---|---|
 | `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell |
-| `tests/watcher.test.ts` | Counted calls per action in Saver and Live, edit settling, hidden tabs, the weekly limit, which frame stays selected |
+| `tests/watcher.test.ts` | Counted calls per action in Saver and Live, Live resting and waking, edit settling, hidden tabs, the weekly limit, which frame stays selected |
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
@@ -184,7 +184,7 @@ Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_bas
 | Pick a frame from the list | 1 |
 | An edit that changes size, children or tokens (Saver) | 1, after it settles |
 | Come back to the tab, or press R | 1 |
-| Live mode | selection every 1 s and the frame every 2–30 s while visible |
+| Live mode | selection every 1 s and the frame every 2–30 s while visible; none after 5 minutes without activity (`LIVE_REST` in `watcher.mjs`) |
 | `GET /`, `/app.js`, `/style.css` | The local mirror page |
 
 ### Relay (`/api/relay` on your site, unused while phone preview is off)

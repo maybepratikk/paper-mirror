@@ -12,6 +12,8 @@ import { LimitError, PaperError } from './paper.mjs';
 // live (Pro)
 //   - follows the Paper selection every second while a tab is visible
 //   - get_jsx soon after an edit, then less often while nothing changes
+//   - rests after 5 minutes with no activity: only the free check runs, as in
+//     saver, until an edit, a new frame or a return to the tab wakes it
 
 const MODES = ['saver', 'live'];
 const TICK = 250;
@@ -24,6 +26,7 @@ const LIVE_SELECTION = { visible: 1000, hidden: 6000 };
 const LIVE_BACKOFF = [2000, 4000, 8000, 15_000, 30_000];
 const LIVE_HIDDEN = 30_000;
 const LIMIT_RETRY = 30 * 60_000;
+const LIVE_REST = 5 * 60_000; // Live stops counted calls after this long with no activity
 
 const isFrame = (node) => ['artboard', 'frame'].includes(node.component?.toLowerCase()) || !node.artboardId;
 
@@ -67,6 +70,7 @@ export class Watcher {
     this.lastSelection = 0;
     this.lastFetch = 0;
     this.liveStep = 0;
+    this.activeAt = Date.now(); // last edit, frame change or user action (Live rests without them)
     this.followPending = false; // read Paper's selection on the next tick
     this.timer = undefined;
     this.running = false;
@@ -81,6 +85,8 @@ export class Watcher {
 
   get active() { return this.viewers.size > 0 && !this.paused; }
   get visible() { return [...this.viewers.values()].some((viewer) => viewer.visible); }
+  get resting() { return this.mode === 'live' && Date.now() - this.activeAt >= LIVE_REST; }
+  #touch() { this.activeAt = Date.now(); }
 
   status() {
     return {
@@ -106,6 +112,7 @@ export class Watcher {
   addViewer(id, visible = true) {
     const wasIdle = this.viewers.size === 0;
     this.viewers.set(id, { visible });
+    this.#touch();
     if (wasIdle) {
       // A new tab shows what's selected in Paper now.
       this.followPending = true;
@@ -127,6 +134,7 @@ export class Watcher {
     if (!viewer) return;
     viewer.visible = visible;
     if (returned && visible) {
+      this.#touch();
       // Back from Paper: show what's selected there now, and its latest look.
       if (Date.now() - Math.max(this.lastFetch, this.lastSelection) > FOCUS_STALE) this.followPending = true;
     }
@@ -134,18 +142,19 @@ export class Watcher {
   }
 
   pause() { this.paused = true; this.#stop(); this.#emit(); }
-  resume() { this.paused = false; this.followPending = true; this.#kick(); this.#emit(); }
+  resume() { this.paused = false; this.#touch(); this.followPending = true; this.#kick(); this.#emit(); }
 
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
     this.mode = mode;
     this.liveStep = 0;
+    this.#touch();
     this.store?.saveSettings({ mode });
     this.#emit();
     this.#kick();
   }
 
-  refresh() { this.limitUntil = 0; this.followPending = true; this.#kick(); }
+  refresh() { this.limitUntil = 0; this.#touch(); this.followPending = true; this.#kick(); }
 
 
   #stop() {
@@ -193,7 +202,8 @@ export class Watcher {
     if (now - this.lastProbe >= probeEvery) { await this.#probe(); return; }
     if (!this.target || this.#limited() || this.state === 'other-file') return;
 
-    if (this.mode === 'live' && now - this.lastSelection >= (visible ? LIVE_SELECTION.visible : LIVE_SELECTION.hidden)) {
+    const live = this.mode === 'live' && !this.resting;
+    if (live && now - this.lastSelection >= (visible ? LIVE_SELECTION.visible : LIVE_SELECTION.hidden)) {
       await this.#follow({ quiet: true });
       return;
     }
@@ -203,7 +213,7 @@ export class Watcher {
     if (this.dirty && visible && now - this.changedAt >= SETTLE && this.lastProbe > this.changedAt && now - this.lastFetch >= MIN_GAP) { await this.#fetch(); return; }
 
     // Live mode also catches edits the free check can't see (colours, text).
-    if (this.mode === 'live') {
+    if (live) {
       const wait = visible ? LIVE_BACKOFF[Math.min(this.liveStep, LIVE_BACKOFF.length - 1)] : LIVE_HIDDEN;
       if (now - this.lastFetch >= wait) await this.#fetch();
     }
@@ -256,6 +266,7 @@ export class Watcher {
     if (this.fingerprint !== null && fingerprint !== this.fingerprint) {
       this.dirty = true;
       this.changedAt = Date.now();
+      this.#touch(); // an edit wakes a resting Live
     }
     this.fingerprint = fingerprint;
   }
@@ -280,6 +291,7 @@ export class Watcher {
       Object.assign(next, { name: artboard?.name, width: artboard?.width, height: artboard?.height });
     }
     next.pageId = this.info?.fileId === next.fileId ? this.info.pageId : undefined;
+    this.#touch();
     this.#setTarget(next);
     await this.#probe();
     await this.#fetch();
@@ -305,6 +317,7 @@ export class Watcher {
     if (!this.active || this.target !== target) return;
     const changed = this.frame?.html !== html;
     this.liveStep = changed ? 0 : this.liveStep + 1;
+    if (changed) this.#touch();
     this.frame = { html, at: Date.now() };
     this.state = 'ready';
     this.notice = null;

@@ -138,6 +138,42 @@ describe('Saver mode', () => {
 });
 
 describe('Live mode', () => {
+  it('rests after 5 minutes with no activity: no counted calls, only the free check', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(5) + 2000);
+    const before = paper.metered();
+    const probes = paper.calls.filter((c) => c === 'basic').length;
+    await vi.advanceTimersByTimeAsync(minutes(30));
+    expect(paper.metered()).toBe(before);
+    expect(paper.calls.filter((c) => c === 'basic').length).toBeGreaterThan(probes + 100);
+    expect(watcher.mode).toBe('live');
+  });
+
+  it('wakes from rest on an edit and follows the selection again', async () => {
+    const { paper, watcher, frames } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(6));
+    paper.edit();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(frames.at(-1)).toBe('<p>home v1</p>');
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+  });
+
+  it('wakes from rest when you come back to the tab', async () => {
+    const { paper, watcher, frames } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(6));
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(frames.at(-1)).toBe('<p>home v1</p>');
+    watcher.view('a', { visible: true, returned: true });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+  });
+
   it('follows the Paper selection within about a second', async () => {
     const { paper, watcher, frames } = setup('live');
     watcher.addViewer('a');

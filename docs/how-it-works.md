@@ -107,7 +107,7 @@ Paper counts MCP tool calls against a weekly allowance (about 100 on the free pl
 | `get_jsx` | Yes | The frame itself, only when there's something new to show |
 | `get_screenshot` | Yes | Only for layers the preview can't draw (at most 4 per frame, reused until they change), or a frame it can't rebuild |
 
-**Saver** (default) spends a counted call only when a free check sees an edit settle, when you come back to the tab, or when you press <kbd>R</kbd>. Idle costs nothing. **Live** follows the selection every second and re-reads the frame every 2–30 seconds, depending on how recently it changed. It slows down when the tab is hidden. If Paper reports the weekly limit, the helper switches to Saver and stops spending calls until you refresh or about 30 minutes pass.
+**Saver** (default) spends a counted call only when a free check sees an edit settle, when you come back to the tab, or when you press <kbd>R</kbd>. Idle costs nothing. **Live** follows the selection every second and re-reads the frame every 2–30 seconds, depending on how recently it changed. It slows down when the tab is hidden, and rests after 5 minutes with no edits, frame changes or returns to the tab: then only the free check runs until one of those happens. If Paper reports the weekly limit, the helper switches to Saver and stops spending calls until you refresh or about 30 minutes pass.
 
 ### Which frame is shown
 
