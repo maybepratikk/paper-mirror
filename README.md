@@ -108,3 +108,7 @@ npm run dev    # site at http://localhost:3000 plus a helper for it
 ```
 
 See [Development](docs/development.md).
+
+## Disclaimer
+
+Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers. "Paper" is used only to describe what this tool works with. For help with Paper itself, contact Paper directly.
