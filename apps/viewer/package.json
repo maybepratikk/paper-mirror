@@ -1,6 +1,0 @@
-{
-  "name": "@paper-mirror/viewer", "version": "0.1.0", "private": true, "type": "module",
-  "scripts": { "build": "vite build", "typecheck": "tsc -p tsconfig.json --noEmit" },
-  "dependencies": { "@paper-mirror/protocol": "0.1.0", "react": "19.3.1", "react-dom": "19.3.1" },
-  "devDependencies": { "@types/react": "19.2.7", "@types/react-dom": "19.2.3", "@vitejs/plugin-react": "5.1.2", "vite": "7.3.8" }
-}

@@ -1,0 +1,64 @@
+// Local stand-in for Vercel: serves web/dist and the /api functions on
+// http://localhost:3000 with an in-memory store, and runs the bridge for that site.
+//   npm run dev              site + bridge
+//   npm run dev -- --site-only   site only (then try the real start command)
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildAll } from './build.mjs';
+
+process.env.PAPER_MIRROR_MEMORY_STORE = '1';
+const SITE_PORT = 3000;
+const site = `http://localhost:${SITE_PORT}`;
+const routes = {
+  '/api/relay': () => import('../api/relay.js'),
+  '/api/start': () => import('../api/start.js'),
+};
+const rewrites = {
+  '/start': '/api/start?os=mac', '/start.ps1': '/api/start?os=windows',
+  '/install': '/api/start?os=mac&mode=install', '/install.ps1': '/api/start?os=windows&mode=install', '/p': '/phone.html', '/': '/index.html' };
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8' };
+
+await buildAll({ quiet: true });
+
+const server = createServer(async (req, res) => {
+  const incoming = new URL(req.url, site);
+  const url = new URL(rewrites[incoming.pathname] ?? incoming.pathname + incoming.search, site);
+  try {
+    if (routes[url.pathname]) {
+      const handlers = await routes[url.pathname]();
+      const handler = handlers[req.method];
+      if (!handler) { res.writeHead(405).end(); return; }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const request = new Request(url, {
+        method: req.method,
+        headers: Object.entries(req.headers).filter(([, v]) => typeof v === 'string'),
+        body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks),
+      });
+      const response = await handler(request);
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(Buffer.from(await response.arrayBuffer()));
+      return;
+    }
+    const file = fileURLToPath(new URL('../web/dist' + url.pathname, import.meta.url));
+    if (!file.startsWith(fileURLToPath(new URL('../web/dist/', import.meta.url)))) throw new Error('Outside dist');
+    const bytes = await readFile(file);
+    res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }).end(bytes);
+  } catch {
+    res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
+  }
+});
+await new Promise((resolve) => server.listen(SITE_PORT, '127.0.0.1', resolve));
+console.log(`Site: ${site}`);
+
+if (!process.argv.includes('--site-only')) {
+  const { createBridge, PORT } = await import('../bridge/service.mjs');
+  const { loadAssets } = await import('../bridge/assets.mjs');
+  const bridge = createBridge({ sites: [site], assets: await loadAssets(), log: console.log });
+  await bridge.listen(PORT);
+  console.log(`Bridge: http://localhost:${PORT} (for ${site})`);
+} else {
+  console.log(`Start the bridge the way users do:\n  curl -fsSL ${site}/start | sh`);
+}

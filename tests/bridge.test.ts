@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { request } from 'node:http';
+import { createBridge } from '../bridge/service.mjs';
+
+const site = 'https://mirror.example.com';
+let bridge;
+afterEach(async () => { await bridge?.close(); bridge = undefined; });
+
+function fakePaper(canRead) {
+  const calls = [];
+  const guard = (name) => { if (!canRead()) throw new Error('paused'); calls.push(name); };
+  return {
+    calls,
+    async connect() { guard('connect'); },
+    async selection() {
+      guard('selection');
+      return { fileId: 'file', selectedNodes: [{ id: 'frame', component: 'Frame', width: 390, height: 844 }], tokenHash: 't' };
+    },
+    async node() { guard('node'); return null; },
+    async render() { guard('render'); return { html: '<!doctype html><p>Hi</p>' }; },
+  };
+}
+
+async function start() {
+  let paper;
+  bridge = createBridge({ sites: [site], interval: 5, paperFactory: (canRead) => (paper = fakePaper(canRead)) });
+  const port = await bridge.listen(0);
+  return { port, paper, base: `http://127.0.0.1:${port}` };
+}
+
+// Reads server-sent events until `count` events arrive, then closes the stream.
+function readEvents(port, count, headers = { Origin: site }) {
+  return new Promise((resolve, reject) => {
+    const events = [];
+    const req = request({ host: '127.0.0.1', port, path: '/events', headers }, (res) => {
+      if (res.statusCode !== 200) { resolve({ status: res.statusCode, events }); req.destroy(); return; }
+      let buffer = '';
+      res.on('data', (chunk) => {
+        buffer += chunk;
+        let index;
+        while ((index = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, index);
+          buffer = buffer.slice(index + 2);
+          const event = /^event: (.*)$/m.exec(block)?.[1];
+          const data = /^data: (.*)$/m.exec(block)?.[1];
+          if (event) events.push({ event, data: JSON.parse(data) });
+          if (events.length >= count) {
+            resolve({ status: 200, events, cors: res.headers['access-control-allow-origin'] });
+            req.destroy();
+            return;
+          }
+        }
+      });
+    });
+    req.on('error', (error) => { if (error.code !== 'ECONNRESET') reject(error); });
+    req.end();
+  });
+}
+
+describe('bridge', () => {
+  it('lets any page see that it is running, but tells other sites they are not allowed', async () => {
+    const { base } = await start();
+    const mine = await fetch(base + '/status', { headers: { Origin: site } });
+    expect(mine.headers.get('access-control-allow-origin')).toBe('*');
+    expect(await mine.json()).toMatchObject({ app: 'paper-mirror', allowed: true, site });
+    const other = await (await fetch(base + '/status', { headers: { Origin: 'https://evil.example' } })).json();
+    expect(other).toEqual({ app: 'paper-mirror', version: 'dev', allowed: false });
+  });
+
+  it('rejects other origins, cross-site requests without an Origin, and foreign Host headers', async () => {
+    const { base, port, paper } = await start();
+    expect((await readEvents(port, 1, { Origin: 'https://evil.example' })).status).toBe(403);
+    expect((await readEvents(port, 1, { 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await fetch(base + '/control/pause', { method: 'POST', headers: { Origin: 'https://evil.example' } })).status).toBe(403);
+    const rebound = await new Promise((resolve) => {
+      request({ host: '127.0.0.1', port, path: '/status', headers: { Host: `attacker.example:${port}` } }, (res) => resolve(res.statusCode)).end();
+    });
+    expect(rebound).toBe(400);
+    expect(paper.calls).toEqual([]);
+  });
+
+  it('reads Paper only while a preview tab is connected', async () => {
+    const { port, paper } = await start();
+    expect(paper.calls).toEqual([]);
+    const { events, cors } = await readEvents(port, 4);
+    expect(cors).toBe(site);
+    expect(events.map((e) => [e.event, e.data.state])).toEqual([['state', 'waiting'], ['state', 'rendering'], ['state', 'ready'], ['frame', undefined]]);
+    expect(events[3].data.html).toContain('<p>Hi</p>');
+    await vi.waitFor(() => expect(bridge.viewers).toBe(0));
+    const callsAfterClose = paper.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(paper.calls.length).toBe(callsAfterClose);
+    expect(paper.calls.slice(0, 3)).toEqual(['connect', 'selection', 'render']);
+  });
+
+  it('pauses and resumes for the allowed site', async () => {
+    const { base } = await start();
+    const paused = await fetch(base + '/control/pause', { method: 'POST', headers: { Origin: site } });
+    expect(paused.headers.get('access-control-allow-origin')).toBe(site);
+    expect(await paused.json()).toMatchObject({ paused: true });
+    expect(await (await fetch(base + '/control/resume', { method: 'POST', headers: { Origin: site } })).json()).toMatchObject({ paused: false });
+  });
+
+  it('answers Chrome private-network preflights for the allowed site only', async () => {
+    const { base } = await start();
+    const ok = await fetch(base + '/events', { method: 'OPTIONS', headers: { Origin: site, 'Access-Control-Request-Private-Network': 'true' } });
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get('access-control-allow-private-network')).toBe('true');
+    expect((await fetch(base + '/events', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } })).status).toBe(403);
+  });
+});

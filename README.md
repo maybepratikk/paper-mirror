@@ -1,57 +1,104 @@
 # Paper Mirror
 
-Paper Mirror is a macOS menu bar companion that previews a selected Paper frame as HTML and CSS in your browser. It keeps the frame active while you edit its layers. The browser viewer includes Space to pause/resume, a draggable toolbar, and responsive layout rules.
+See the frame you're designing in [Paper](https://paper.design) as a live web page, in any browser on your computer or your phone. Free, open source, and self-hosted on your own Vercel account. No accounts, no sign-in, and no app to download.
 
-## Install and use
+## How it works
 
-1. Open `apps/desktop/release/Paper Mirror-0.2.0-arm64.dmg`.
-2. Drag **Paper Mirror** into **Applications**, then launch it.
-3. The app opens your browser. Pin or bookmark **http://localhost:47831/**.
-4. Keep Paper Desktop open with a design file. Select a frame and press **Space** in the viewer to resume.
-5. Choose **Enable Launch at Login** when prompted, or use the menu bar setting later.
+Paper only shares designs with programs running on your own computer, and it refuses requests from web pages. So Paper Mirror has two parts:
 
-Once installed, the app includes its own runtime. Node.js and Terminal are only needed for development. Closing the browser page sends a pause request. If the browser crashes, its five-second activity lease expires and prevents subsequent Paper calls. A request already in progress can finish. Reopening the viewer requires Resume again.
+- **Your mirror site**, hosted on Vercel. This is the page you open, on desktop or phone.
+- **A small helper** that runs in a terminal window on your computer. It's the only part that talks to Paper. It reads your selected frame, turns it into safe HTML, and hands it to your open mirror tab.
 
-The menu bar includes **Open Mirror**, **Pause Updates**, **Update Interval**, **Network**, **Connect a Phone**, and **Launch at Login**. The default interval is ten seconds after each completed refresh, and the service starts paused. Each refresh uses several Paper MCP calls.
+```
+Paper Desktop ──▶ helper (your computer) ──▶ mirror tab (your browser)
+                                                   │
+                                                   └──▶ your Vercel site ──▶ phone
+```
 
-## Phone preview
+The helper only reads from Paper while a mirror tab is open. Close the tab and it stops right away.
 
-Choose the Mac's Wi-Fi or hotspot address under **Network**, then choose **Connect a Phone** and scan the QR code. The phone must be on the same trusted network. Mac-only access is the default. The desktop bookmark stays unchanged when the Wi-Fi address changes.
+## Set up your site (once, about 5 minutes)
 
-The QR code grants preview access. LAN traffic uses HTTP. Do not expose the port publicly. Some hotspots isolate devices and macOS may require allowing incoming connections for Paper Mirror.
+1. Fork this repository on GitHub.
+2. In Vercel, choose **Add New → Project** and import your fork. Keep the default settings and deploy.
+3. Optional, for phone previews: in your Vercel project open **Storage**, create a free **Upstash Redis** database, connect it to the project, and redeploy. Desktop previews work without it.
 
-## Build status and requirements
+Your site is now at something like `https://your-mirror.vercel.app`. Bookmark it.
 
-The current package targets Apple Silicon macOS. It is an ad-hoc-signed developer build. Public distribution and reliable native login registration require an Apple Developer ID certificate and notarization. Neither is claimed by this build. If login registration needs approval, use **System Settings → General → Login Items & Extensions**. Paper Desktop and its local MCP endpoint must be available for preview updates.
+## Install the helper (once per computer)
 
-Fonts and assets depend on Paper's export and what the viewing device can load. Responsive rules infer desktop columns and flexible layouts from the export. Physical-device rendering and arbitrary Paper files still require manual verification.
+Open your mirror site. If the helper isn't running, the page shows what to paste. Choose **Install once** (recommended):
+
+- **Mac:** open Terminal and paste `curl -fsSL https://your-mirror.vercel.app/install | sh`
+- **Windows:** open PowerShell and paste `powershell -c "irm https://your-mirror.vercel.app/install.ps1 | iex"`
+
+That's it. The helper now starts by itself whenever you log in, and you can close the terminal window. On macOS 13 and later you'll see a "Background Items Added" notice. That's the helper, and it's listed under **System Settings → General → Login Items**.
+
+Prefer not to install anything? Choose **Just this time** on the setup page instead (`/start` instead of `/install`). The helper then runs only while that terminal window stays open.
+
+## Every day
+
+1. Open Paper and your design file.
+2. Open your mirror site. It connects to the helper by itself.
+3. Select a frame in Paper. The preview updates every 10 seconds while you work. Press **Space** to pause or resume.
+4. For your phone, click the phone icon in the toolbar and scan the QR code. The phone link keeps working on later days, so you can bookmark it on the phone.
+
+When you're done, close the tab. The helper keeps running quietly but stops reading from Paper as soon as no mirror tab is open.
+
+### What installing does
+
+- It downloads its own copy of Node.js from nodejs.org, checks it against nodejs.org's published SHA-256 checksum, and keeps it in `~/.paper-mirror` (Mac) or `%LOCALAPPDATA%\paper-mirror` (Windows), so system updates can't break it. No admin password is needed.
+- **Mac:** it adds a LaunchAgent at `~/Library/LaunchAgents/app.papermirror.helper.plist`. Logs go to `~/.paper-mirror/bridge.log`.
+- **Windows:** it adds a per-user scheduled task named "Paper Mirror" that runs at sign-in. If Windows doesn't allow that, it adds a shortcut to your Startup folder instead. Logs go to `%LOCALAPPDATA%\paper-mirror\bridge.log`.
+- Every time it starts, it downloads `bridge.mjs` from your site, and it checks for a newer one every 6 hours (only restarting when no mirror tab is open). Redeploying your site updates every installed helper.
+- The helper listens on `127.0.0.1:47831` only. Other devices on your network can't reach it, and it only answers your mirror site.
+
+### Remove the helper
+
+- **Mac:** `sh ~/.paper-mirror/uninstall.sh`
+- **Windows (PowerShell):** `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\paper-mirror\uninstall.ps1"`
+
+This stops the helper, removes the login item, and deletes its folder. The same lines are under **Remove the helper** on the setup page.
+
+**Remove the helper before you delete your Vercel project.** An installed helper downloads its code from your site's address. If you delete the project, someone else could claim that address later.
+
+### Browser notes
+
+- **Chrome and Edge** may ask to let your site connect to devices on your local network. Choose **Allow**. That's how the page reaches the helper on your own computer.
+- **Safari** blocks secure (https) sites from reaching the helper. Open `http://localhost:47831` in Safari instead. It's the same page, served by the helper.
+- **Firefox** works like Chrome.
+
+## Privacy
+
+- Desktop previews never leave your computer: Paper → helper → browser tab.
+- Phone previews go through **your own** Vercel site and Redis store. Each frame is gzipped and stored for at most 30 minutes after your tab last checked in. Nothing is kept once it expires.
+- The phone link is the only key, so anyone with it can see the frame while your tab is open. Use **New link** in the phone dialog to replace it.
+- Rendered frames only allow a fixed set of HTML tags, never scripts or event handlers, and are shown in a sandboxed frame.
+
+## Limits
+
+- Each refresh uses about three Paper MCP calls. Change the pace with `--interval` (2–300 seconds) if you run the helper yourself.
+- Fonts show only if the viewing device has them installed. Images from Paper's file assets load normally.
+- Phone previews poll every 2 seconds while the phone page is open and visible. Upstash's free plan covers typical daily use; check its current limits if you preview for many hours a day.
+- Frames larger than about 700 KB after compression can't be sent to the phone.
 
 ## Develop
 
-Use Node.js 22 or newer.
+Requires Node.js 22 or newer.
 
 ```bash
-npm ci
-npm start
+npm install
 npm test
-npm run typecheck
-npm run build
-npm run package:mac
+npm run dev
 ```
 
-`npm start` runs the development server and prints a session link. Use `npm start -- --host 127.0.0.1` for Mac-only access or select an available private IPv4 address with `--host`. Use `--interval 20` to change the refresh buffer.
+`npm run dev` builds the site, serves it at `http://localhost:3000` the way Vercel would (with an in-memory store instead of Redis), and runs the helper for that site. To try the real start line instead, run `npm run dev -- --site-only` and paste `curl -fsSL http://localhost:3000/start | sh` into another terminal. (Using `/install` there registers a real login item for `localhost:3000`; remove it afterwards with the uninstall line.)
 
-`npm run package:mac` builds the companion and creates DMG/ZIP artifacts in `apps/desktop/release`. For a development app launch, build the desktop workspace and run `npm run start -w @paper-mirror/desktop`. The earlier capture prototype remains under `apps/desktop/src/main/index.ts`, with its renderer and preload sources.
-
-## Local architecture
-
-- `apps/mirror/service.mjs` owns authenticated HTTP preview access and the MCP refresh lifecycle.
-- `apps/mirror/paper.mjs` reads selection, frame details, tokens, and code from Paper Desktop.
-- `apps/mirror/render.mjs` renders static JSX with a restricted element/attribute set and an isolated browser frame.
-- `apps/desktop/src/main/companion.ts` owns the menu bar, settings, login preference, pairing window, and server listeners.
-- The Mac listener binds to loopback at port 47831. Phone access adds a listener bound only to the selected private IPv4 address.
-- Settings and the pairing credential are stored in the app's user-data directory with private file permissions. The credential survives app restarts so bookmarks and phone links remain usable.
-- Only loopback requests can obtain the local bookmark credential. Cross-site browser requests are rejected and no CORS access is granted.
-- No recording, screenshot storage, telemetry, or cloud hosting is used by Paper Mirror.
-
-See [the companion verification notes](docs/companion.md) for checks and distribution limits.
+| Path | What it is |
+| --- | --- |
+| `bridge/` | The helper: Paper MCP client, frame renderer, refresh loop, and local server |
+| `web/` | The mirror page, the setup page, and the phone page |
+| `api/relay.js` | Vercel function that passes frames from your computer to your phone |
+| `api/start.js` | Vercel function that serves the Mac and Windows start and install scripts |
+| `bridge/install.mjs` | Registers the helper to start at login (LaunchAgent or scheduled task) |
+| `scripts/build.mjs` | Builds `web/dist`, including the single-file `bridge.mjs` |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderFrame } from '../apps/mirror/render.mjs';
+import { renderFrame } from '../bridge/render.mjs';
 
 describe('Paper frame rendering', () => {
   it('renders live text and vectors at the authored CSS size with file tokens', () => {

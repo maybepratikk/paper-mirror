@@ -1,20 +1,27 @@
 {
   "name": "paper-mirror",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Trusted-LAN Paper window mirroring for macOS",
-  "workspaces": ["apps/*", "packages/*"],
+  "type": "module",
+  "description": "Live browser preview of a Paper frame on desktop and phone, self-hosted on Vercel",
   "scripts": {
-    "build": "npm run build -w @paper-mirror/protocol && npm run build -w @paper-mirror/shared && npm run build -w @paper-mirror/viewer && npm run build -w @paper-mirror/desktop",
-    "dev": "node apps/mirror/index.mjs",
-    "start": "node apps/mirror/index.mjs",
-    "start:live": "node apps/mirror/index.mjs",
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/dev.mjs",
+    "bridge": "node bridge/cli.mjs",
     "test": "vitest run",
-    "test:watch": "vitest",
-    "typecheck": "npm run typecheck -ws --if-present",
-    "package:mac": "npm run package:mac -w @paper-mirror/desktop"
+    "test:watch": "vitest"
   },
-  "dependencies": { "@babel/parser": "7.29.15", "qrcode": "1.5.4", "react": "19.3.1", "react-dom": "19.3.1" },
-  "devDependencies": { "@types/node": "22.18.12", "typescript": "7.0.2", "vitest": "4.0.15" },
-  "engines": { "node": ">=22" }
+  "dependencies": {
+    "@babel/parser": "7.29.15",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
 }

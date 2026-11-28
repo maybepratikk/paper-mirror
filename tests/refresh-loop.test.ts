@@ -1,65 +1,71 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RefreshLoop } from '../apps/mirror/refresh-loop.mjs';
+import { RefreshLoop } from '../bridge/refresh-loop.mjs';
 
 afterEach(() => vi.useRealTimers());
 
-describe('MCP refresh pacing', () => {
-  it('starts paused, refreshes immediately on resume, and respects the buffer', async () => {
+describe('Paper refresh pacing', () => {
+  it('does nothing until a viewer connects, then refreshes on the interval', async () => {
     vi.useFakeTimers();
     const update = vi.fn(async () => {});
     const loop = new RefreshLoop(update, 10_000);
-    const heartbeat = setInterval(() => loop.heartbeat(), 1000);
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(update).not.toHaveBeenCalled();
-    loop.resume();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(update).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(9998);
-    expect(update).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(update).toHaveBeenCalledTimes(2);
-    loop.pause();
     await vi.advanceTimersByTimeAsync(30_000);
+    expect(update).not.toHaveBeenCalled();
+    loop.setActive(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(9_998);
+    expect(update).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2);
     expect(update).toHaveBeenCalledTimes(2);
-    clearInterval(heartbeat);
   });
 
-  it('stops subsequent calls in an in-flight update and resumes without overlap', async () => {
-    vi.useFakeTimers();
-    let finish;
-    let calls = 0;
-    const loop = new RefreshLoop(async () => {
-      calls++;
-      await new Promise((resolve) => { finish = resolve; });
-      if (loop.allowed()) calls++;
-    });
-    loop.resume();
-    loop.pause();
-    finish();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(calls).toBe(1);
-    loop.resume();
-    expect(calls).toBe(2);
-    finish();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(calls).toBe(3);
-    loop.pause();
-  });
-
-  it('requires resume after a viewer disappears without a close notification', async () => {
+  it('stops as soon as the last viewer leaves', async () => {
     vi.useFakeTimers();
     const update = vi.fn(async () => {});
-    const loop = new RefreshLoop(update);
-    loop.resume();
-    await vi.advanceTimersByTimeAsync(12_000);
+    const loop = new RefreshLoop(update, 10_000);
+    loop.setActive(true);
+    await vi.advanceTimersByTimeAsync(1);
+    loop.setActive(false);
+    expect(loop.allowed()).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(update).toHaveBeenCalledTimes(1);
-    loop.heartbeat();
-    expect(loop.paused).toBe(true);
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(update).toHaveBeenCalledTimes(1);
-    loop.resume();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses and resumes with an immediate refresh', async () => {
+    vi.useFakeTimers();
+    const update = vi.fn(async () => {});
+    const loop = new RefreshLoop(update, 10_000);
+    loop.setActive(true);
+    await vi.advanceTimersByTimeAsync(1);
     loop.pause();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(update).toHaveBeenCalledTimes(1);
+    loop.resume();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it('never overlaps refreshes, and reruns once if resumed mid-refresh', async () => {
+    vi.useFakeTimers();
+    let finish = () => {};
+    let running = 0;
+    let maxRunning = 0;
+    const update = vi.fn(async () => {
+      running++;
+      maxRunning = Math.max(maxRunning, running);
+      await new Promise<void>((resolve) => { finish = resolve; });
+      running--;
+    });
+    const loop = new RefreshLoop(update, 10_000);
+    loop.setActive(true);
+    loop.pause();
+    loop.resume();
+    expect(update).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(maxRunning).toBe(1);
+    finish();
+    loop.setActive(false);
   });
 });

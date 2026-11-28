@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <!--CSP-->
+    <meta name="referrer" content="no-referrer">
+    <title>Paper Mirror</title>
+    <link rel="stylesheet" href="/style.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <main>
+      <iframe id="design" title="Frame selected in Paper" sandbox="allow-scripts" hidden></iframe>
+      <p id="status" role="status">Looking for Paper Mirror on this computer…</p>
+
+      <section id="setup" class="setup" hidden aria-labelledby="setup-title">
+        <h1 id="setup-title">Set up Paper Mirror on this computer</h1>
+        <p class="lead" id="setup-lead">Paper only shares designs with apps running on your computer, so Paper Mirror uses a small helper. There’s no account and no app to download.</p>
+
+        <div class="choices">
+          <div class="tabs" role="tablist" aria-label="Your computer">
+            <button type="button" role="tab" id="tab-mac" data-os="mac" aria-controls="steps" aria-selected="true">Mac</button>
+            <button type="button" role="tab" id="tab-windows" data-os="windows" aria-controls="steps" aria-selected="false" tabindex="-1">Windows</button>
+          </div>
+          <div class="modes" role="radiogroup" aria-label="How to run the helper">
+            <label><input type="radio" name="mode" value="install" checked><span><strong>Install once</strong> Recommended. Starts by itself when you log in.</span></label>
+            <label><input type="radio" name="mode" value="once"><span><strong>Just this time</strong> Runs while a terminal window stays open.</span></label>
+          </div>
+        </div>
+
+        <ol id="steps" class="steps" role="tabpanel" aria-labelledby="tab-mac">
+          <li><div class="step-body" id="step-open"></div></li>
+          <li><div class="step-body"><strong id="step-paste"></strong>
+            <div class="command"><code id="command"></code><button type="button" class="copy" data-copy="command">Copy</button></div>
+          </div></li>
+          <li><div class="step-body" id="step-after"></div></li>
+        </ol>
+
+        <ul class="notes">
+          <li id="note-node"></li>
+          <li>Chrome or Edge may ask to let this site connect to devices on your local network. Choose <strong>Allow</strong>. The helper only listens on this computer.</li>
+          <li id="safari-note">Using Safari? Safari blocks secure sites from reaching the helper. While it runs, open <a href="http://localhost:47831">localhost:47831</a> instead.</li>
+        </ul>
+
+        <p class="waiting" role="status"><span class="dot" aria-hidden="true"></span><span id="setup-waiting">Waiting for the helper…</span></p>
+
+        <details class="uninstall">
+          <summary>Remove the helper</summary>
+          <p>If you installed it, paste this in <span id="uninstall-app">Terminal</span> to stop it, remove it from your login items, and delete its folder. Do this before deleting your mirror site.</p>
+          <div class="command"><code id="uninstall-command"></code><button type="button" class="copy" data-copy="uninstall-command">Copy</button></div>
+        </details>
+      </section>
+    </main>
+
+    <div class="controls" role="group" tabindex="0" aria-label="Mirror controls. Drag to move, or use arrow keys. Home resets position." data-paused="false" hidden>
+      <div class="control-info">
+        <span class="control-title">Paper Mirror</span>
+        <button id="connection-status" class="status-indicator" type="button" aria-describedby="activity"><span aria-hidden="true"></span></button>
+        <span id="activity" role="tooltip">Live</span>
+      </div>
+      <button id="phone" class="icon-button" type="button" aria-label="Preview on your phone" title="Preview on your phone">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+      </button>
+      <button id="toggle" type="button" aria-pressed="true">
+        <svg class="toggle-icon play-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>
+        <svg class="toggle-icon pause-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg>
+        <span id="toggle-label">Pause</span>
+      </button>
+    </div>
+
+    <dialog id="phone-dialog" aria-labelledby="phone-title">
+      <form method="dialog" class="phone-card">
+        <h2 id="phone-title">Preview on your phone</h2>
+        <p id="phone-text">Scan with your phone’s camera. The phone shows this frame while this tab stays open.</p>
+        <img id="phone-qr" alt="QR code for the phone preview link" width="232" height="232">
+        <div class="command"><code id="phone-link"></code><button type="button" class="copy" data-copy="phone-link">Copy</button></div>
+        <p id="phone-error" class="error" role="alert" hidden></p>
+        <p class="fine">Anyone with this link can see the frame while this tab is open. Keep it private.</p>
+        <div class="actions">
+          <button type="button" id="phone-reset" class="secondary">New link</button>
+          <button type="button" id="phone-stop" class="secondary">Stop phone preview</button>
+          <button value="close" class="primary">Done</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followFrame } from '../apps/mirror/active-frame.mjs';
+import { followFrame } from '../bridge/active-frame.mjs';
 
 const active = { fileId: 'design', nodeId: 'main' };
 const getNode = async (_fileId: string, nodeId: string) =>

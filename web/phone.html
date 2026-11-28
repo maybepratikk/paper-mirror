@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <!--CSP-->
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#191a19">
+    <title>Paper Mirror</title>
+    <link rel="stylesheet" href="/style.css">
+    <script type="module" src="/phone.js"></script>
+  </head>
+  <body data-view="phone">
+    <main>
+      <iframe id="design" title="Frame selected in Paper" sandbox="allow-scripts" hidden></iframe>
+      <div id="status" class="phone-status" role="status">
+        <span class="dot" aria-hidden="true"></span>
+        <h1>Paper Mirror</h1>
+        <p id="message">Connecting…</p>
+      </div>
+    </main>
+    <p id="badge" class="badge" hidden><span class="dot" aria-hidden="true"></span><span id="badge-text"></span></p>
+  </body>
+</html>
