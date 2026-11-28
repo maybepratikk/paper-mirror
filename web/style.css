@@ -15,7 +15,7 @@
   --line: rgb(255 255 255 / 9%);
   --surface: rgb(32 33 32 / 80%);
   --accent: #7ed5a1;
-  --focus: #a1ddba;
+  --focus: #10b981; /* emerald-500 */
 }
 
 body { margin: 0; }
@@ -162,6 +162,7 @@ a { color: inherit; text-underline-offset: 3px; }
   }
 
 /* ---------- Floating toolbar ---------- */
+/* Three 28px round buttons in a 2px-padded pill: phone, mode (opens the menu), pause. */
 .controls {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -169,41 +170,34 @@ a { color: inherit; text-underline-offset: 3px; }
   --safe-left: env(safe-area-inset-left, 0px);
   position: fixed; z-index: 10;
   bottom: max(16px, env(safe-area-inset-bottom)); right: max(16px, env(safe-area-inset-right));
-  display: flex; align-items: center; gap: 6px;
-  max-width: calc(100vw - 24px); box-sizing: border-box; padding: 3px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: #f3f4f3;
-  box-shadow: inset 0 1px 4px rgb(255 255 255 / 6%), inset 0 -1px 5px rgb(0 0 0 / 6%), inset 0 0 12px rgb(255 255 255 / 2%);
-  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
-  font-size: 12px; cursor: grab; touch-action: none; user-select: none;
+  display: flex; align-items: center; gap: 2px;
+  box-sizing: border-box; padding: 2px;
+  border-radius: 999px; background: #171717b3; outline: 1px solid #ffffff08;
+  color: #fff; cursor: grab; touch-action: none; user-select: none;
 }
+.controls:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .controls.dragging { cursor: grabbing; }
-.control-info { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px 0 13px; }
-.control-title { font-size: 12px; font-weight: 650; letter-spacing: -0.01em; }
-.status-indicator { display: grid; place-items: center; flex: none; width: 20px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; }
-.status-indicator span, #activity::before { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex: none; transition: background-color 200ms ease; }
-.controls[data-paused="false"] .status-indicator span, .controls[data-paused="false"] #activity::before { background: var(--accent); }
-#activity { position: absolute; left: var(--status-center); transform: translateX(-50%); bottom: calc(100% + 2px); display: flex; align-items: center; gap: 7px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); color: #e1e5df; font-size: 11px; font-weight: 450; white-space: nowrap; pointer-events: none; opacity: 0; visibility: hidden; scale: 0.97; transform-origin: bottom center; transition: opacity 100ms ease-in, scale 100ms ease-in, visibility 0s 100ms; }
-#activity::before { content: ""; }
-.control-info:has(.status-indicator:hover) #activity, .control-info:has(.status-indicator:focus) #activity { opacity: 1; visibility: visible; scale: 1; transition: opacity 160ms cubic-bezier(0.32, 0.72, 0, 1), scale 160ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s; }
-.controls[data-tooltip-below="true"] #activity { top: calc(100% + 2px); bottom: auto; transform-origin: top center; }
-.controls.dragging #activity { opacity: 0; visibility: hidden; }
-@media (prefers-reduced-motion: reduce) { #activity, .control-info:has(.status-indicator:hover) #activity, .control-info:has(.status-indicator:focus) #activity, .toggle-icon, #toggle, .icon-button, .info-button, .status-indicator span, #activity::before, dialog, dialog[open], dialog::backdrop, dialog[open]::backdrop { transition: none !important; } #toggle:active, .icon-button:active, .info-button:active { scale: none; } }
-.icon-button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 1px solid transparent; border-radius: 999px; background: transparent; color: #e1e5df; transition: background-color 150ms ease, color 150ms ease, scale 150ms ease-out; }
-@media (hover: hover) and (pointer: fine) { .icon-button:hover { background: rgb(255 255 255 / 8%); } }
+.control-info { display: flex; }
+.icon-button { display: grid; place-items: center; flex: none; box-sizing: border-box; width: 28px; height: 28px; padding: 6px; border: 0; border-radius: 999px; background: transparent; color: #fff; cursor: pointer; transition: background-color 150ms ease, color 150ms ease, scale 150ms ease-out; }
+.controls.dragging .icon-button { cursor: grabbing; }
 .icon-button:active { scale: 0.96; }
-.icon-button[data-on="true"] { color: var(--accent); }
-#toggle { display: flex; align-items: center; justify-content: center; gap: 7px; align-self: stretch; min-height: 40px; padding: 0 14px; border: 1px solid #ffffff18; border-radius: 999px; background: #f3f5f1; color: #222620; font-weight: 600; white-space: nowrap; transition: background-color 150ms ease, scale 150ms ease-out; }
-@media (hover: hover) and (pointer: fine) { #toggle:hover { background: #fff; } }
-#toggle:active:not(:disabled) { scale: 0.96; }
+.icon-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .icon-button:not(#toggle):hover { background: rgb(255 255 255 / 8%); } }
+/* The phone icon is white at 80%. The mode icon rests at 60% and is lit while its menu is open. */
+.mode-icons { opacity: 0.6; transition: opacity 150ms ease; }
+#phone svg { opacity: 0.8; }
+.menu-button[aria-expanded="true"] { background: #ffffff1a; }
+.menu-button[aria-expanded="true"] .mode-icons { opacity: 1; }
+/* Mode and play/pause icons swap in place: scale up from 0.3 with a short blur and fade. */
+.mode-icons, .toggle-icons { display: grid; place-items: center; width: 16px; height: 16px; }
+.mode-icon, .toggle-icon { grid-area: 1 / 1; transition: opacity 260ms cubic-bezier(0.25, 0.1, 0, 1), scale 260ms cubic-bezier(0.25, 0.1, 0, 1), filter 260ms cubic-bezier(0.25, 0.1, 0, 1); }
+.controls[data-mode="live"] .saver-icon, .controls:not([data-mode="live"]) .live-icon { opacity: 0; scale: 0.3; filter: blur(3px); }
+#toggle { background: #fff; color: #222620; }
 #toggle:disabled { opacity: .6; cursor: wait; }
-.toggle-icons { display: grid; flex: none; width: 16px; height: 16px; }
-.toggle-icon { grid-area: 1 / 1; width: 16px; height: 16px; transition: opacity 260ms cubic-bezier(0.25, 0.1, 0, 1), scale 260ms cubic-bezier(0.25, 0.1, 0, 1), filter 260ms cubic-bezier(0.25, 0.1, 0, 1); }
+#toggle:disabled:active { scale: none; }
 .pause-icon, .controls[data-paused="false"] .play-icon { opacity: 0; scale: 0.3; filter: blur(3px); }
 .controls[data-paused="false"] .pause-icon { opacity: 1; scale: 1; filter: none; }
-.toggle-text { display: grid; }
-.toggle-text > * { grid-area: 1 / 1; text-align: left; }
-.toggle-ghost { visibility: hidden; }
-@media (max-width: 360px) { .control-info { gap: 6px; padding-left: 11px; } }
+@media (prefers-reduced-motion: reduce) { .icon-button, .mode-icon, .toggle-icon, #phone svg, .mode-icons, .mirror-menu, .info-button, dialog, dialog[open], dialog::backdrop, dialog[open]::backdrop { transition: none !important; } .icon-button:active, .info-button:active { scale: none; } }
 
 /* ---------- Phone dialog ---------- */
 .phone-card .command { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 12px; background: #101110; }
@@ -236,3 +230,26 @@ dialog[open]::backdrop { opacity: 1; transition: opacity 220ms cubic-bezier(0.32
 [data-state="stopped"] .dot { background: var(--muted); animation: none; }
 [data-state="live"] .dot { background: var(--accent); animation: none; }
 .badge { position: fixed; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); font-size: 13px; }
+
+
+/* The mode button opens the options menu: translucent, blurred, 12px above the toolbar. */
+.mirror-menu { position: absolute; z-index: 20; bottom: calc(100% + 12px); left: 0; box-sizing: border-box; width: min(310px, calc(100vw - 24px)); padding: 2px; border-radius: 8px; background: #171717b3; outline: 1px solid #ffffff08; backdrop-filter: blur(100px); -webkit-backdrop-filter: blur(100px); color: #e5e5e5; cursor: default; transform-origin: bottom left; animation: menu-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+.controls[data-menu-align="end"] .mirror-menu { left: auto; right: 0; transform-origin: bottom right; }
+.controls[data-menu-below="true"] .mirror-menu { top: calc(100% + 12px); bottom: auto; transform-origin: top left; }
+.controls[data-menu-below="true"][data-menu-align="end"] .mirror-menu { transform-origin: top right; }
+@keyframes menu-in { from { opacity: 0; scale: 0.97; } }
+.menu-section { display: grid; gap: 2px; }
+.mirror-menu .card-row { border-radius: 6px; transition: none; }
+.menu-option { grid-template-columns: 16px minmax(0, 240px); align-items: start; }
+.menu-option .note-icon { margin-top: 3px; }
+.option-text { display: grid; gap: 2px; }
+.option-title { color: #fafafa; font-weight: 500; }
+.option-detail { color: #a3a3a3; font-weight: 400; line-height: 140%; text-wrap: balance; }
+/* The chosen mode is marked by a lit row and a lighter icon. */
+.menu-option[aria-checked="true"] { background: #ffffff0d; }
+.menu-option[aria-checked="true"] .note-icon { color: #d4d4d4; }
+.mirror-menu .info-actions { border-top-color: #ffffff0d; }
+.mirror-menu kbd { display: grid; place-items: center; min-width: 16px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px #333; color: #a3a3a3; font: 500 11px/1 Inter, system-ui, sans-serif; }
+.menu-usage { margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid #262626; color: #737373; font-size: 12px; line-height: 1.5; }
+.menu-usage:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .mirror-menu { animation: none; } }
