@@ -82,7 +82,14 @@ function element(node, layout) {
     } else if (value !== undefined) props[key] = value;
   }
   if (node === layout.root) {
-    if (props.style) delete props.style.margin;
+    props.style ??= Object.create(null);
+    delete props.style.margin;
+    // Paper's export leaves out the frame's own size. When everything inside is
+    // absolutely positioned, the root would collapse to 0px and clip it all.
+    if (layout.fill) {
+      if (props.style.width === undefined) props.style.width = '100%';
+      if (props.style.height === undefined && props.style.minHeight === undefined) props.style.minHeight = layout.fill.height;
+    }
     props['data-preview-root'] = '';
   }
   const role = layout.roles.get(node);
@@ -192,12 +199,19 @@ function renderTree(ast, { width, height }, tokens) {
   if (layout.breakpoint) {
     delete dimensions.width;
     delete dimensions.minHeight;
+  } else if (dimensions.minHeight) {
+    layout.fill = { height: `${dimensions.minHeight}px` };
   }
+  // Let the frame's own background fill the page, so a dark frame on a wide
+  // screen doesn't sit on white. Only plain color values are copied.
+  const rootBackground = ast.type === 'JSXElement' ? nodeStyle(ast).backgroundColor : undefined;
+  const pageBackground = typeof rootBackground === 'string'
+    && /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([\d\s.,%/-]+\)|[a-z]+)$/i.test(rootBackground) ? rootBackground : null;
   const body = renderToStaticMarkup(createElement('div', { className: mode, style: dimensions }, element(ast, layout)));
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}; style-src 'unsafe-inline'; img-src data: https://app.paper.design/file-assets/; base-uri 'none'; form-action 'none'">
 <style>
-html,body{margin:0;padding:0}
+html,body{margin:0;padding:0}${pageBackground ? `\nhtml{background:${pageBackground}}` : ''}
 *,*::before,*::after{box-sizing:border-box}
 .frame-layout{margin-inline:auto}
 .frame-layout.flexible,.flexible>[data-preview-root]{max-inline-size:100%}

@@ -35,6 +35,22 @@ describe('Paper frame rendering', () => {
     expect(fixed).not.toContain('class="frame-layout flexible"');
   });
 
+  it('sizes a frame whose content is absolutely positioned, instead of collapsing to 0px', () => {
+    const html = renderFrame(`
+      <div style={{ backgroundColor: '#0C0C0C', overflow: 'clip', position: 'relative' }}>
+        <div style={{ position: 'absolute', top: 0, left: 0, width: '1512px', height: '982px' }}>Hello</div>
+      </div>`, { width: 1512, height: 982 });
+    expect(html).toContain('position:relative;width:100%;min-height:982px" data-preview-root');
+    expect(html).toContain('html{background:#0C0C0C}');
+  });
+
+  it('keeps an explicit root size and never copies unsafe background values into CSS', () => {
+    const html = renderFrame("<div style={{ width: '390px', height: '844px', backgroundColor: 'red}body{x:y' }} />", { width: 390, height: 844 });
+    expect(html).toContain('width:390px;height:844px');
+    expect(html).not.toContain('min-height:844px" data-preview-root');
+    expect(html).not.toContain('html{background');
+  });
+
   it('reflows a Paper desktop shell wrapped in an authored-width frame', () => {
     const html = renderFrame(`
       <div style={{display:'flex', flexDirection:'column', width:'1280px'}}>
