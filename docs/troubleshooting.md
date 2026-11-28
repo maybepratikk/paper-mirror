@@ -65,20 +65,6 @@ Paper answered, but the export failed or wasn't static markup.
 - **Effects:** a few CSS effects Paper supports may look different, or be dropped, in a browser. Check on the device you care about.
 - **Layout on narrow screens:** see [Responsive previews](how-it-works.md#responsive-previews). Desktop layouts are stacked on narrow screens by a best-effort rule.
 
-## Phone preview
-
-**"Phone preview isn't set up on this site yet"**: add a Redis store to your Vercel project and redeploy. See [Getting started → Turn on phone previews](getting-started.md#3-optional-turn-on-phone-previews).
-
-**"Waiting for your computer"**: the phone has the link, but nothing has been sent yet. On your computer, open the mirror site and make sure a frame is showing. If you turned phone preview off, click the phone icon again.
-
-**"Your computer stopped sharing"**: the mirror tab on your computer was closed, put to sleep, or lost its connection. Open it again. The phone picks it up within a few seconds.
-
-**"This phone link belongs to another computer"**: each link belongs to the computer that first used it. Click **New link** on the computer you're using now and scan again.
-
-**"This frame is too large for phone preview"**: the compressed frame is over about 700 KB, usually because of large inline images. Desktop preview still works.
-
-**The phone shows an old frame**: phone pages stop checking while the screen is off or the browser is in the background, then catch up within 2 seconds of coming back.
-
 ## Installing
 
 **"Couldn't find a Node.js download"**: your processor or system isn't supported by the current Node.js release. Paper Mirror needs a 64-bit Mac (Apple silicon or Intel) or 64-bit Windows (x64 or ARM).

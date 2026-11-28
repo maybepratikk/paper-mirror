@@ -12,9 +12,8 @@ When you install Paper Mirror, you're trusting:
 2. **Your Vercel account.** The helper downloads updates from your site. Anyone who can deploy to your Vercel project can change the code your helper runs. Protect the account with two-factor authentication.
 3. **Your GitHub account,** for the same reason, if Vercel deploys automatically from it.
 4. **nodejs.org,** where Node.js comes from (checked against nodejs.org's published checksums).
-5. **Upstash,** if you turn on phone previews. It stores compressed frames for up to 30 minutes.
-6. **Bunny Fonts,** for web fonts in the preview. It only serves font files and stylesheets, which the preview's content policy allows for fonts and styles and nothing else.
-7. **Paper's shader package** (`@paper-design/shaders-react`, Apache-2.0), bundled into your site at build time and pinned to an exact version. Frames with shaders run it inside the sandboxed preview, allowed by its exact hash.
+5. **Bunny Fonts,** for web fonts in the preview. It only serves font files and stylesheets, which the preview's content policy allows for fonts and styles and nothing else.
+6. **Paper's shader package** (`@paper-design/shaders-react`, Apache-2.0), bundled into your site at build time and pinned to an exact version. Frames with shaders run it inside the sandboxed preview, allowed by its exact hash.
 
 There's no central Paper Mirror server, no account system, and no third party between you and your own deployment.
 
@@ -43,24 +42,15 @@ The helper reads Paper only while a mirror tab from your site holds an open conn
 
 Paper's export is never executed. The helper parses it and rebuilds the page from an allow-list of static HTML and SVG ([details](how-it-works.md#from-jsx-to-a-safe-web-page)):
 
-- no scripts, event handlers, iframes, embeds, forms that submit, or expressions
-- images only from Paper's own storage or inline data
+- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are a tiny key handler and, for frames with shaders, Paper's shader package, each allowed by its exact hash
+- shader settings are plain data (numbers, colours, text), never code
+- images only from Paper's own storage, Paper's screenshots, or inline data
 - a strict Content Security Policy on every frame
 - shown in a sandboxed iframe without same-origin access, so even a malicious frame couldn't touch the mirror page, your cookies, or the helper
 
-This matters for the phone relay too: whatever arrives through it is shown in the same sandbox.
-
 ### The mirror pages are locked down
 
-The mirror and phone pages carry a Content Security Policy that only allows their own scripts and connections to your site and the helper. They can't be embedded in other sites (`X-Frame-Options: DENY`), they send no referrer, and the browser is told not to guess file types.
-
-### Phone links
-
-- Each phone link holds a random 256-bit secret, created in your browser.
-- The secret is in the part of the URL after `#`. Browsers don't send that part to servers, so it doesn't show up in Vercel's request logs. The phone page sends it in a request header instead.
-- Only the computer that first used a link (the one holding its separate 256-bit write key) can send frames to it. Someone with only the phone link can watch but can't change what it shows.
-- Your Redis store holds a SHA-256 hash of the link, not the link itself.
-- **New link** in the phone dialog turns off the old link.
+The mirror page carries a Content Security Policy that only allows its own scripts, connections to your site and the helper, and fonts from Bunny Fonts. They can't be embedded in other sites (`X-Frame-Options: DENY`), they send no referrer, and the browser is told not to guess file types.
 
 ### The install scripts
 
@@ -94,10 +84,6 @@ The Node.js checksum is fetched from nodejs.org over HTTPS, the same source as t
 
 The helper serves `http://` on `127.0.0.1`. Traffic never leaves your computer, so this is normal for local tools, but other programs running under your user account could also connect to the helper. They could equally talk to Paper directly, so the helper doesn't widen what local programs can already do.
 
-### Phone links are bearer secrets
-
-Anyone who gets your phone link (a screenshot of the QR code, a shared bookmark) can see your current frame while your mirror tab is open. Use **New link** if a link might have leaked.
-
 ### Browser permission prompts
 
 Chrome and Edge ask before letting a website reach devices on your local network. Allowing it for your mirror site is needed for desktop previews. Only allow it for sites you trust.
@@ -107,6 +93,5 @@ Chrome and Edge ask before letting a website reach devices on your local network
 - [ ] Turn on two-factor authentication for GitHub and Vercel.
 - [ ] Keep your fork private if you change it in ways you don't want public.
 - [ ] Review changes before syncing your fork with upstream.
-- [ ] Use **New link** if a phone link might have been shared.
 - [ ] Uninstall the helper on every computer before deleting your Vercel project or domain.
 - [ ] On shared computers, use **Just this time** instead of **Install once**.

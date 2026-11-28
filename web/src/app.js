@@ -344,8 +344,13 @@ addEventListener('message', (event) => {
 
 // ---------- Phone preview (frames go through this site's /api/relay) ----------
 
+// Off for now: the phone button is hidden and nothing is sent to the relay.
+// The relay and phone page stay in the codebase so this can be switched back on.
+const PHONE_PREVIEW = false;
+$('#phone').hidden = !PHONE_PREVIEW;
+
 const PHONE_KEY = 'paper-mirror-phone';
-let phone = (() => {
+let phone = !PHONE_PREVIEW ? null : (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(PHONE_KEY));
     return saved && /^[\w-]{43}$/.test(saved.id) && /^[\w-]{43}$/.test(saved.key) ? saved : null;

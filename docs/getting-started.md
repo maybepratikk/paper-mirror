@@ -1,6 +1,6 @@
 # Getting started
 
-This guide takes you from nothing to a live preview of your Paper frame in your browser and on your phone. It takes about 10 minutes, once. After that, you just open a bookmark.
+This guide takes you from nothing to a live preview of your Paper frame in your browser. It takes about 10 minutes, once. After that, you just open a bookmark.
 
 **You need**
 
@@ -30,17 +30,6 @@ Open the Paper Mirror repository on GitHub and click **Fork**. This makes your o
 When it finishes, Vercel shows your site's address, for example `https://paper-mirror-jane.vercel.app`. **Bookmark it.** This is the address you'll use every day.
 
 > Use the **production** address (the short one shown on the project's main page). Preview addresses, the long ones made for each branch, are behind Vercel's login by default, so the helper can't download from them.
-
-### 3. Optional: turn on phone previews
-
-Desktop previews work without this step. Phone previews need a small storage space so your computer can hand frames to your phone.
-
-1. In your Vercel project, open the **Storage** tab.
-2. Choose **Create Database → Upstash Redis** (pick the free plan).
-3. Connect it to your Paper Mirror project. Vercel adds the connection settings for you.
-4. Open the **Deployments** tab and **Redeploy** the latest deployment so it picks up the new settings.
-
-You can add this at any time later. Until you do, the phone button explains that phone preview isn't set up yet.
 
 ---
 
@@ -113,7 +102,6 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 The floating toolbar in the corner:
 
 - **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
-- **Phone icon:** opens the phone preview (below).
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - Drag the toolbar anywhere. It remembers its position. With the toolbar focused, the arrow keys move it and <kbd>Home</kbd> resets it.
 
@@ -134,24 +122,6 @@ Saver notices edits with a Paper call that isn't counted, and only spends a coun
 Paper shows a brief shimmer on anything an agent reads. To turn it off, enable **Reduce agent animations** in Paper's menus (next to Layout guides and Multiplayer cursors).
 
 **Close the tab when you're done.** The helper stops reading from Paper as soon as no mirror tab is open.
-
-### Phone preview
-
-1. Click the **phone icon** in the toolbar.
-2. Scan the QR code with your phone's camera.
-3. Your phone shows the same frame and follows your changes.
-
-Good to know:
-
-- Your phone doesn't need to be on the same Wi-Fi. It works on mobile data too.
-- It needs the Upstash store from [step 3 of part 1](#3-optional-turn-on-phone-previews). Without it, the phone dialog says the relay isn't set up.
-- Fonts and shaders show on the phone too.
-- In Saver mode, the phone updates when the computer's mirror tab does. Press <kbd>R</kbd> on the computer to push a colour or text change right away.
-- **Keep the mirror tab open on your computer.** That tab is what sends frames to your phone. It can sit in the background, but don't close it.
-- If you close the computer's tab, the phone says **"Your computer stopped sharing"**, usually right away and at most within about a minute.
-- The phone link keeps working on later days. Bookmark it or add it to your home screen.
-- **New link** makes a fresh link and turns off the old one. **Stop phone preview** stops sending to your phone.
-- Anyone with your phone link can see your frame while your mirror tab is open. Treat it like a password.
 
 ### Every day after that
 

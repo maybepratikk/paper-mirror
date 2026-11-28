@@ -8,14 +8,13 @@ This page explains what each part of Paper Mirror does, how a frame travels from
 flowchart LR
   P["Paper Desktop<br/>(local MCP server)"] -- "reads selection<br/>and frame JSX" --> H["Helper<br/>127.0.0.1:47831"]
   H -- "rendered HTML<br/>(live stream)" --> T["Mirror tab<br/>in your browser"]
-  T -- "gzipped frame<br/>(only if phone preview is on)" --> R["Your Vercel site<br/>/api/relay + Redis"]
-  R -- "polls every 2 s" --> M["Phone"]
+  V["Your Vercel site"] -- "the page, the helper,<br/>the install scripts" --> T
 ```
 
 - **Paper Desktop** runs a local server (MCP) that programs on your computer can use to read your designs.
 - **The helper** is the only part that talks to Paper. It reads your selected frame, turns it into safe HTML, and streams it to your browser.
-- **Your mirror tab** shows the frame and, if you turned on phone preview, forwards it to your Vercel site.
-- **Your Vercel site** serves the web pages and passes frames to your phone through a small Redis store.
+- **Your mirror tab** shows the frame.
+- **Your Vercel site** serves the mirror page, the helper and the install scripts. Your frames never go to it.
 
 ## Why a helper is needed
 
@@ -30,11 +29,10 @@ It also means a website, including your mirror site, can't read from Paper direc
 | Address | What it is |
 |---|---|
 | `/` | The mirror page: preview, toolbar, and the setup page when the helper isn't found |
-| `/p#…` | The phone page. The part after `#` is the phone link's secret. |
 | `/install`, `/install.ps1` | Install scripts for Mac and Windows (start at login) |
 | `/start`, `/start.ps1` | "Just this time" scripts (run while the terminal is open) |
 | `/bridge.mjs` | The helper itself, built from this repository |
-| `/api/relay` | Passes frames from your computer to your phone |
+| `/shader-runtime.js` | Paper's shader package, for frames with shaders |
 
 The scripts are generated per request so that they contain your site's own address. Nothing else about them changes.
 
@@ -46,14 +44,10 @@ The helper is a tiny local web server on **`127.0.0.1:47831`**. `127.0.0.1` mean
 |---|---|---|
 | `GET /status` | Any page | Says "a Paper Mirror helper is running" and whether the asking site is allowed. Nothing else. |
 | `GET /events` | Your site only | A live stream of status updates and rendered frames |
-| `POST /control/pause`, `/control/resume` | Your site only | The Pause and Resume buttons |
+| `POST /control/…` | Your site only | Pause and Resume, Refresh, Saver or Live, and whether the tab is visible |
 | `GET /` | This computer | The same mirror page, for Safari |
 
 [Security](security.md) explains how "your site only" is enforced.
-
-### The phone relay (your Vercel site plus Redis)
-
-Your phone can't reach the helper on your computer, so frames go through your own Vercel site. The relay is a single function, `api/relay.js`, that stores the latest frame for each phone link in your Upstash Redis database.
 
 ## What happens when you open the mirror page
 
@@ -140,44 +134,13 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 
 ### Responsive previews
 
-Paper frames have a fixed width. To make them useful on a phone, the renderer looks at the layout:
+Paper frames have a fixed width. To make them useful in narrower windows, the renderer looks at the layout:
 
 - A frame built from flexible rows and columns keeps the authored width but may shrink to fit a narrow screen.
 - A desktop "shell" layout (a main column with fixed-width sidebars, 2 to 4 panels) gets a breakpoint. Below it, the panels stack vertically with the main content first.
 - Anything else is shown at its authored size and centered.
 
 This is a best-effort reading of the layout, not a full responsive design. Check important screens on a real device.
-
-## How the phone preview works
-
-```mermaid
-sequenceDiagram
-  participant Tab as Mirror tab (computer)
-  participant V as Your Vercel site (/api/relay)
-  participant DB as Your Redis
-  participant Ph as Phone
-  Tab->>V: POST frame (gzipped) + link id + write key
-  V->>DB: store frame (30 min) and "live" marker (45 s)
-  loop every 15 s
-    Tab->>V: check in
-    V->>DB: renew the live marker
-  end
-  loop every 2 s while the phone page is visible
-    Ph->>V: GET latest (with the last version it saw)
-    V-->>Ph: "unchanged", the new frame, or "stopped"
-  end
-```
-
-- When you click the phone icon, your browser creates two random 256-bit secrets and saves them in the browser:
-  - the **link id**, which goes in the QR code (`/p#<id>`), and
-  - the **write key**, which never leaves your computer's browser except to the relay.
-- The first frame sent for a link **claims** it. After that, only the computer holding the write key can send to that link. Someone with just the phone link can watch but can't change what it shows.
-- Frames are gzipped in the browser before upload. Paper exports compress very well, which keeps the store small.
-- The phone only downloads a frame when it changed. Otherwise the relay answers "unchanged", which is a few bytes.
-- **Knowing when you stopped:** your tab checks in with the relay every 15 seconds. If check-ins stop for 45 seconds, the phone shows "Your computer stopped sharing". Closing the tab also sends an immediate "stopped" message, but browsers don't always deliver messages sent during a tab close, so the 45-second rule is the reliable backstop.
-- The phone stops polling while its screen is off or the page is in the background, and resumes when you come back.
-
-The relay stores keys as a hash of the link id, so the database never contains the link itself. See [Privacy](privacy.md) for what's stored and for how long.
 
 ## How the helper is installed and kept up to date
 
@@ -227,6 +190,6 @@ Only one helper can use port 47831.
 - **Fonts:** fonts from the Google Fonts catalogue are loaded. Custom or paid fonts fall back to the next font in the design's list, unless they're installed on the viewing device.
 - **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver, colour-only edits show when you come back to the tab or press <kbd>R</kbd>.
 - **Screenshots:** layers shown as screenshots are images (not selectable text), and Paper can only capture frames on the page that's open in Paper.
-- **Frame size:** Paper exports over 4 MB are refused. Phone previews are limited to about 700 KB after compression, which is usually several megabytes of HTML.
+- **Frame size:** Paper exports over 4 MB are refused.
 - **One site per helper:** a helper only answers the site it was installed for. Several people can each install a helper for the same site on their own computers.
 - **Interactivity:** the preview is static. Buttons and inputs render as they look in Paper, but nothing happens when you click them.

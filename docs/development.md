@@ -21,7 +21,7 @@ npm run dev
 2. serves the site at **http://localhost:3000** the way Vercel would, with the `/api` functions, the rewrites, and an **in-memory store** in place of Redis
 3. runs the helper for `http://localhost:3000`
 
-Open http://localhost:3000, select a frame in Paper, and you're testing the full flow, phone preview included (open the phone link in another tab, or use your browser's device emulation).
+Open http://localhost:3000, select a frame in Paper, and you're testing the full flow.
 
 ### Testing the real install flow locally
 
@@ -57,7 +57,7 @@ node bridge/cli.mjs --site http://localhost:3000
 
 ```
 api/                    Vercel functions
-  relay.js              phone relay (GET for phones, POST for computers)
+  relay.js              phone relay (switched off for now, see PHONE_PREVIEW in web/src/app.js)
   start.js              serves /start, /start.ps1, /install, /install.ps1
   _lib/scripts.js       the Mac and Windows script templates
   _lib/store.js         Upstash REST client and the in-memory store
@@ -73,9 +73,9 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   assets.mjs            the local (Safari) page, embedded at build time
 web/                    the site's pages
   index.html            mirror page and setup page
-  phone.html            phone page
+  phone.html            phone page (not linked while phone preview is off)
   style.css
-  src/app.js            mirror page logic: find helper, stream, toolbar, phone sharing
+  src/app.js            mirror page logic: find helper, stream, toolbar (phone sharing behind PHONE_PREVIEW)
   src/phone.js          phone page logic: poll the relay
   src/relay-codec.js    gzip/base64 and random ids
   src/toolbar.js        draggable toolbar
@@ -127,11 +127,6 @@ Run this before a release. Note which of these you could check.
 - [ ] Killing the helper shows "The Paper Mirror helper stopped"
 - [ ] Chrome's local network prompt, Firefox, and Safari via `localhost:47831`
 
-**Phone**
-- [ ] QR → frame on iPhone Safari and Android Chrome, on Wi-Fi and on mobile data
-- [ ] Closing the computer tab → "stopped sharing" within about a minute
-- [ ] **New link** turns off the old link
-
 **Install**
 - [ ] macOS login item: notice shown, survives a restart, uninstall removes everything
 - [ ] Redeploy → installed helper updates (kickstart on Mac, or wait for the check)
@@ -178,7 +173,7 @@ Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_bas
 | Live mode | selection every 1 s and the frame every 2–30 s while visible |
 | `GET /`, `/app.js`, `/style.css` | The local mirror page |
 
-### Relay (`/api/relay` on your site)
+### Relay (`/api/relay` on your site, unused while phone preview is off)
 
 | Request | Response |
 |---|---|
