@@ -1,4 +1,5 @@
 import { gunzipBase64 } from './relay-codec.js';
+import { withRuntime } from './frame-runtime.js';
 
 const POLL_MS = 2000;
 const id = location.hash.slice(1);
@@ -38,7 +39,7 @@ async function poll() {
       const { etag: next, data } = await response.json();
       const html = await gunzipBase64(data);
       etag = next;
-      frame.srcdoc = html;
+      frame.srcdoc = await withRuntime(html);
       frame.hidden = false;
       status.hidden = true;
       shown = true;

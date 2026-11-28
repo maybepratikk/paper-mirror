@@ -1,6 +1,7 @@
 import QRCode from 'qrcode';
 import './toolbar.js';
 import { gzipBase64, randomId } from './relay-codec.js';
+import { withRuntime } from './frame-runtime.js';
 import { MAC_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
 
 const PORT = 47831;
@@ -14,22 +15,25 @@ const setup = $('#setup');
 const empty = $('#empty');
 const toolbar = $('.controls');
 const toggle = $('#toggle');
-const toggleLabel = $('#toggle-label');
 const activity = $('#activity');
-const connectionStatus = $('#connection-status');
 
 const messages = {
-  waiting: 'Select a frame in Paper.',
+  waiting: 'Connecting to Paper…',
   select: 'Select a frame in Paper.',
   rendering: 'Loading your frame…',
   'open-paper': 'Open a design file in Paper Desktop.',
-  unavailable: 'Paper couldn’t render this frame. Retrying…',
+  unavailable: 'Paper couldn’t render this frame.',
+  limit: 'Paper’s weekly MCP limit is used up.',
+  'other-file': 'Paper is showing another file.',
 };
 
 let events;
 let paused = false;
-let interval = 10;
+let mode = 'saver';
+let usage = null;
+let notice = null;
 let previewState = 'waiting';
+const viewerId = randomId().slice(0, 24);
 let etag;
 let html;
 let controlling = false;
@@ -173,26 +177,24 @@ function connect() {
   document.body.dataset.view = 'preview';
   toolbar.hidden = false;
   if (!html) showMessage('Connecting to Paper…');
-  events = new EventSource(bridge + '/events');
+  events = new EventSource(`${bridge}/events?c=${viewerId}&visible=${isVisible() ? 1 : 0}`);
   events.addEventListener('open', () => { everConnected = true; });
   events.addEventListener('state', (event) => {
     const state = JSON.parse(event.data);
-    paused = state.paused;
-    interval = state.interval;
+    ({ paused, mode, usage, notice } = state);
     previewState = state.state;
-    if (previewState !== 'ready' && !paused) {
-      // Keep the last good frame on screen while Paper retries.
-      if (previewState === 'unavailable' && html) activity.textContent = messages.unavailable;
-      else if (previewState === 'waiting' || previewState === 'select') showEmpty();
-      else showMessage(messages[previewState] ?? messages.waiting, previewState !== 'unavailable');
-    }
+    // Keep the last good frame on screen whenever there is one.
+    if (previewState === 'select') showEmpty();
+    else if (previewState !== 'ready' && !html) showMessage(notice ?? messages[previewState] ?? messages.waiting);
     controls();
   });
   events.addEventListener('frame', (event) => {
     const data = JSON.parse(event.data);
     etag = data.etag;
     html = data.html;
-    frame.srcdoc = html;
+    const shown = html;
+    // Frames with Paper shaders get the shader runtime inlined first.
+    void withRuntime(shown).then((ready) => { if (html === shown) frame.srcdoc = ready; });
     frame.hidden = false;
     status.hidden = true;
     hideEmpty();
@@ -234,13 +236,23 @@ function showMessage(message, clear = false) {
   }
 }
 
+function activityText() {
+  if (paused) return 'Paused · Preview held';
+  if (notice) return notice;
+  return mode === 'live' ? 'Live · Follows Paper' : 'Saver · Updates after edits';
+}
+
 function controls() {
-  toggleLabel.textContent = paused ? 'Resume' : 'Pause';
+  toggle.setAttribute('aria-label', paused ? 'Resume updates' : 'Pause updates');
   toolbar.dataset.paused = String(paused);
-  toggle.setAttribute('aria-pressed', String(!paused));
+  toolbar.dataset.mode = mode;
   toggle.disabled = controlling;
-  activity.textContent = paused ? 'Paused · Preview held' : `Live · Every ${interval}s`;
-  connectionStatus.setAttribute('aria-label', activity.textContent);
+  activity.textContent = activityText();
+  for (const option of document.querySelectorAll('.menu-option')) option.setAttribute('aria-checked', String(option.dataset.mode === mode));
+  // No running count: it's only this mirror's share and reads like a warning.
+  // A gentle heads-up near the free plan's weekly limit (about 100 calls) is
+  // enough. Hitting the limit shows Paper's own message instead.
+  $('#menu-usage').textContent = mode === 'saver' && usage?.week >= 80 ? 'You may be close to Paper’s free weekly limit.' : '';
   $('#phone').dataset.on = String(Boolean(phone?.on));
 }
 
@@ -251,7 +263,7 @@ async function toggleUpdates() {
   try {
     const response = await fetch(bridge + '/control/' + (paused ? 'resume' : 'pause'), { method: 'POST', signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error('Control unavailable');
-    ({ paused, interval } = await response.json());
+    ({ paused } = await response.json());
   } catch {
     activity.textContent = 'Couldn’t change updates. Try again.';
   } finally {
@@ -260,21 +272,85 @@ async function toggleUpdates() {
   }
 }
 
-toggle.addEventListener('click', toggleUpdates);
-addEventListener('keydown', (event) => {
-  if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
-    || event.target.closest('button,input,textarea,select,dialog,[contenteditable=true]')) return;
+async function post(action, params = {}) {
+  if (!events) return null;
+  const query = new URLSearchParams(params).toString();
+  try {
+    const response = await fetch(`${bridge}/control/${action}${query ? '?' + query : ''}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
+    return response.ok ? response.json() : null;
+  } catch { return null; }
+}
+
+async function refresh() {
+  await post('refresh');
+}
+
+// ---------- Options menu (opened from the mode button) ----------
+
+const menu = $('#mirror-menu');
+const menuButton = $('#menu-button');
+function setMenu(open, focus = false) {
+  menu.hidden = !open;
+  menuButton.setAttribute('aria-expanded', String(open));
+  if (open && focus) menu.querySelector('[aria-checked="true"]')?.focus();
+}
+menuButton.addEventListener('click', (event) => setMenu(menu.hidden, event.detail === 0));
+document.addEventListener('pointerdown', (event) => { if (!menu.hidden && !event.target.closest('.control-info')) setMenu(false); });
+// Clicking into the previewed frame moves focus to it; close the menu then too.
+addEventListener('blur', () => setMenu(false));
+menu.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { setMenu(false); menuButton.focus(); }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   event.preventDefault();
-  void toggleUpdates();
+  const items = [...menu.querySelectorAll('button')];
+  const index = items.indexOf(document.activeElement);
+  items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
 });
+for (const option of document.querySelectorAll('.menu-option')) {
+  option.addEventListener('click', () => {
+    mode = option.dataset.mode;
+    controls();
+    void post('mode', { m: mode });
+  });
+}
+
+toggle.addEventListener('click', toggleUpdates);
+$('#refresh').addEventListener('click', () => { setMenu(false); void refresh(); });
+addEventListener('keydown', (event) => {
+  if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
+    || event.target.closest('button,input,textarea,select,dialog,[contenteditable=true]')) return;
+  if (event.code === 'Space') { event.preventDefault(); void toggleUpdates(); }
+  else if (event.code === 'KeyR') { event.preventDefault(); void refresh(); }
+});
+
+// The helper reads Paper less while this tab is hidden, and refreshes when you
+// come back to it (for example after editing in Paper).
+function isVisible() { return document.visibilityState === 'visible'; }
+let awaySince = isVisible() && document.hasFocus() ? 0 : Date.now();
+function reportView() {
+  const here = isVisible() && document.hasFocus();
+  const returned = here && awaySince > 0 && Date.now() - awaySince > 800;
+  awaySince = here ? 0 : (awaySince || Date.now());
+  void post('view', { c: viewerId, visible: isVisible() ? 1 : 0, returned: returned ? 1 : 0 });
+}
+document.addEventListener('visibilitychange', reportView);
+addEventListener('focus', reportView);
+addEventListener('blur', reportView);
 addEventListener('message', (event) => {
-  if (event.source === frame.contentWindow && event.data === 'mirror-toggle') void toggleUpdates();
+  if (event.source !== frame.contentWindow) return;
+  if (event.data === 'mirror-toggle') void toggleUpdates();
+  else if (event.data === 'mirror-refresh') void refresh();
 });
 
 // ---------- Phone preview (frames go through this site's /api/relay) ----------
 
+// Off for now: the phone button is hidden and nothing is sent to the relay.
+// The relay and phone page stay in the codebase so this can be switched back on.
+const PHONE_PREVIEW = false;
+$('#phone').hidden = !PHONE_PREVIEW;
+
 const PHONE_KEY = 'paper-mirror-phone';
-let phone = (() => {
+let phone = !PHONE_PREVIEW ? null : (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(PHONE_KEY));
     return saved && /^[\w-]{43}$/.test(saved.id) && /^[\w-]{43}$/.test(saved.key) ? saved : null;

@@ -1,6 +1,6 @@
 # Getting started
 
-This guide takes you from nothing to a live preview of your Paper frame in your browser and on your phone. It takes about 10 minutes, once. After that, you just open a bookmark.
+This guide takes you from nothing to a live preview of your Paper frame in your browser. It takes about 10 minutes, once. After that, you just open a bookmark.
 
 **You need**
 
@@ -30,17 +30,6 @@ Open the Paper Mirror repository on GitHub and click **Fork**. This makes your o
 When it finishes, Vercel shows your site's address, for example `https://paper-mirror-jane.vercel.app`. **Bookmark it.** This is the address you'll use every day.
 
 > Use the **production** address (the short one shown on the project's main page). Preview addresses, the long ones made for each branch, are behind Vercel's login by default, so the helper can't download from them.
-
-### 3. Optional: turn on phone previews
-
-Desktop previews work without this step. Phone previews need a small storage space so your computer can hand frames to your phone.
-
-1. In your Vercel project, open the **Storage** tab.
-2. Choose **Create Database → Upstash Redis** (pick the free plan).
-3. Connect it to your Paper Mirror project. Vercel adds the connection settings for you.
-4. Open the **Deployments** tab and **Redeploy** the latest deployment so it picks up the new settings.
-
-You can add this at any time later. Until you do, the phone button explains that phone preview isn't set up yet.
 
 ---
 
@@ -108,31 +97,31 @@ Go back to your mirror site. Within a couple of seconds it finds the helper and 
 2. Open your mirror site.
 3. Select a frame (or artboard) in Paper.
 
-The preview shows the frame as a real web page, with real text and layout, and updates about every 10 seconds while you work. Click any text or layer inside the frame and the preview stays on that frame. Select a different frame and it switches.
+The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Click any text or layer inside the frame and the preview stays on that frame. Select a different frame, then come back to the mirror tab, and it switches. Click empty canvas in Paper (nothing selected) and the mirror goes back to "Select a frame in Paper".
 
 The floating toolbar in the corner:
 
-- **The dot:** hover it to see the status (for example "Live · Every 10s").
-- **Phone icon:** opens the phone preview (below).
-- **Pause / Resume:** stops updates and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
+- **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
+- **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - Drag the toolbar anywhere. It remembers its position. With the toolbar focused, the arrow keys move it and <kbd>Home</kbd> resets it.
 
+### Saver and Live
+
+Paper counts MCP calls against a weekly allowance: about **100 a week on the free plan** and 1 million on Pro. Other tools you connect to Paper, like AI agents, share the same allowance. So the mirror has two modes:
+
+| | Saver (default) | Live |
+|---|---|---|
+| **Switching frames** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within about a second |
+| **Edits that change size or layers** | About a second after you stop editing | Within a couple of seconds |
+| **Colour or text-only edits** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within a few seconds |
+| **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible |
+| **Best for** | Paper's free plan | Paper Pro |
+
+Saver notices edits with a Paper call that isn't counted, and only spends a counted call when there's something new to show. If Paper says the weekly limit is used up, the mirror keeps the last frame, shows Paper's message with the reset date, and stops spending calls.
+
+Paper shows a brief shimmer on anything an agent reads. To turn it off, enable **Reduce agent animations** in Paper's menus (next to Layout guides and Multiplayer cursors).
+
 **Close the tab when you're done.** The helper stops reading from Paper as soon as no mirror tab is open.
-
-### Phone preview
-
-1. Click the **phone icon** in the toolbar.
-2. Scan the QR code with your phone's camera.
-3. Your phone shows the same frame and follows your changes.
-
-Good to know:
-
-- Your phone doesn't need to be on the same Wi-Fi. It works on mobile data too.
-- **Keep the mirror tab open on your computer.** That tab is what sends frames to your phone. It can sit in the background, but don't close it.
-- If you close the computer's tab, the phone says **"Your computer stopped sharing"**, usually right away and at most within about a minute.
-- The phone link keeps working on later days. Bookmark it or add it to your home screen.
-- **New link** makes a fresh link and turns off the old one. **Stop phone preview** stops sending to your phone.
-- Anyone with your phone link can see your frame while your mirror tab is open. Treat it like a password.
 
 ### Every day after that
 

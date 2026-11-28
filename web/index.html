@@ -74,19 +74,40 @@
       </section>
     </main>
 
-    <div class="controls" role="group" tabindex="0" aria-label="Mirror controls. Drag to move, or use arrow keys. Home resets position." data-paused="false" hidden>
-      <div class="control-info">
-        <span class="control-title">Paper Mirror</span>
-        <button id="connection-status" class="status-indicator" type="button" aria-describedby="activity"><span aria-hidden="true"></span></button>
-        <span id="activity" role="tooltip">Live</span>
-      </div>
-      <button id="phone" class="icon-button" type="button" aria-label="Preview on your phone" title="Preview on your phone">
+    <div class="controls" role="group" tabindex="0" aria-label="Mirror controls. Drag to move, or use arrow keys. Home resets position." data-paused="false" data-mode="saver" hidden>
+      <button id="phone" class="icon-button" type="button" hidden aria-label="Preview on your phone" title="Preview on your phone">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
       </button>
-      <button id="toggle" type="button" aria-pressed="true">
-        <!-- Icons are stacked so play/pause can cross-fade; the label reserves the width of "Resume" so the toolbar never resizes. -->
+      <div class="control-info">
+        <!-- The icon shows the current mode (leaf = Saver, bolt = Live) and opens the options menu. -->
+        <button id="menu-button" class="icon-button menu-button" type="button" aria-label="Mirror options" aria-haspopup="true" aria-expanded="false" aria-controls="mirror-menu" aria-describedby="activity">
+          <span class="mode-icons" aria-hidden="true"><svg class="mode-icon saver-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg><svg class="mode-icon live-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg></span>
+        </button>
+        <span id="activity" class="sr-only">Saver · Updates after edits</span>
+        <div class="mirror-menu" id="mirror-menu" role="group" aria-label="Mirror options" hidden>
+          <div class="menu-section" role="radiogroup" aria-label="How often to read Paper">
+            <button type="button" class="card-row menu-option" role="radio" aria-checked="true" data-mode="saver">
+              <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>
+              <span class="option-text"><span class="option-title">Saver</span><span class="option-detail">Updates after you edit or come back. Uses few Paper calls.</span></span>
+            </button>
+            <button type="button" class="card-row menu-option" role="radio" aria-checked="false" data-mode="live">
+              <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
+              <span class="option-text"><span class="option-title">Live</span><span class="option-detail">Follows Paper every second. Uses many Paper calls, best on Paper Pro.</span></span>
+            </button>
+          </div>
+          <div class="info-actions">
+            <button type="button" class="card-row" id="refresh">
+              <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              <span>Refresh now</span>
+              <kbd class="row-trailing">R</kbd>
+            </button>
+          </div>
+          <p class="menu-usage" id="menu-usage"></p>
+        </div>
+      </div>
+      <button id="toggle" class="icon-button" type="button" aria-label="Pause updates">
+        <!-- Icons are stacked so play/pause can cross-fade. -->
         <span class="toggle-icons" aria-hidden="true"><svg class="toggle-icon play-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><svg class="toggle-icon pause-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></span>
-        <span class="toggle-text"><span id="toggle-label">Pause</span><span class="toggle-ghost" aria-hidden="true">Resume</span></span>
       </button>
     </div>
 

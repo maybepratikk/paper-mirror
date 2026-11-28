@@ -30,9 +30,9 @@ function place() {
   toolbar.style.top = area.top + position.y * area.height + 'px';
   toolbar.style.right = 'auto';
   toolbar.style.bottom = 'auto';
-  const indicator = toolbar.querySelector('.status-indicator');
-  toolbar.style.setProperty('--status-center', indicator.offsetLeft + indicator.offsetWidth / 2 + 'px');
-  toolbar.dataset.tooltipBelow = String(area.top + position.y * area.height < 64);
+  // The options menu opens toward the middle of the screen.
+  toolbar.dataset.menuAlign = position.x > 0.5 ? 'end' : 'start';
+  toolbar.dataset.menuBelow = String(area.top + position.y * area.height < 280);
 }
 
 function move(left, top) {
@@ -48,24 +48,46 @@ function save() {
   try { localStorage.setItem(storageKey, JSON.stringify(position)); } catch {}
 }
 
+// The toolbar is almost all buttons, so a drag may start on one: it becomes a drag
+// once the pointer moves a few pixels, and then the button's click is swallowed.
+const DRAG_SLOP = 4;
+function startDrag() {
+  drag.active = true;
+  handle.setPointerCapture(drag.id);
+  toolbar.classList.add('dragging');
+}
 handle.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || !event.isPrimary || event.target.closest('button')) return;
+  if (event.button !== 0 || !event.isPrimary) return;
+  const rect = toolbar.getBoundingClientRect();
+  drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top, startX: event.clientX, startY: event.clientY, active: false };
+  const button = event.target.closest('button');
+  // Keep receiving moves even when the pointer leaves the button (for example over the preview).
+  if (button) { button.setPointerCapture(event.pointerId); return; }
   event.preventDefault();
   handle.focus({ preventScroll: true });
-  const rect = toolbar.getBoundingClientRect();
-  drag = { id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top };
-  handle.setPointerCapture(event.pointerId);
-  toolbar.classList.add('dragging');
+  startDrag();
 });
 handle.addEventListener('pointermove', (event) => {
   if (!drag || drag.id !== event.pointerId) return;
+  if (!drag.active) {
+    if (event.buttons === 0) { drag = undefined; return; }
+    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < DRAG_SLOP) return;
+    startDrag();
+  }
   move(event.clientX - drag.x, event.clientY - drag.y);
 });
+function swallowClick(event) { event.stopPropagation(); event.preventDefault(); }
 function finish(event) {
   if (!drag || event.pointerId !== drag.id) return;
+  // A button hands its capture to the toolbar when a drag starts; that isn't the end.
+  if (event.type === 'lostpointercapture' && event.target !== handle) return;
+  const moved = drag.active;
   drag = undefined;
+  if (!moved) return;
   toolbar.classList.remove('dragging');
   save();
+  toolbar.addEventListener('click', swallowClick, { capture: true, once: true });
+  setTimeout(() => toolbar.removeEventListener('click', swallowClick, { capture: true }));
 }
 handle.addEventListener('pointerup', finish);
 handle.addEventListener('pointercancel', finish);

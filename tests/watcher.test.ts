@@ -1,0 +1,198 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Watcher, frameFromSelection } from '../bridge/watcher.mjs';
+import { LimitError } from '../bridge/paper.mjs';
+
+afterEach(() => vi.useRealTimers());
+
+// A fake Paper file. `edit()` changes what get_basic_info reports (free);
+// `restyle()` changes only the frame's content, which only get_jsx can see.
+function fakePaper() {
+  const state: any = { childCount: 3, nodeCount: 40, version: 1, selected: 'home', limit: false };
+  const calls: string[] = [];
+  const paper = {
+    calls,
+    state,
+    metered: () => calls.filter((name) => name !== 'basic' && name !== 'connect').length,
+    async connect() { calls.push('connect'); },
+    async basicInfo() {
+      calls.push('basic');
+      return {
+        fileId: 'file', pageId: 'p1', tokenHash: 't', nodeCount: state.nodeCount, tokens: [],
+        artboards: [
+          { id: 'home', name: 'Home', width: 390, height: 844, childCount: state.childCount },
+          { id: 'about', name: 'About', width: 390, height: 844, childCount: 2 },
+        ],
+      };
+    },
+    async selection() {
+      calls.push('selection');
+      if (state.limit) throw new LimitError('Weekly MCP limit reached. It resets Monday.');
+      return { fileId: 'file', selectedNodes: state.selected ? [{ id: state.selected, component: 'Frame', artboardId: null, width: 390, height: 844 }] : [] };
+    },
+    async render({ nodeId }) {
+      calls.push('jsx');
+      if (state.limit) throw new LimitError('Weekly MCP limit reached. It resets Monday.');
+      return { html: `<p>${nodeId} v${state.version}</p>` };
+    },
+    edit() { state.childCount++; state.nodeCount++; },
+    restyle() { state.version++; },
+  };
+  return paper;
+}
+
+function setup(mode = 'saver') {
+  vi.useFakeTimers();
+  const paper = fakePaper();
+  const frames: string[] = [];
+  const statuses: any[] = [];
+  const watcher = new Watcher({ paper, mode, onFrame: ({ html }) => frames.push(html), onStatus: (s) => statuses.push(s) });
+  return { paper, watcher, frames, statuses };
+}
+
+const minutes = (n: number) => n * 60_000;
+
+describe('Saver mode', () => {
+  it('opening a tab costs two counted calls, then an idle frame costs nothing', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames).toEqual(['<p>home v1</p>']);
+    expect(paper.metered()).toBe(2); // get_selection + get_jsx
+    await vi.advanceTimersByTimeAsync(minutes(10));
+    expect(paper.metered()).toBe(2);
+    expect(paper.calls.filter((c) => c === 'basic').length).toBeGreaterThan(200);
+  });
+
+  it('an edit costs one call once it settles, even when it keeps changing for a while', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    // Dragging: a change every half second for six seconds.
+    await vi.advanceTimersByTimeAsync(3000);
+    for (let i = 0; i < 12; i++) { paper.edit(); paper.restyle(); await vi.advanceTimersByTimeAsync(500); }
+    expect(paper.metered()).toBe(2); // still editing: nothing spent yet
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(paper.metered()).toBe(3);
+    expect(frames.at(-1)).toBe('<p>home v13</p>');
+  });
+
+  it('a colour-only edit shows when you come back to the tab', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.restyle();
+    watcher.view('a', { visible: false, returned: false });
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(paper.metered()).toBe(2);
+    watcher.view('a', { visible: true, returned: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(paper.metered()).toBe(4); // get_selection + get_jsx
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+  });
+
+  it('shows the "Select a frame" page when you deselect in Paper and come back', async () => {
+    const { paper, watcher, statuses } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = null;
+    watcher.view('a', { visible: false, returned: false });
+    await vi.advanceTimersByTimeAsync(5000);
+    watcher.view('a', { visible: true, returned: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(statuses.at(-1)).toMatchObject({ state: 'select', target: null });
+    expect(watcher.frame).toBeNull();
+  });
+
+  it('switches frames when you select another one in Paper and come back', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = 'about';
+    watcher.view('a', { visible: false, returned: false });
+    await vi.advanceTimersByTimeAsync(5000);
+    watcher.view('a', { visible: true, returned: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+  });
+
+  it('stops reading Paper when the last tab closes', async () => {
+    const { paper, watcher } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.removeViewer('a');
+    const before = paper.calls.length;
+    await vi.advanceTimersByTimeAsync(minutes(5));
+    expect(paper.calls.length).toBe(before);
+  });
+
+  it('stops spending calls after Paper reports the weekly limit, and says when it resets', async () => {
+    const { paper, watcher, statuses } = setup();
+    paper.state.limit = true;
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(statuses.at(-1)).toMatchObject({ state: 'limit', notice: expect.stringContaining('resets Monday') });
+    const tried = paper.calls.filter((c) => c === 'selection').length;
+    await vi.advanceTimersByTimeAsync(minutes(10));
+    expect(paper.calls.filter((c) => c === 'selection').length).toBe(tried);
+  });
+});
+
+describe('Live mode', () => {
+  it('follows the Paper selection within about a second', async () => {
+    const { paper, watcher, frames } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+  });
+
+  it('goes back to the "Select a frame" page within a second of deselecting in Paper', async () => {
+    const { paper, watcher, statuses } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = null;
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(statuses.at(-1)).toMatchObject({ state: 'select', target: null });
+  });
+
+  it('shows colour-only edits within a few seconds, and backs off while nothing changes', async () => {
+    const { paper, watcher, frames } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.restyle();
+    await vi.advanceTimersByTimeAsync(2300);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    const jsxBefore = paper.calls.filter((c) => c === 'jsx').length;
+    await vi.advanceTimersByTimeAsync(minutes(5));
+    const idleFetches = paper.calls.filter((c) => c === 'jsx').length - jsxBefore;
+    expect(idleFetches).toBeLessThan(15); // about every 30 s once idle
+  });
+
+  it('slows down while the tab is hidden', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.view('a', { visible: false, returned: false });
+    const before = paper.metered();
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(paper.metered() - before).toBeLessThanOrEqual(13); // selection every 6 s, frame every 30 s
+  });
+});
+
+describe('frame from selection', () => {
+  const active = { fileId: 'f', nodeId: 'main', artboardId: 'main' };
+  it('shows nothing when nothing is selected', () => {
+    expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [] })).toBeNull();
+  });
+  it('keeps the frame for clicks inside it', () => {
+    for (const selectedNodes of [[{ id: 'title', component: 'Text', artboardId: 'main', parentId: 'x' }], [{ id: 'card', component: 'Frame', artboardId: 'main', parentId: 'main' }]]) {
+      expect(frameFromSelection(active, { fileId: 'f', selectedNodes })).toBe(active);
+    }
+  });
+  it('switches to another frame, uses the artboard for a layer elsewhere, and clears across files', () => {
+    expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [{ id: 'next', component: 'Frame', artboardId: null }] })).toMatchObject({ nodeId: 'next' });
+    expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [{ id: 't', component: 'Text', artboardId: 'other' }] })).toMatchObject({ nodeId: 'other' });
+    expect(frameFromSelection(active, { fileId: 'g', selectedNodes: [] })).toBeNull();
+  });
+});

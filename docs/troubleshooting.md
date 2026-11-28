@@ -54,29 +54,16 @@ Paper answered, but the export failed or wasn't static markup.
 ## The preview doesn't update
 
 - Is it **paused**? The toolbar says **Resume** when it is. Press <kbd>Space</kbd>.
-- Updates come about every 10 seconds, plus Paper's export time.
+- In **Saver** mode, colour and text-only edits show when you come back to the mirror tab or press <kbd>R</kbd>. Switch to **Live** (click **Paper Mirror ●**) if you want them to follow on their own.
+- If the toolbar says Paper's **weekly MCP limit** is used up, the mirror keeps the last frame until the limit resets (Paper's message gives the date). Paper Pro raises the limit.
 - Are you editing a **different frame** from the one shown? The preview stays on the frame you were working in until you select another top-level frame.
 
 ## The preview looks different from Paper
 
-- **Fonts:** the preview uses fonts installed on the device showing it. Install the font on that device, or expect a fallback font.
+- **Fonts:** fonts from the Google Fonts catalogue load automatically. Custom or paid fonts only show if they're installed on the device showing the preview.
 - **Images:** only images stored in Paper (or inline images) are shown.
 - **Effects:** a few CSS effects Paper supports may look different, or be dropped, in a browser. Check on the device you care about.
 - **Layout on narrow screens:** see [Responsive previews](how-it-works.md#responsive-previews). Desktop layouts are stacked on narrow screens by a best-effort rule.
-
-## Phone preview
-
-**"Phone preview isn't set up on this site yet"**: add a Redis store to your Vercel project and redeploy. See [Getting started → Turn on phone previews](getting-started.md#3-optional-turn-on-phone-previews).
-
-**"Waiting for your computer"**: the phone has the link, but nothing has been sent yet. On your computer, open the mirror site and make sure a frame is showing. If you turned phone preview off, click the phone icon again.
-
-**"Your computer stopped sharing"**: the mirror tab on your computer was closed, put to sleep, or lost its connection. Open it again. The phone picks it up within a few seconds.
-
-**"This phone link belongs to another computer"**: each link belongs to the computer that first used it. Click **New link** on the computer you're using now and scan again.
-
-**"This frame is too large for phone preview"**: the compressed frame is over about 700 KB, usually because of large inline images. Desktop preview still works.
-
-**The phone shows an old frame**: phone pages stop checking while the screen is off or the browser is in the background, then catch up within 2 seconds of coming back.
 
 ## Installing
 

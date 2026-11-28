@@ -21,7 +21,7 @@ npm run dev
 2. serves the site at **http://localhost:3000** the way Vercel would, with the `/api` functions, the rewrites, and an **in-memory store** in place of Redis
 3. runs the helper for `http://localhost:3000`
 
-Open http://localhost:3000, select a frame in Paper, and you're testing the full flow, phone preview included (open the phone link in another tab, or use your browser's device emulation).
+Open http://localhost:3000, select a frame in Paper, and you're testing the full flow.
 
 ### Testing the real install flow locally
 
@@ -50,32 +50,32 @@ Useful environment variables for the scripts and helper:
 
 ```bash
 npm run build                                      # the local Safari page is served from web/dist
-node bridge/cli.mjs --site http://localhost:3000   # add --interval 5 to refresh faster
+node bridge/cli.mjs --site http://localhost:3000
 ```
 
 ## Repository layout
 
 ```
 api/                    Vercel functions
-  relay.js              phone relay (GET for phones, POST for computers)
+  relay.js              phone relay (switched off for now, see PHONE_PREVIEW in web/src/app.js)
   start.js              serves /start, /start.ps1, /install, /install.ps1
   _lib/scripts.js       the Mac and Windows script templates
   _lib/store.js         Upstash REST client and the in-memory store
 bridge/                 the helper (bundled into web/dist/bridge.mjs)
   cli.mjs               command line: run, --background, --install
   service.mjs           local HTTP server, origin checks, event stream, refresh state
-  refresh-loop.mjs      paces Paper reads, only while a viewer is connected
-  paper.mjs             Paper MCP client (JSON-RPC over HTTP, SSE responses)
-  active-frame.mjs      decides which frame to keep showing
+  watcher.mjs           decides when to read Paper (Saver and Live modes), only while a viewer is connected
+  paper.mjs             Paper MCP client (JSON-RPC over HTTP, SSE responses), free vs counted calls
+  store.mjs             call counter, last frame and settings in ~/.paper-mirror
   render.mjs            JSX → sanitized static HTML, plus responsive rules
   install.mjs           LaunchAgent / scheduled task / Startup shortcut, launchers, uninstallers
   commands.mjs          command strings shared with the web page
   assets.mjs            the local (Safari) page, embedded at build time
 web/                    the site's pages
   index.html            mirror page and setup page
-  phone.html            phone page
+  phone.html            phone page (not linked while phone preview is off)
   style.css
-  src/app.js            mirror page logic: find helper, stream, toolbar, phone sharing
+  src/app.js            mirror page logic: find helper, stream, toolbar (phone sharing behind PHONE_PREVIEW)
   src/phone.js          phone page logic: poll the relay
   src/relay-codec.js    gzip/base64 and random ids
   src/toolbar.js        draggable toolbar
@@ -105,8 +105,7 @@ npm run test:watch
 | File | Covers |
 |---|---|
 | `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell |
-| `tests/active-frame.test.ts` | Which frame stays selected |
-| `tests/refresh-loop.test.ts` | Reads only while active, pacing, no overlap, pause |
+| `tests/watcher.test.ts` | Counted calls per action in Saver and Live, edit settling, hidden tabs, the weekly limit, which frame stays selected |
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
@@ -128,11 +127,6 @@ Run this before a release. Note which of these you could check.
 - [ ] Killing the helper shows "The Paper Mirror helper stopped"
 - [ ] Chrome's local network prompt, Firefox, and Safari via `localhost:47831`
 
-**Phone**
-- [ ] QR → frame on iPhone Safari and Android Chrome, on Wi-Fi and on mobile data
-- [ ] Closing the computer tab → "stopped sharing" within about a minute
-- [ ] **New link** turns off the old link
-
 **Install**
 - [ ] macOS login item: notice shown, survives a restart, uninstall removes everything
 - [ ] Redeploy → installed helper updates (kickstart on Mac, or wait for the check)
@@ -145,11 +139,41 @@ Run this before a release. Note which of these you could check.
 | Method & path | Response |
 |---|---|
 | `GET /status` | `{ app, version, allowed }` (`allowed` refers to the calling origin). Without an Origin header it also returns `sites` and `viewers`. |
-| `GET /events` | `text/event-stream` with events `state` `{ state, paused, interval }`, `frame` `{ etag, html }`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `open-paper`, `unavailable`. |
-| `POST /control/pause`, `POST /control/resume` | `{ state, paused, interval }` |
+| `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, mode, notice, frames, target, updatedAt, usage }`, `frame` `{ etag, html }`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `open-paper`, `unavailable`, `limit`, `other-file`. |
+| `POST /control/pause`, `resume`, `refresh`, `follow` | The `state` object. `follow` reads the Paper selection (1 counted call). |
+| `POST /control/mode?m=saver\|live`, `POST /control/frame?id=NODE`, `POST /control/view?c=ID&visible=1&returned=1` | The `state` object |
+
+### Shaders and screenshot fallback
+
+- **Shaders.** Paper exports shader layers as components from `@paper-design/shaders-react` (Apache-2.0, pinned to the version Paper uses). The renderer turns each into a `div[data-mirror-shader]` with its props as JSON and adds `<script src="/shader-runtime.js" data-mirror-runtime>`. The page (`web/src/frame-runtime.js`) fetches the runtime once and inlines it, because Chrome won't let the sandboxed, origin-less preview frame load scripts from `localhost`. The frame CSP and both page CSPs allow the runtime by its SHA-256 hash. The page also adds the hash of the runtime it inlines to the frame's CSP, so shaders keep working while an installed helper is still on an older deploy. Until it starts, or without WebGL, each shader shows its base colour. With reduced motion, shaders show their still frame.
+- **Image shaders** (Liquid Metal, Gem Smoke, Heatmap, Image Dithering, Paper Texture, Fluted Glass, Water, Halftone, Lens Distortion) need two things in the preview. Their images load with CORS: Paper's shader code decides that by comparing with `location.origin`, which is `"null"` in the sandboxed frame, so `web/src/shader-props.js` passes it an `<img crossorigin="anonymous">` instead of the URL. And `img-src` allows `blob:`, because Liquid Metal, Gem Smoke and Heatmap prepare their image into a blob URL first.
+- **After changing the helper**, restart an installed one so it downloads the new `bridge.mjs` (`launchctl kickstart -k gui/$(id -u)/app.papermirror.helper` on a Mac). Otherwise it keeps running the old build for up to 6 hours, and longer while a preview tab stays open.
+- **Layers the preview can't draw** (anything that isn't HTML, allowed SVG or a known shader) are replaced by Paper's own screenshot of that layer (`get_screenshot`, 1 counted call each, at most 4 per frame). Screenshots are reused until that layer's JSX changes.
+- **Frames that can't be rebuilt at all** are shown as one screenshot of the whole frame.
+
+### Fonts
+
+The renderer collects each font family, weight and italic the frame uses (including fonts set through design tokens) and adds one stylesheet from [Bunny Fonts](https://fonts.bunny.net), the Google Fonts catalogue served without logging visitors. Unknown families and weights are skipped, and system or generic fonts aren't loaded. The frame CSP and both page CSPs allow `fonts.bunny.net` for styles and fonts only. It costs no Paper calls. Fonts that aren't in that catalogue (custom or paid fonts) fall back to the next font in the stack.
+
+### Paper's agent indicators
+
+Every counted read makes Paper mark the nodes as being worked on by an agent (an outline and name tag, also shown to collaborators) and play a short reveal shimmer. The helper calls the free `finish_working_on_nodes` after each counted read to clear the marker right away. The shimmer itself can only be turned off in Paper, with **Reduce agent animations** (next to Layout guides and Multiplayer cursors in Paper's menus).
+
+### Paper's weekly allowance
+
+Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_basic_info`, `get_guide` and `finish_working_on_nodes` are not counted, so the helper polls `get_basic_info` to notice edits and spends counted calls (`get_selection`, `get_jsx`) only when needed:
+
+| Action | Counted calls |
+|---|---|
+| Open a tab (with a frame already chosen) | 1 |
+| Open a tab with no frame chosen, or "Use Paper selection" | 1–2 |
+| Pick a frame from the list | 1 |
+| An edit that changes size, children or tokens (Saver) | 1, after it settles |
+| Come back to the tab, or press R | 1 |
+| Live mode | selection every 1 s and the frame every 2–30 s while visible |
 | `GET /`, `/app.js`, `/style.css` | The local mirror page |
 
-### Relay (`/api/relay` on your site)
+### Relay (`/api/relay` on your site, unused while phone preview is off)
 
 | Request | Response |
 |---|---|
