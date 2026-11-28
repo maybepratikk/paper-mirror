@@ -17,6 +17,7 @@ main() {
   SITE='${site}'
   DIR="\${PAPER_MIRROR_HOME:-$HOME/.paper-mirror}"
   mkdir -p "$DIR"
+  chmod 700 "$DIR"
 
   case "$(uname -s)" in
     Darwin) os=darwin ;;

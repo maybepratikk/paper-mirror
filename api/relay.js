@@ -33,11 +33,18 @@ function json(request, status, body) {
   });
 }
 
+// Phone preview is switched off in the page (PHONE_PREVIEW in web/src/app.js).
+// Until it's back, the relay answers nothing, so nobody can store frames on a
+// deployment's Redis or host pages under its /p link.
+const enabled = () => process.env.PAPER_MIRROR_PHONE_PREVIEW === '1';
+const off = (request) => json(request, 404, { message: 'Phone preview is off.' });
+
 const notConfigured = (request) => json(request, 503, {
   message: 'Phone preview needs a free Redis store. In Vercel, open Storage, create an Upstash Redis database, connect it to this project, and redeploy.',
 });
 
 export async function GET(request) {
+  if (!enabled()) return off(request);
   const id = request.headers.get('x-mirror-id') ?? '';
   if (!SECRET.test(id)) return json(request, 400, { message: 'Invalid link.' });
   const store = getStore();
@@ -58,6 +65,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
+  if (!enabled()) return off(request);
   let body;
   try {
     const text = await request.text();

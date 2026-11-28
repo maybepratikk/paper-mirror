@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -22,13 +22,15 @@ export function createStore(dir = null) {
   const write = (name, value) => {
     if (!dir) return;
     try {
-      mkdirSync(dir, { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
       const file = join(dir, name);
-      writeFileSync(file + '.part', JSON.stringify(value));
+      writeFileSync(file + '.part', JSON.stringify(value), { mode: 0o600 });
       renameSync(file + '.part', file);
     } catch { /* The mirror works without saving. */ }
   };
 
+  // The last frame is a copy of a design: keep the folder private to this user.
+  if (dir) try { chmodSync(dir, 0o700); } catch { /* Not created yet, or no POSIX permissions. */ }
   let days = read('usage.json', {});
   let frame = read('last-frame.json', null);
   let settings = read('settings.json', {});

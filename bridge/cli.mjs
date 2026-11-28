@@ -28,8 +28,20 @@ if (!sites.length) {
 const site = new URL(sites[0]).origin;
 
 if (values.install) {
+  const dir = dirname(resolve(process.argv[1]));
+  // The login item downloads and runs bridge.mjs from the site at every start,
+  // so it must come over https. Uninstalling deletes the folder, so it must be
+  // the helper's own folder, where the install command puts bridge.mjs.
+  if (new URL(site).protocol !== 'https:') {
+    say('Paper Mirror can only be installed from an https site, such as your Vercel link.');
+    process.exit(1);
+  }
+  if (dir !== resolve(defaultDataDir())) {
+    say(`Install Paper Mirror with the install command on your site. It sets up ${defaultDataDir()}.`);
+    process.exit(1);
+  }
   try {
-    const result = await install({ site, dir: dirname(resolve(process.argv[1])) });
+    const result = await install({ site, dir });
     say('');
     say('  Paper Mirror is installed. It starts by itself when you log in.');
     say(`  Open ${site} and select a frame in Paper. You can close this window.`);

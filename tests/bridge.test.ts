@@ -82,6 +82,17 @@ describe('bridge', () => {
     expect(paper.calls).toEqual([]);
   });
 
+  it('answers malformed paths with an error instead of stopping', async () => {
+    const { base, port } = await start();
+    for (const path of ['//', '///', '//%']) {
+      const status = await new Promise((resolve) => {
+        request({ host: '127.0.0.1', port, path, headers: { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' } }, (res) => resolve(res.statusCode)).end();
+      });
+      expect(status).toBe(400);
+    }
+    expect((await fetch(base + '/status')).status).toBe(200);
+  });
+
   it('reads Paper only while a preview tab is connected', async () => {
     const { port, paper } = await start();
     expect(paper.calls).toEqual([]);

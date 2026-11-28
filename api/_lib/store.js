@@ -42,6 +42,7 @@ class RestStore {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) throw new Error(`Store request failed (${response.status})`);
     return (await response.json()).map((reply) => {

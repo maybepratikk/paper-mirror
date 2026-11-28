@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { install, LABEL, macFiles, windowsFiles, UPDATE_EXIT_CODE } from '../bridge/install.mjs';
 import { MAC_UNINSTALL, startCommand } from '../bridge/commands.mjs';
 
-const site = 'https://pratik-mirror.vercel.app';
+const site = 'https://example-mirror.vercel.app';
 const temp = () => mkdtempSync(join(tmpdir(), "pm it's-"));
 
 describe('install at login', () => {

@@ -19,7 +19,6 @@ export const frameKeyHash = scriptHash(frameKeys);
 // with an import line above the JSX. The preview mounts the same components
 // with /shader-runtime.js, so shaders animate in the browser like in Paper.
 const SHADER_PACKAGE = '@paper-design/shaders-react';
-const SHADER_IMAGE = /^(https:\/\/(app\.paper\.design\/file-assets|shaders\.paper\.design)\/|data:image\/)/i;
 // The page swaps this tag for the inlined runtime (see web/src/frame-runtime.js).
 const RUNTIME_TAG = '<script src="/shader-runtime.js" data-mirror-runtime defer></script>';
 const MAX_SHADERS = 12;
@@ -77,7 +76,8 @@ export function prepareJsx(jsx) {
     if (from === SHADER_PACKAGE && named) {
       for (const part of named.split(',')) {
         const [name, local = name] = part.trim().split(/\s+as\s+/);
-        if (/^[A-Z][\w]*$/.test(name) && /^[A-Z][\w$]*$/.test(local)) shaders.set(local, name);
+        // ShaderMount runs raw GLSL, so it isn't treated as a shader.
+        if (/^[A-Z][\w]*$/.test(name) && /^[A-Z][\w$]*$/.test(local) && name !== 'ShaderMount') shaders.set(local, name);
       }
     }
     source = source.slice(all.length);
@@ -107,15 +107,34 @@ function jsonValue(node) {
   return literal(node);
 }
 
+// Images may only be inline or come from Paper's own hosts. Parsing the URL
+// first means "../" can't step outside the allowed folder.
+function allowedImage(value, { shaderHost = false } = {}) {
+  if (typeof value !== 'string') return undefined;
+  if (/^data:image\//i.test(value)) return value;
+  let url;
+  try { url = new URL(value); } catch { return undefined; }
+  if (url.protocol !== 'https:') return undefined;
+  const paperAsset = url.host === 'app.paper.design' && url.pathname.startsWith('/file-assets/');
+  return paperAsset || (shaderHost && url.host === 'shaders.paper.design') ? url.href : undefined;
+}
+
 function shaderProps(attributes) {
   const props = {};
   for (const attr of attributes) {
     if (attr.type !== 'JSXAttribute' || attr.name.type !== 'JSXIdentifier') continue;
     const key = attr.name.name;
-    if (['style', 'id', 'key', 'ref', 'className', 'webGlContextAttributes'].includes(key) || /^on|^dangerously/i.test(key) || !/^[a-zA-Z]\w*$/.test(key)) continue;
+    if (['style', 'id', 'key', 'ref', 'className', 'children', 'webGlContextAttributes'].includes(key) || /^on|^dangerously/i.test(key) || !/^[a-zA-Z]\w*$/.test(key)) continue;
     const propValue = attr.value === null ? true : jsonValue(attr.value);
     if (propValue === undefined) continue;
-    if (key === 'image' && !(typeof propValue === 'string' && SHADER_IMAGE.test(propValue))) continue;
+    if (key === 'image') {
+      const image = allowedImage(propValue, { shaderHost: true });
+      if (image) props.image = image;
+      continue;
+    }
+    // Paper's shader code loads any string setting that looks like a URL as an
+    // image, so only `image` may be one.
+    if (typeof propValue === 'string' && (propValue.includes(':') || propValue.startsWith('/'))) continue;
     props[key] = propValue;
   }
   return props;
@@ -158,7 +177,8 @@ function text(raw) {
   return lines.map((line, index) => {
     let value = line.replace(/\t/g, ' ');
     if (index) value = value.replace(/^ +/, '');
-    if (index !== lines.length - 1) value = value.replace(/ +$/, '');
+    // The lookbehind keeps this linear on long runs of spaces.
+    if (index !== lines.length - 1) value = value.replace(/(?<! ) +$/, '');
     return value && index < last ? value + ' ' : value;
   }).join('');
 }
@@ -210,11 +230,12 @@ function element(node, layout) {
   for (const attr of attributes) {
     if (attr.type !== 'JSXAttribute' || attr.name.type !== 'JSXIdentifier') continue;
     const key = attr.name.name;
-    if (!safeAttribute.test(key) || /^(on|dangerously|suppress|formAction$|is$|ref$|key$)/i.test(key)) continue;
+    // data-mirror-* and data-preview-* belong to the mirror itself (the shader runtime acts on them).
+    if (!safeAttribute.test(key) || /^(on|dangerously|suppress|formAction$|is$|ref$|key$|data-(mirror|preview)-)/i.test(key)) continue;
     const value = attr.value === null ? true : literal(attr.value.expression ?? attr.value);
     if (key === 'style') props.style = styles(attr.value?.expression);
     else if (urlAttribute.test(key)) {
-      if (key === 'src' && tag === 'img' && typeof value === 'string' && /^(https:\/\/app\.paper\.design\/file-assets\/|data:image\/)/i.test(value)) props.src = value;
+      if (key === 'src' && tag === 'img' && allowedImage(value)) props.src = allowedImage(value);
       if ((tag === 'use' || tag.endsWith('Gradient')) && ['href', 'xlinkHref'].includes(key) && typeof value === 'string' && value.startsWith('#')) props[key] = value;
     } else if (value !== undefined) props[key] = value;
   }
@@ -322,7 +343,7 @@ function canReflow(root) {
   return style.flexWrap === 'wrap' || !children.some(fixed);
 }
 
-function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, scriptOrigins = [], runtimeHash = null }) {
+function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, runtimeHash = null }) {
   if (!['JSXElement', 'JSXFragment'].includes(ast.type)) throw new Error('Paper export is not static JSX');
   // The shell around the frame: the file's tokens as CSS variables, plus the frame's size.
   const shellStyle = Object.create(null);
@@ -347,12 +368,11 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   const pageBackground = typeof rootBackground === 'string'
     && /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([\d\s.,%/-]+\)|[a-z]+)$/i.test(rootBackground) ? rootBackground : null;
   const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle }, element(ast, layout)));
-  const origins = scriptOrigins.filter((origin) => /^https?:\/\/[\w.-]+(:\d+)?$/.test(origin));
-  const runtimeSources = [...(/^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '') ? [runtimeHash] : []), ...origins];
-  const runtime = layout.shaderCount > 0 && runtimeSources.length > 0;
+  // The page inlines the shader runtime; the frame allows it by its hash only.
+  const runtime = layout.shaderCount > 0 && /^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '');
   const fonts = fontLink(layout.fonts);
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}${runtime ? ' ' + runtimeSources.join(' ') : ''}; style-src 'unsafe-inline'${fonts ? ' ' + FONT_HOST : ''}; ${fonts ? `font-src ${FONT_HOST}; ` : ''}img-src ${IMAGE_SOURCES}; base-uri 'none'; form-action 'none'">${fonts}
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}${runtime ? ' ' + runtimeHash : ''}; style-src 'unsafe-inline'${fonts ? ' ' + FONT_HOST : ''}; ${fonts ? `font-src ${FONT_HOST}; ` : ''}img-src ${IMAGE_SOURCES}; base-uri 'none'; form-action 'none'">${fonts}
 <style>
 html,body{margin:0;padding:0}${pageBackground ? `\nhtml{background:${pageBackground}}` : ''}
 *,*::before,*::after{box-sizing:border-box}

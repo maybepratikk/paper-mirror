@@ -11,6 +11,7 @@ async function load(memory = true) {
   vi.stubEnv('UPSTASH_REDIS_REST_URL', '');
   vi.stubEnv('UPSTASH_REDIS_REST_TOKEN', '');
   vi.stubEnv('PAPER_MIRROR_MEMORY_STORE', memory ? '1' : '');
+  vi.stubEnv('PAPER_MIRROR_PHONE_PREVIEW', '1');
   return import('../api/relay.js');
 }
 const post = (relay, body, headers = {}) => relay.POST(new Request(url, { method: 'POST', body: JSON.stringify(body), headers }));
@@ -19,6 +20,13 @@ const get = (relay, headers = {}) => relay.GET(new Request(url, { headers: { 'X-
 afterEach(() => vi.unstubAllEnvs());
 
 describe('phone relay', () => {
+  it('answers nothing while phone preview is off', async () => {
+    const relay = await load();
+    vi.stubEnv('PAPER_MIRROR_PHONE_PREVIEW', '');
+    expect((await post(relay, { id, key, etag: 'e1', data: 'AAAA' })).status).toBe(404);
+    expect((await get(relay)).status).toBe(404);
+  });
+
   it('explains how to set up storage when none is connected', async () => {
     const relay = await load(false);
     const response = await post(relay, { id, key, etag: 'e1', data: 'AAAA' });

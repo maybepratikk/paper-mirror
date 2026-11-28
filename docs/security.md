@@ -14,6 +14,7 @@ When you install Paper Mirror, you're trusting:
 4. **nodejs.org,** where Node.js comes from (checked against nodejs.org's published checksums).
 5. **Bunny Fonts,** for web fonts in the preview. It only serves font files and stylesheets, which the preview's content policy allows for fonts and styles and nothing else.
 6. **Paper's shader package** (`@paper-design/shaders-react`, Apache-2.0), bundled into your site at build time and pinned to an exact version. Frames with shaders run it inside the sandboxed preview, allowed by its exact hash.
+7. **The npm packages in `package-lock.json`** (React, Babel's parser, esbuild and the rest), fetched from npm at build time and pinned with integrity hashes. Babel's parser reads Paper's export inside the helper.
 
 There's no central Paper Mirror server, no account system, and no third party between you and your own deployment.
 
@@ -32,7 +33,7 @@ A web page you visit could try to talk to `127.0.0.1:47831`. The helper blocks t
 - **DNS rebinding:** an attacker's domain could be made to point at `127.0.0.1`. The helper rejects any request whose `Host` isn't `127.0.0.1:47831` or `localhost:47831`.
 - **CORS:** the helper only sends `Access-Control-Allow-Origin` for your site, so no other page can read its responses.
 
-The one exception is `GET /status`, which any page can call. It only says that a Paper Mirror helper exists and whether the calling site is allowed. That lets your setup page tell "not running" apart from "running for another site". It doesn't reveal your site's address, your designs, or anything about Paper.
+The one exception is `GET /status`, which any page can call. It only says that a Paper Mirror helper exists and whether the calling site is allowed. That lets your setup page tell "not running" apart from "running for another site". It doesn't reveal your site's address, your designs, or anything about Paper. It does include the helper's version, so a website can tell that a visitor has Paper Mirror running.
 
 ### Paper is only read while you're looking
 

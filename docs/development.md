@@ -43,8 +43,9 @@ Useful environment variables for the scripts and helper:
 | `PAPER_MIRROR_PRIVATE_NODE=1` | Force the private Node.js download even if Node is installed |
 | `PAPER_MIRROR_UPDATE_CHECK_MS` | Check for helper updates this often instead of every 6 hours |
 | `PAPER_MIRROR_MEMORY_STORE=1` | Use the in-memory relay store (set automatically by `npm run dev`) |
+| `PAPER_MIRROR_PHONE_PREVIEW=1` | Turn the phone relay on. Without it `/api/relay` answers 404, because phone preview is off in the page for now. |
 
-> `curl … /install | sh` registers a **real** login item for `localhost:3000`. Remove it afterwards with `sh ~/.paper-mirror/uninstall.sh` (or your `PAPER_MIRROR_HOME`).
+> Installing at login only works from an https site, because the login item downloads and runs `bridge.mjs` from that site at every start. To test the install flow, use a Vercel preview deployment, then remove it with `sh ~/.paper-mirror/uninstall.sh` (or your `PAPER_MIRROR_HOME`).
 
 ### Running the helper from source
 
@@ -57,7 +58,7 @@ node bridge/cli.mjs --site http://localhost:3000
 
 ```
 api/                    Vercel functions
-  relay.js              phone relay (switched off for now, see PHONE_PREVIEW in web/src/app.js)
+  relay.js              phone relay (off unless PAPER_MIRROR_PHONE_PREVIEW=1, see PHONE_PREVIEW in web/src/app.js)
   start.js              serves /start, /start.ps1, /install, /install.ps1
   _lib/scripts.js       the Mac and Windows script templates
   _lib/store.js         Upstash REST client and the in-memory store

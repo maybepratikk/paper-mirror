@@ -5,3 +5,6 @@ release/
 *.log
 coverage/
 .vite/
+.env
+.env*.local
+.vercel/

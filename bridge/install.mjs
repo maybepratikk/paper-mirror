@@ -15,7 +15,7 @@ const TASK_NAME = 'Paper Mirror';
 export const UPDATE_EXIT_CODE = 75;
 
 const sh = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
-const ps = (value) => `'${String(value).replace(/'/g, "''")}'`;
+const ps = (value) => `'${String(value).replace(/['\u2018-\u201B]/g, '$&$&')}'`;
 const xml = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 
 export function macFiles({ site, dir, node, home }) {
@@ -34,7 +34,7 @@ cd "$DIR" || exit 1
 while :; do
   if [ -f bridge.log ] && [ "$(wc -c < bridge.log)" -gt 1048576 ]; then : > bridge.log; fi
   # Get the latest helper from the site. Keep the current one if offline.
-  if curl -fsSL --max-time 30 "$SITE/bridge.mjs" -o bridge.mjs.part && head -n 1 bridge.mjs.part | grep -q '^#!/usr/bin/env node'; then
+  if curl -fsSL --proto '=https' --proto-redir '=https' --max-time 30 "$SITE/bridge.mjs" -o bridge.mjs.part && head -n 1 bridge.mjs.part | grep -q '^#!/usr/bin/env node'; then
     mv bridge.mjs.part bridge.mjs
   else
     rm -f bridge.mjs.part
@@ -84,6 +84,7 @@ $Log = Join-Path $Dir 'bridge.log'
 $Bridge = Join-Path $Dir 'bridge.mjs'
 $Part = "$Bridge.part"
 Set-Location $Dir
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 while ($true) {
   if ((Test-Path $Log) -and (Get-Item $Log).Length -gt 1MB) { Clear-Content $Log }
   # Get the latest helper from the site. Keep the current one if offline.

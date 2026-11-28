@@ -21,10 +21,9 @@ export class LimitError extends Error {}
 export class PaperError extends Error {}
 
 export class PaperClient {
-  constructor(canRead = () => true, { onCall = () => {}, scriptOrigins = [], runtimeHash = null } = {}) {
+  constructor(canRead = () => true, { onCall = () => {}, runtimeHash = null } = {}) {
     this.canRead = canRead;
     this.onCall = onCall;
-    this.scriptOrigins = scriptOrigins;
     this.runtimeHash = runtimeHash;
   }
   #shots = new Map(); // key -> a layer's data URL, or a whole-frame screenshot page
@@ -133,7 +132,7 @@ export class PaperClient {
   async render({ fileId, nodeId, width, height, tokens = [] }) {
     const [, jsx] = await this.#tool('get_jsx', { fileId, nodeId, includeNodeIds: true, format: 'inline-styles' });
     const text = jsx?.text;
-    const options = { scriptOrigins: this.scriptOrigins, runtimeHash: this.runtimeHash, shots: new Map() };
+    const options = { runtimeHash: this.runtimeHash, shots: new Map() };
     let result;
     try {
       result = renderFrameDetailed(text, { width, height }, tokens, options);

@@ -9,9 +9,9 @@ const fetchScript = (headers, os = 'mac') => GET(new Request(`https://x/api/star
 
 describe('start scripts', () => {
   it('writes the requesting site into the Mac script, which is valid shell', async () => {
-    const response = await fetchScript({ host: 'pratik-mirror.vercel.app' });
+    const response = await fetchScript({ host: 'example-mirror.vercel.app' });
     const script = await response.text();
-    expect(script).toContain("SITE='https://pratik-mirror.vercel.app'");
+    expect(script).toContain("SITE='https://example-mirror.vercel.app'");
     expect(script.trimEnd().endsWith('main "$@"')).toBe(true);
     const file = join(mkdtempSync(join(tmpdir(), 'pm-')), 'start.sh');
     writeFileSync(file, script);
@@ -19,8 +19,8 @@ describe('start scripts', () => {
   });
 
   it('writes the site into the Windows script', async () => {
-    const script = await (await fetchScript({ host: 'pratik-mirror.vercel.app' }, 'windows')).text();
-    expect(script).toContain("$Site = 'https://pratik-mirror.vercel.app'");
+    const script = await (await fetchScript({ host: 'example-mirror.vercel.app' }, 'windows')).text();
+    expect(script).toContain("$Site = 'https://example-mirror.vercel.app'");
     expect(script).toContain('"`n"');
     expect(script).toContain("-replace '\\.zip$', ''");
   });

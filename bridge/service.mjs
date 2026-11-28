@@ -25,10 +25,10 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   // Paper is only read while a preview tab is open and not paused.
   const canRead = () => watcher?.active ?? false;
   const onCall = () => store.recordCall();
-  // Shader frames load /shader-runtime.js from whichever page shows them.
+  // Frames with shaders allow the inlined /shader-runtime.js by this hash.
   const runtimeAsset = assets.get('/shader-runtime.js');
   const runtimeHash = runtimeAsset ? scriptHash(runtimeAsset.bytes.toString('utf8')) : null;
-  const paperOptions = { onCall, scriptOrigins: [...allowedOrigins], runtimeHash };
+  const paperOptions = { onCall, runtimeHash };
   const paper = paperFactory ? paperFactory(canRead, paperOptions) : new PaperClient(canRead, paperOptions);
   let frame = null; // { etag, html }
   let server;
@@ -105,7 +105,18 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     }
   }
 
+  // Any web page can send requests here, so a malformed one (for example the
+  // path "//") must get an error response, never stop the helper.
   function handler(req, res) {
+    try {
+      handle(req, res);
+    } catch {
+      if (!res.headersSent) res.writeHead(400);
+      res.end();
+    }
+  }
+
+  function handle(req, res) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
@@ -163,7 +174,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     const asset = assets.get(url.pathname === '/' ? '/index.html' : url.pathname);
     if (!asset) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found'); return; }
     const headers = { 'Content-Type': asset.mime };
-    if (asset.mime.startsWith('text/html')) headers['Content-Security-Policy'] = localCsp;
+    if (asset.mime.startsWith('text/html')) Object.assign(headers, { 'Content-Security-Policy': localCsp, 'Cross-Origin-Opener-Policy': 'same-origin' });
     res.writeHead(200, headers).end(asset.bytes);
   }
 

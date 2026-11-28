@@ -26,12 +26,12 @@ The mirror page itself is downloaded from your Vercel site, but your frames neve
 | What | Where | How long |
 |---|---|---|
 | Helper, Node.js copy, launcher, uninstaller | `~/.paper-mirror/` (Mac), `%LOCALAPPDATA%\paper-mirror\` (Windows) | Until you uninstall |
-| Helper log: start and stop times, "tab opened/closed" events, update notices | `bridge.log` in the same folder | Cleared when it passes 1 MB, deleted on uninstall |
+| Helper log: start and stop times, "tab opened/closed" events, update notices | `bridge.log` in the same folder | Emptied when the helper restarts after it passes 1 MB, deleted on uninstall |
 | Login item | LaunchAgent (Mac), scheduled task or Startup shortcut (Windows) | Until you uninstall |
 | Last frame shown, so a new tab can show it at once | `last-frame.json` in the same folder | Replaced by each new frame, cleared when you deselect in Paper, deleted on uninstall |
 | How many Paper calls the mirror made each day (last 7 days), and Saver or Live | `usage.json` and `settings.json` in the same folder | Older days drop off automatically, deleted on uninstall |
 
-The log never contains your designs, file names, or frame contents.
+The log never contains your designs, file names, or frame contents. On Mac (and Linux) the folder is readable only by your user account.
 
 ### In your browser
 
@@ -42,6 +42,17 @@ The log never contains your designs, file names, or frame contents.
 ### At Vercel
 
 Vercel keeps standard request logs for your project (time, path, status, and similar), as on any Vercel site: when your mirror page, the helper or the install commands are downloaded. Your frames never reach Vercel. See Vercel's own privacy documentation for details.
+
+## Services it contacts
+
+| Service | When | What it learns |
+|---|---|---|
+| Your mirror site (Vercel) | When you open the mirror; the helper downloads itself at each start and checks for updates every 6 hours | Your IP address and standard request details. Never your designs. |
+| nodejs.org | Once, when the start command downloads Node.js | Your IP address |
+| Bunny Fonts | When a frame uses web fonts | The viewer's IP address and the font names |
+| Paper (`app.paper.design/file-assets/`, `shaders.paper.design`) | When a frame contains images or shader images | The viewer's IP address and which images |
+
+Nothing else. No referrer is sent with any of these.
 
 ## What the helper reads from Paper
 
