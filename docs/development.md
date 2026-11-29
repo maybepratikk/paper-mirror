@@ -41,7 +41,7 @@ Useful environment variables for the scripts and helper:
 |---|---|
 | `PAPER_MIRROR_HOME` | Use this folder instead of `~/.paper-mirror` (keeps test runs separate) |
 | `PAPER_MIRROR_PRIVATE_NODE=1` | Force the private Node.js download even if Node is installed |
-| `PAPER_MIRROR_UPDATE_CHECK_MS` | Check for helper updates this often instead of every hour (and a minute after start) |
+| `PAPER_MIRROR_UPDATE_CHECK_MS` | Check for helper updates this often instead of every 10 minutes (and a minute after start) |
 | `PAPER_MIRROR_MEMORY_STORE=1` | Use the in-memory relay store (set automatically by `npm run dev`) |
 | `PAPER_MIRROR_PHONE_PREVIEW=1` | Turn the phone relay on. Without it `/api/relay` answers 404, because phone preview is off in the page for now. |
 
@@ -106,7 +106,7 @@ vercel.json             build settings, rewrites, headers
 3. Run `npm run build`, then `npm publish web/dist/npm`. Check first with `--dry-run`: it should list 5 files.
 4. npm may take a few minutes to process a release. `npm view pmirror version` shows when it's live.
 
-Installed npm helpers pick up the new version within an hour, once no mirror tab is on screen. To update yours at once: `launchctl kickstart -k gui/$(id -u)/app.papermirror.helper`.
+Installed npm helpers pick up the new version within 10 minutes, once no mirror tab is on screen. To update yours at once: `launchctl kickstart -k gui/$(id -u)/app.papermirror.helper`.
 
 ### The old package name
 
@@ -171,7 +171,7 @@ Run this before a release. Note which of these you could check.
 
 - **Shaders.** Paper exports shader layers as components from `@paper-design/shaders-react` (Apache-2.0, pinned to the version Paper uses). The renderer turns each into a `div[data-mirror-shader]` with its props as JSON and adds `<script src="/shader-runtime.js" data-mirror-runtime>`. The page (`web/src/frame-runtime.js`) fetches the runtime once and inlines it, because Chrome won't let the sandboxed, origin-less preview frame load scripts from `localhost`. The frame CSP and both page CSPs allow the runtime by its SHA-256 hash. The page also adds the hash of the runtime it inlines to the frame's CSP, so shaders keep working while an installed helper is still on an older deploy. Until it starts, or without WebGL, each shader shows its base colour. With reduced motion, shaders show their still frame.
 - **Image shaders** (Liquid Metal, Gem Smoke, Heatmap, Image Dithering, Paper Texture, Fluted Glass, Water, Halftone, Lens Distortion) need two things in the preview. Their images load with CORS: Paper's shader code decides that by comparing with `location.origin`, which is `"null"` in the sandboxed frame, so `web/src/shader-props.js` passes it an `<img crossorigin="anonymous">` instead of the URL. And `img-src` allows `blob:`, because Liquid Metal, Gem Smoke and Heatmap prepare their image into a blob URL first.
-- **After changing the helper**, restart an installed one so it downloads the new `bridge.mjs` (`launchctl kickstart -k gui/$(id -u)/app.papermirror.helper` on a Mac). Otherwise it keeps running the old build for up to an hour, and longer while a preview tab stays open.
+- **After changing the helper**, restart an installed one so it downloads the new `bridge.mjs` (`launchctl kickstart -k gui/$(id -u)/app.papermirror.helper` on a Mac). Otherwise it keeps running the old build for up to 10 minutes, and longer while a preview tab stays open.
 - **Layers the preview can't draw** (anything that isn't HTML, allowed SVG or a known shader) are replaced by Paper's own screenshot of that layer (`get_screenshot`, 1 counted call each, at most 4 per frame). Screenshots are reused until that layer's JSX changes.
 - **Frames that can't be rebuilt at all** are shown as one screenshot of the whole frame.
 

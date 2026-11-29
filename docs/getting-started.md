@@ -38,7 +38,7 @@ Then pin or bookmark `http://localhost:47831`. You won't need the terminal again
 npx pmirror uninstall
 ```
 
-Installed this way, the helper updates itself from npm when it starts, and within an hour of a new release whenever no mirror tab is on screen. Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
+Installed this way, the helper updates itself from npm when it starts, and within 10 minutes of a new release whenever no mirror tab is on screen. Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
 
 The rest of this guide sets up your own copy on Vercel.
 
@@ -186,7 +186,7 @@ With **Install once**, there's nothing else to do.
 When you update your fork (for example by syncing it on GitHub), Vercel redeploys your site. Installed helpers update themselves:
 
 - each time they start (at login), and
-- within an hour of a new version, whenever no mirror tab is on screen (a tab in the background is fine), so a preview you're looking at is never interrupted.
+- within 10 minutes of a new version, whenever no mirror tab is on screen (a tab in the background is fine), so a preview you're looking at is never interrupted.
 
 To update an installed helper right away on a Mac:
 

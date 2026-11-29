@@ -191,7 +191,7 @@ The Mac script wraps everything in a function that runs only on its last line, s
 
 **Vercel installs:** the launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
 
-While running, the helper checks for a new version a minute after it starts, then every hour. If there is one and no mirror tab is on screen (none open, or only tabs in the background, like a pinned tab), it exits with a special code (75), and the launcher downloads the new version and starts it again. Open tabs reconnect by themselves within a few seconds. If you're looking at a mirror tab, it doesn't restart: the toolbar shows a download icon instead, and clicking it updates right away (the preview stays on screen meanwhile). A helper run from a terminal (`npx pmirror`) can't restart itself, so its toolbar just says to run `npx pmirror@latest`.
+While running, the helper checks for a new version a minute after it starts, then every 10 minutes. If there is one and no mirror tab is on screen (none open, or only tabs in the background, like a pinned tab), it exits with a special code (75), and the launcher downloads the new version and starts it again. Open tabs reconnect by themselves within a few seconds. If you're looking at a mirror tab, it doesn't restart: the toolbar shows a download icon instead, and clicking it updates right away (the preview stays on screen meanwhile). A helper run from a terminal (`npx pmirror`) can't restart itself, so its toolbar just says to run `npx pmirror@latest`.
 
 ### Running both modes at once
 

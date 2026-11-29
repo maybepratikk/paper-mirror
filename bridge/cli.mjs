@@ -176,10 +176,10 @@ for (let waiting = false; ; waiting = true) {
 
 // Installed helpers pick up new versions (a newer bridge.mjs on the site, or a
 // newer release on npm) by exiting so the launcher downloads it.
-// Checked a minute after start, then hourly. It restarts to update when no
+// Checked a minute after start, then every 10 minutes. It restarts to update when no
 // preview is on screen (no tab, or tabs in the background), so a pinned tab
 // still gets updates without interrupting someone looking at a frame.
-const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 60 * 60_000;
+const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 10 * 60_000;
 const FIRST_UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 60_000;
 // Finds a newer helper: a newer release on npm, or a different bridge.mjs on
 // the site. Returns { version } (version is null for site installs) or null.
