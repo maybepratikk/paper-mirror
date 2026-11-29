@@ -11,7 +11,10 @@ const tags = new Set((
 ).split(' '));
 const safeAttribute = /^(?:[a-zA-Z][a-zA-Z\d-]*|xml:space)$/;
 const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
-const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}})";
+// The preview's only script: forwards Space and R to the page, and tells it
+// whether the frame is wider than the window (so the page can say why).
+const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
+  + "{let o;const f=()=>{const d=document.documentElement,v=d.scrollWidth>d.clientWidth+1;if(v!==o){o=v;parent.postMessage({mirrorOverflow:v},'*')}};addEventListener('load',f);addEventListener('resize',f);new ResizeObserver(f).observe(document.documentElement);f()}";
 export const scriptHash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
 export const frameKeyHash = scriptHash(frameKeys);
 
@@ -386,7 +389,7 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
     && /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([\d\s.,%/-]+\)|[a-z]+)$/i.test(rootBackground) ? rootBackground : null;
   // What keeps the frame from adapting, for the toolbar's hint.
   const fit = mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast) >= PINNED_LAYERS ? 'pinned' : null;
-  const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit }) }, element(ast, layout)));
+  const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit, 'data-mirror-width': Number.isFinite(width) ? Math.round(width) : undefined }) }, element(ast, layout)));
   // The page inlines the shader runtime; the frame allows it by its hash only.
   const runtime = layout.shaderCount > 0 && /^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '');
   const fonts = fontLink(layout.fonts);

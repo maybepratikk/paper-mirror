@@ -187,6 +187,7 @@ function connect() {
     const data = JSON.parse(event.data);
     etag = data.etag;
     html = data.html;
+    overflowing = false;
     renderFit();
     const shown = html;
     void withRuntime(shown).then((ready) => { if (html === shown) frame.srcdoc = ready; });
@@ -324,17 +325,22 @@ function frameFit(source) {
   const root = /<div class="frame-layout[^"]*"[^>]*>/.exec(source ?? '')?.[0];
   const kind = root && /data-mirror-fit="(fixed|pinned)"/.exec(root)?.[1];
   if (!kind) return null;
-  const width = Number(/style="(?:[^"]*;)?\s*width:\s*(\d+(?:\.\d+)?)px/.exec(root)?.[1]);
+  const width = Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]);
   return { kind, width: Number.isFinite(width) ? width : null };
 }
+// Shown only when something is actually off on this screen: the frame is wider
+// than the window (the preview reports it), or pinned layers had to squeeze
+// into a window narrower than the frame was designed for.
+let overflowing = false;
 function renderFit() {
   const fit = frameFit(html);
-  fitHint.hidden = !fit;
-  if (!fit) return;
-  const wide = fit.width && fit.width > innerWidth;
-  fitTip.textContent = (fit.kind === 'pinned'
-    ? 'Some layers sit at fixed positions, so they won’t move with the screen.'
-    : wide ? `Fixed ${Math.round(fit.width)}px layout, wider than this window.` : 'Fixed layout, same size on every screen.')
+  const squeezed = fit?.kind === 'pinned' && fit.width && fit.width > frame.clientWidth;
+  const show = Boolean(html) && (overflowing || squeezed);
+  fitHint.hidden = !show;
+  if (!show) { fitHint.classList.remove('open'); return; }
+  fitTip.textContent = (squeezed && !overflowing
+    ? 'Some layers sit at fixed positions, so they don’t move to fit this window.'
+    : 'This frame is wider than the window, so part of it is cut off or scrolls.')
     + ' To adapt, use auto layout with fill width in Paper.';
 }
 addEventListener('resize', () => { if (!fitHint.hidden) renderFit(); });
@@ -432,6 +438,7 @@ addEventListener('focus', reportView);
 addEventListener('blur', reportView);
 addEventListener('message', (event) => {
   if (event.source !== frame.contentWindow) return;
+  if (typeof event.data?.mirrorOverflow === 'boolean') { overflowing = event.data.mirrorOverflow; renderFit(); return; }
   if (event.data === 'mirror-toggle') void toggleUpdates();
   else if (event.data === 'mirror-refresh') post('refresh');
 });

@@ -192,6 +192,8 @@ a { color: inherit; text-underline-offset: 3px; }
 #phone svg { opacity: 0.8; }
 .menu-button[aria-expanded="true"] { background: #ffffff1a; }
 .menu-button[aria-expanded="true"] .mode-icons { opacity: 1; }
+@media (hover: hover) and (pointer: fine) { .menu-button:hover .mode-icons { opacity: 1; } }
+.menu-button:focus-visible .mode-icons { opacity: 1; }
 .mode-icons, .toggle-icons { display: grid; place-items: center; width: 16px; height: 16px; }
 .mode-icon, .toggle-icon { grid-area: 1 / 1; transition: opacity 260ms cubic-bezier(0.25, 0.1, 0, 1), scale 260ms cubic-bezier(0.25, 0.1, 0, 1), filter 260ms cubic-bezier(0.25, 0.1, 0, 1); }
 .controls[data-mode="live"] .saver-icon, .controls:not([data-mode="live"]) .live-icon { opacity: 0; scale: 0.3; filter: blur(3px); }

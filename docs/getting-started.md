@@ -146,7 +146,7 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 The floating toolbar in the corner:
 
 - **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
-- **ⓘ (left end):** appears when the frame won't fully adapt to the screen: a fixed layout, or layers placed at fixed positions. Hover it for a short tip on making it adapt.
+- **ⓘ (left end):** appears only when something is off on this screen: the frame is wider than the window, or layers at fixed positions had to squeeze into a narrower window. Hover it for a short tip on making it adapt.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - Drag the toolbar anywhere. It remembers its position. With the toolbar focused, the arrow keys move it and <kbd>Home</kbd> resets it.
