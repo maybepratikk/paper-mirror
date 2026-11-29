@@ -330,4 +330,11 @@ describe('frame from selection', () => {
     expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [{ id: 't', component: 'Text', artboardId: 'other' }] })).toMatchObject({ nodeId: 'other' });
     expect(frameFromSelection(active, { fileId: 'g', selectedNodes: [] })).toBeNull();
   });
+  it('shows the whole artboard for a container inside another artboard, never the container', () => {
+    // A 102×32 button frame inside a different artboard (a real Paper selection).
+    const button = { id: '1WCH-0', name: 'Frame', component: 'Frame', width: 102, height: 32, artboardId: '1W94-0', artboardName: 'After', parentId: '1WCG-0' };
+    expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [button] })).toEqual({ fileId: 'f', nodeId: '1W94-0', artboardId: '1W94-0', name: 'After' });
+    const inside = { fileId: 'f', nodeId: '1W94-0', artboardId: '1W94-0' };
+    expect(frameFromSelection(inside, { fileId: 'f', selectedNodes: [button] })).toBe(inside);
+  });
 });

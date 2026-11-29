@@ -28,39 +28,36 @@ const LIVE_HIDDEN = 30_000;
 const LIMIT_RETRY = 30 * 60_000;
 const LIVE_REST = 5 * 60_000; // Live stops counted calls after this long with no activity
 
-const isFrame = (node) => ['artboard', 'frame'].includes(node.component?.toLowerCase()) || !node.artboardId;
+// The top-level frame (artboard) a selected layer belongs to. In Paper almost
+// every container is a "Frame", so a button or card inside an artboard counts
+// as that artboard: the preview always shows whole artboards.
+function artboardOf(fileId, node) {
+  return node.artboardId
+    ? { fileId, nodeId: node.artboardId, artboardId: node.artboardId, name: node.artboardName ?? undefined }
+    : { fileId, nodeId: node.id, artboardId: node.id, name: node.name, width: node.width, height: node.height };
+}
 
-// Which frame a Paper selection points at. Nothing selected means nothing to
-// show. A click inside the frame being previewed (a text layer, a nested card)
-// keeps it, and so does selecting several layers at once.
+// Which artboard a Paper selection points at. Nothing selected means nothing to
+// show. Anything inside the artboard being previewed keeps it, and so does
+// selecting several layers at once.
 export function frameFromSelection(active, selection) {
   const { fileId, selectedNodes } = selection;
   if (active?.fileId !== fileId) active = null;
   if (!fileId || selectedNodes.length === 0) return null;
   if (selectedNodes.length > 1) return active;
-  const [node] = selectedNodes;
-  const inside = active && (node.id === active.nodeId || node.parentId === active.nodeId
-    || (active.nodeId === active.artboardId && node.artboardId === active.nodeId));
-  if (inside) return active;
-  if (!isFrame(node)) {
-    if (active && node.artboardId === active.artboardId) return active;
-    return node.artboardId ? { fileId, nodeId: node.artboardId, artboardId: node.artboardId } : active;
-  }
-  const artboardId = node.artboardId ?? node.id;
-  return { fileId, nodeId: node.id, artboardId, name: node.name, width: node.width, height: node.height };
+  const next = artboardOf(fileId, selectedNodes[0]);
+  return active && active.artboardId === next.artboardId ? active : next;
 }
 
-// Every frame in a Paper selection, in order and without repeats. A layer
-// counts as the frame it sits in. The toolbar lets you switch between them.
+// Every artboard in a Paper selection, in order and without repeats. The
+// toolbar lets you switch between them.
 export function framesFromSelection(selection) {
   const { fileId, selectedNodes = [] } = selection;
   if (!fileId) return [];
   const frames = new Map();
   for (const node of selectedNodes) {
-    const frame = isFrame(node)
-      ? { fileId, nodeId: node.id, artboardId: node.artboardId ?? node.id, name: node.name, width: node.width, height: node.height }
-      : node.artboardId && { fileId, nodeId: node.artboardId, artboardId: node.artboardId };
-    if (frame && !frames.has(frame.nodeId)) frames.set(frame.nodeId, frame);
+    const frame = artboardOf(fileId, node);
+    if (!frames.has(frame.nodeId)) frames.set(frame.nodeId, frame);
   }
   return [...frames.values()];
 }
