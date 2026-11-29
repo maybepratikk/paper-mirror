@@ -136,9 +136,10 @@ if (values.install || command === 'install') {
 
 if (values.background && local) await renameNpmLauncher();
 
+const store = createStore(defaultDataDir());
 let bridge;
 try {
-  bridge = createBridge({ sites, store: createStore(defaultDataDir()), assets: await loadAssets(), version, log: say, onUpdate: () => installUpdate() });
+  bridge = createBridge({ sites, store, assets: await loadAssets(), version, log: say, onUpdate: () => installUpdate(), onViewer: () => onViewer() });
 } catch (error) {
   say(error.message);
   process.exit(1);
@@ -174,46 +175,76 @@ for (let waiting = false; ; waiting = true) {
   }
 }
 
-// Installed helpers pick up new versions (a newer bridge.mjs on the site, or a
-// newer release on npm) by exiting so the launcher downloads it.
-// Checked a minute after start, then every 10 minutes. It restarts to update when no
-// preview is on screen (no tab, or tabs in the background), so a pinned tab
-// still gets updates without interrupting someone looking at a frame.
-const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 10 * 60_000;
-const FIRST_UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 60_000;
-// Finds a newer helper: a newer release on npm, or a different bridge.mjs on
-// the site. Returns { version } (version is null for site installs) or null.
+// Installed helpers pick up new versions (a newer release on npm, or a newer
+// bridge.mjs on the site) by exiting so the launcher downloads it:
+// - checked every 2 minutes (30 seconds after start)
+// - installed at once when no preview is on screen, or when a preview tab is
+//   opened or reloaded (the page shows "Connecting…" for a few seconds)
+// - while someone keeps watching, nothing shows for an hour; then the toolbar
+//   offers it (the download icon) as a fallback
+// - if an install didn't take (still the old version afterwards), it isn't
+//   retried by itself for an hour, and the toolbar offers it straight away
+const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 2 * 60_000;
+const FIRST_UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 30_000;
+const OFFER_AFTER_MS = Number(process.env.PAPER_MIRROR_UPDATE_OFFER_MS) || 60 * 60_000;
+const RETRY_AFTER_MS = 60 * 60_000;
+let pendingUpdate = null; // { id, version, foundAt }
+
+// Finds a newer helper. Returns { id, version } (version is null for site
+// installs, where id is the new file's hash) or null.
 async function findUpdate() {
   if (local) {
     const response = await fetch('https://registry.npmjs.org/pmirror/latest', { signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error('npm unavailable');
     const { version: latest } = await response.json();
-    return latest && latest !== version && version !== 'dev' ? { version: latest } : null;
+    return latest && latest !== version && version !== 'dev' ? { id: latest, version: latest } : null;
   }
   const response = await fetch(site + '/bridge.mjs', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error('Site unavailable');
   const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
   const latest = hash(Buffer.from(await response.arrayBuffer()));
-  return latest !== hash(await readFile(process.argv[1])) ? { version: null } : null;
+  return latest !== hash(await readFile(process.argv[1])) ? { id: latest, version: null } : null;
+}
+
+// An install of this update was tried recently and we're still on the old
+// version: the download didn't work. Don't loop; offer it in the toolbar.
+function failedRecently(update) {
+  const attempt = store.settings().updateAttempt;
+  return attempt?.id === update.id && Date.now() - attempt.at < RETRY_AFTER_MS;
 }
 
 // Exit so the launcher downloads the new helper and starts it again.
 async function installUpdate() {
+  if (pendingUpdate) store.saveSettings({ updateAttempt: { id: pendingUpdate.id, at: Date.now() } });
   say('Restarting to update.');
   await bridge.close();
   process.exit(UPDATE_EXIT_CODE);
+}
+
+const canInstall = () => values.background;
+function offerUpdate(installing = false) {
+  bridge.setUpdate({ version: pendingUpdate.version, canInstall: canInstall(), ...(installing && { installing: true }) });
+}
+
+// A preview tab opened or reloaded: apply a waiting update now.
+function onViewer() {
+  if (!pendingUpdate || !canInstall() || failedRecently(pendingUpdate)) return;
+  offerUpdate(true); // tells the page to wait for the restart
+  setTimeout(() => { void installUpdate(); }, 300);
 }
 
 function scheduleUpdateCheck(delay = UPDATE_CHECK_MS) {
   setTimeout(async () => {
     try {
       const found = await findUpdate();
-      if (found) {
-        // Installed helpers update by themselves when no preview is on screen.
-        // Otherwise the toolbar offers it: a click updates installed helpers;
-        // a helper run from a terminal says how to get the new version.
-        if (values.background && !bridge.watching) { await installUpdate(); return; }
-        bridge.setUpdate({ version: found.version, canInstall: values.background });
+      if (!found) { pendingUpdate = null; bridge.setUpdate(null); }
+      else {
+        if (pendingUpdate?.id !== found.id) pendingUpdate = { ...found, foundAt: Date.now() };
+        const failed = failedRecently(found);
+        if (canInstall() && !failed && !bridge.watching) { await installUpdate(); return; }
+        // Someone is watching (or it can't install itself): offer it after an
+        // hour, or now if an install didn't work.
+        if (failed || Date.now() - pendingUpdate.foundAt >= OFFER_AFTER_MS) offerUpdate();
       }
     } catch { /* Offline or the site is down. Try again later. */ }
     scheduleUpdateCheck();

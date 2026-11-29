@@ -162,3 +162,22 @@ describe('updates offered in the toolbar', () => {
     expect(onUpdate).not.toHaveBeenCalled();
   });
 });
+
+describe('applying updates when a tab opens', () => {
+  it('tells the helper each time a preview tab connects', async () => {
+    const onViewer = vi.fn();
+    bridge = createBridge({ sites: [site], paperFactory: (canRead) => fakePaper(canRead), onViewer });
+    const port = await bridge.listen(0);
+    await readEvents(port, 1);
+    await readEvents(port, 1);
+    expect(onViewer).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes an update being installed on to the page', async () => {
+    bridge = createBridge({ sites: [site], paperFactory: (canRead) => fakePaper(canRead) });
+    const port = await bridge.listen(0);
+    bridge.setUpdate({ version: '9.9.9', canInstall: true, installing: true });
+    const { events: [state] } = await readEvents(port, 1);
+    expect(state.data.update).toEqual({ version: '9.9.9', canInstall: true, installing: true });
+  });
+});

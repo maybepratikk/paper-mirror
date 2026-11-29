@@ -146,7 +146,8 @@ export class PaperClient {
     if (payload.result?.isError) {
       const text = payload.result.content?.map((item) => item.text).filter(Boolean).at(-1) ?? '';
       if (/MCP limit reached/i.test(text)) throw new LimitError(text);
-      if (/Open a Paper file/i.test(text)) throw new ClosedError(text);
+      // No file open, or Paper Desktop quit (the paper mcp relay still answers).
+      if (/Open a Paper file|Paper Desktop isn.t running|not running/i.test(text)) throw new ClosedError(text);
       throw new PaperError(text || 'Paper request unavailable');
     }
     return payload.result;

@@ -15,6 +15,7 @@ const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
 // The preview's only script: forwards Space and R to the page, and tells it
 // whether the frame is wider than the window (so the page can say why).
 const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
+  + "addEventListener('pointerdown',()=>parent.postMessage('mirror-activity','*'));"
   + "{let o;const f=()=>{const d=document.documentElement,v=d.scrollWidth>d.clientWidth+1;if(v!==o){o=v;parent.postMessage({mirrorOverflow:v},'*')}};addEventListener('load',f);addEventListener('resize',f);new ResizeObserver(f).observe(document.documentElement);f()}";
 export const scriptHash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
 export const frameKeyHash = scriptHash(frameKeys);

@@ -18,7 +18,7 @@ function normalizeSite(site) {
 
 // The bridge is the only process that talks to Paper. Browsers reach it on
 // 127.0.0.1 only, and only from the site(s) it was started for.
-export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, fontIndex = createFontIndex() } = {}) {
+export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, onViewer = null, fontIndex = createFontIndex() } = {}) {
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
@@ -104,6 +104,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     if (frame) send(res, 'frame', frame);
     const ping = setInterval(() => send(res, 'ping', { at: Date.now() }), PING_MS);
     if (wasIdle) log('A preview tab is open. Watching Paper.');
+    onViewer?.();
     watcher.addViewer(id, url.searchParams.get('visible') !== '0');
     req.on('close', () => {
       clearInterval(ping);
@@ -116,6 +117,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   function control(action, url) {
     switch (action) {
       case 'pause': watcher.pause(); return true;
+      case 'activity': watcher.activity(); return true;
       case 'resume': watcher.resume(); return true;
       case 'refresh': watcher.refresh(); return true;
       case 'mode': watcher.setMode(url.searchParams.get('m')); return true;

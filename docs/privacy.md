@@ -49,9 +49,9 @@ Vercel keeps standard request logs for your project (time, path, status, and sim
 
 | Service | When | What it learns |
 |---|---|---|
-| Your mirror site (Vercel) | When you open the mirror; the helper downloads itself at each start and checks for updates every 10 minutes | Your IP address and standard request details. Never your designs. |
+| Your mirror site (Vercel) | When you open the mirror; the helper downloads itself at each start and checks for updates every 2 minutes | Your IP address and standard request details. Never your designs. |
 | nodejs.org | Once, when the start command downloads Node.js | Your IP address |
-| npm (`registry.npmjs.org`) | npm installs only: when you run `npx pmirror`, at each login, and every 10 minutes to check for updates | Your IP address and the package name. Never your designs. |
+| npm (`registry.npmjs.org`) | npm installs only: when you run `npx pmirror`, at each login, and every 2 minutes to check for updates | Your IP address and the package name. Never your designs. |
 | Bunny Fonts | When a frame uses web fonts | The viewer's IP address and the font names |
 | Paper (`app.paper.design/file-assets/`, `shaders.paper.design`) | When a frame contains images or shader images | The viewer's IP address and which images |
 

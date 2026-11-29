@@ -12,8 +12,10 @@ import { ClosedError, LimitError, PaperError } from './paper.mjs';
 // live (Pro)
 //   - follows the Paper selection every second while a tab is visible
 //   - get_jsx soon after an edit, then less often while nothing changes
-//   - rests after 5 minutes with no activity: only the free check runs, as in
-//     saver, until an edit, a new frame or a return to the tab wakes it
+//
+// Both modes pause by themselves after 5 minutes with no activity (no change
+// in Paper, no frame switch, no click or key press on the mirror). Paused
+// means no Paper reads at all; a click or key press on the mirror resumes.
 
 const MODES = ['saver', 'live'];
 const TICK = 250;
@@ -26,7 +28,7 @@ const LIVE_SELECTION = { visible: 1000, hidden: 6000 };
 const LIVE_BACKOFF = [2000, 4000, 8000, 15_000, 30_000];
 const LIVE_HIDDEN = 30_000;
 const LIMIT_RETRY = 30 * 60_000;
-const LIVE_REST = 5 * 60_000; // Live stops counted calls after this long with no activity
+const IDLE_PAUSE = Number(process.env.PAPER_MIRROR_IDLE_PAUSE_MS) || 5 * 60_000; // pause after this long with no activity
 
 // The top-level frame (artboard) a selected layer belongs to. In Paper almost
 // every container is a "Frame", so a button or card inside an artboard counts
@@ -69,6 +71,7 @@ export class Watcher {
     Object.assign(this, { paper, store, onStatus, onFrame, log });
     this.mode = MODES.includes(mode) ? mode : 'saver';
     this.paused = false;
+    this.autoPaused = false; // paused by itself after no activity
     this.viewers = new Map(); // id -> { visible }
     this.state = 'waiting';
     this.notice = null;
@@ -84,7 +87,7 @@ export class Watcher {
     this.lastSelection = 0;
     this.lastFetch = 0;
     this.liveStep = 0;
-    this.activeAt = Date.now(); // last edit, frame change or user action (Live rests without them)
+    this.activeAt = Date.now(); // last edit, frame change or action on the mirror
     this.followPending = false; // read Paper's selection on the next tick
     this.frames = []; // the frames selected in Paper, when there are several
     this.picked = null; // a frame chosen in the toolbar, shown on the next tick
@@ -101,13 +104,15 @@ export class Watcher {
 
   get active() { return this.viewers.size > 0 && !this.paused; }
   get visible() { return [...this.viewers.values()].some((viewer) => viewer.visible); }
-  get resting() { return this.mode === 'live' && Date.now() - this.activeAt >= LIVE_REST; }
   #touch() { this.activeAt = Date.now(); }
+  // A click or key press on the mirror (the page reports them).
+  activity() { this.#touch(); }
 
   status() {
     return {
       state: this.state,
       paused: this.paused,
+      autoPaused: this.autoPaused,
       mode: this.mode,
       notice: this.notice,
       target: this.target ? { nodeId: this.target.nodeId, name: this.target.name ?? null } : null,
@@ -159,8 +164,8 @@ export class Watcher {
     this.#kick();
   }
 
-  pause() { this.paused = true; this.#stop(); this.#emit(); }
-  resume() { this.paused = false; this.#touch(); this.followPending = true; this.#kick(); this.#emit(); }
+  pause(auto = false) { this.paused = true; this.autoPaused = auto; this.#stop(); this.#emit(); }
+  resume() { this.paused = false; this.autoPaused = false; this.#touch(); this.followPending = true; this.#kick(); this.#emit(); }
 
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
@@ -229,6 +234,7 @@ export class Watcher {
     if (this.closed) { await this.#probe(); this.closed = false; }
     const now = Date.now();
     const visible = this.visible;
+    if (now - this.activeAt >= IDLE_PAUSE) { this.log('No activity for 5 minutes. Paused.'); this.pause(true); return; }
 
     if (this.picked) { const frame = this.picked; this.picked = null; await this.#show(frame); return; }
     if (this.followPending) { this.followPending = false; await this.#follow(); return; }
@@ -237,7 +243,7 @@ export class Watcher {
     if (now - this.lastProbe >= probeEvery) { await this.#probe(); return; }
     if (!this.target || this.#limited() || this.state === 'other-file') return;
 
-    const live = this.mode === 'live' && !this.resting;
+    const live = this.mode === 'live';
     if (live && now - this.lastSelection >= (visible ? LIVE_SELECTION.visible : LIVE_SELECTION.hidden)) {
       await this.#follow({ quiet: true });
       return;
@@ -318,7 +324,7 @@ export class Watcher {
     if (this.fingerprint !== null && fingerprint !== this.fingerprint) {
       this.dirty = true;
       this.changedAt = Date.now();
-      this.#touch(); // an edit wakes a resting Live
+      this.#touch(); // an edit counts as activity
     }
     this.fingerprint = fingerprint;
   }

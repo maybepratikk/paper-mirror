@@ -33,6 +33,8 @@ let notice = null;
 let frames = []; // frames selected in Paper, when there are several
 let update = null; // a newer helper: { version, canInstall }
 let updatingUntil = 0; // while the helper restarts to update, keep the preview up
+let quietUpdate = false; // the helper is applying an update by itself: show nothing
+let autoPaused = false; // the helper paused itself after 5 minutes without activity
 let target = null;
 const viewerId = randomId().slice(0, 24);
 let etag;
@@ -182,9 +184,12 @@ function connect() {
   // Connecting while an update restarts the helper: this is the new one.
   let updated = Date.now() < updatingUntil;
   events.addEventListener('state', (event) => {
-    if (updated) { updated = false; updatingUntil = 0; }
+    if (updated) { updated = false; updatingUntil = 0; quietUpdate = false; }
     let state;
-    ({ state, paused, mode, usage, notice, frames = [], target = null, update = null } = JSON.parse(event.data));
+    ({ state, paused, mode, usage, notice, frames = [], target = null, update = null, autoPaused = false } = JSON.parse(event.data));
+    // The helper is about to restart into a new version (this tab was just
+    // opened or reloaded): wait for it quietly instead of showing the setup page.
+    if (update?.installing) { updatingUntil = Date.now() + 60_000; quietUpdate = true; }
     // Keep the last good frame on screen whenever there is one.
     if (state === 'select') showEmpty();
     else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
@@ -235,6 +240,7 @@ function showMessage(message) {
 }
 
 function activityText() {
+  if (paused && autoPaused) return 'Paused after 5 minutes without activity · Click anywhere to resume';
   if (paused) return 'Paused · Preview held';
   if (notice) return notice;
   return mode === 'live' ? 'Live · Follows Paper' : 'Saver · Updates after edits';
@@ -365,7 +371,7 @@ const updateButton = $('#update-button');
 const updateTip = $('#update-tip');
 function renderUpdate() {
   const updating = Date.now() < updatingUntil;
-  updateHint.hidden = !update && !updating;
+  updateHint.hidden = quietUpdate || (!update && !updating);
   updateButton.disabled = updating;
   if (!updateHint.hidden) {
     const name = update?.version ? `Version ${update.version}` : 'A new version';
@@ -452,6 +458,25 @@ frameMenu.addEventListener('keydown', (event) => {
   items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
 });
 
+// ---------- Activity (the helper pauses after 5 minutes without any) ----------
+
+// Clicks and key presses on the mirror, including inside the preview, count as
+// activity. After the helper paused itself, any of them resumes it.
+let activitySent = 0;
+function noteActivity(event) {
+  if (!events) return;
+  if (autoPaused && paused) {
+    if (event?.target?.closest?.('#toggle')) return; // the button resumes by itself
+    autoPaused = false;
+    void toggleUpdates();
+    return;
+  }
+  if (Date.now() - activitySent < 15_000) return;
+  activitySent = Date.now();
+  post('activity');
+}
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, noteActivity, true);
+
 toggle.addEventListener('click', toggleUpdates);
 $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh'); });
 addEventListener('keydown', (event) => {
@@ -477,6 +502,7 @@ addEventListener('blur', reportView);
 addEventListener('message', (event) => {
   if (event.source !== frame.contentWindow) return;
   if (typeof event.data?.mirrorOverflow === 'boolean') { overflowing = event.data.mirrorOverflow; renderFit(); return; }
+  if (event.data === 'mirror-activity') { noteActivity(); return; }
   if (event.data === 'mirror-toggle') void toggleUpdates();
   else if (event.data === 'mirror-refresh') post('refresh');
 });

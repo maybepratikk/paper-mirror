@@ -109,7 +109,7 @@ Paper counts MCP tool calls against a weekly allowance (about 100 on the free pl
 | `get_jsx` | Yes | The frame itself, only when there's something new to show |
 | `get_screenshot` | Yes | Only for layers the preview can't draw (at most 4 per frame, reused until they change), or a frame it can't rebuild |
 
-**Saver** (default) spends a counted call only when a free check sees an edit settle, when you come back to the tab, or when you press <kbd>R</kbd>. Idle costs nothing. **Live** follows the selection every second and re-reads the frame every 2–30 seconds, depending on how recently it changed. It slows down when the tab is hidden, and rests after 5 minutes with no edits, frame changes or returns to the tab: then only the free check runs until one of those happens. If Paper reports the weekly limit, the helper switches to Saver and stops spending calls until you refresh or about 30 minutes pass.
+**Saver** (default) spends a counted call only when a free check sees an edit settle, when you come back to the tab, or when you press <kbd>R</kbd>. Idle costs nothing. **Live** follows the selection every second and re-reads the frame every 2–30 seconds, depending on how recently it changed. It slows down when the tab is hidden. In both modes, the mirror pauses by itself after 5 minutes with no change in Paper, no frame switch and no click or key press on the mirror (including inside the preview): no Paper calls at all, free or counted, until a click or key press on the mirror resumes it. When Paper quits or has no file open, the preview goes back to "Select a frame in Paper" at the next free check. If Paper reports the weekly limit, the helper switches to Saver and stops spending calls until you refresh or about 30 minutes pass.
 
 ### Which frame is shown
 
@@ -190,7 +190,14 @@ The Mac script wraps everything in a function that runs only on its last line, s
 
 **Vercel installs:** the launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
 
-While running, the helper checks for a new version a minute after it starts, then every 10 minutes. If there is one and no mirror tab is on screen (none open, or only tabs in the background, like a pinned tab), it exits with a special code (75), and the launcher downloads the new version and starts it again. Open tabs reconnect by themselves within a few seconds. If you're looking at a mirror tab, it doesn't restart: the toolbar shows a download icon instead, and clicking it updates right away (the preview stays on screen meanwhile). A helper run from a terminal (`npx pmirror`) can't restart itself, so its toolbar just says to run `npx pmirror@latest`.
+While running, the helper checks for a new version 30 seconds after it starts, then every 2 minutes. When there is one, it exits with a special code (75), and the launcher downloads the new version and starts it again:
+
+- **No mirror tab on screen** (none open, or only tabs in the background, like a pinned tab): right away.
+- **A mirror tab is opened or reloaded:** right away. The page shows "Connecting…" for a few seconds and then the new version, with nothing to click.
+- **Someone keeps watching a mirror tab:** it waits, so the preview isn't interrupted. If it still hasn't updated an hour later, the toolbar shows a download icon in place of the ⓘ; clicking it updates (the preview stays on screen meanwhile).
+- **An update didn't take** (for example the download failed, so it's still the old version after restarting): it doesn't retry by itself for an hour, and the toolbar shows the download icon straight away.
+
+Open tabs reconnect by themselves within a few seconds. A helper run from a terminal (`npx pmirror`) can't restart itself, so its toolbar just says to run `npx pmirror@latest`.
 
 ### Running both modes at once
 

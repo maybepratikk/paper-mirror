@@ -38,7 +38,7 @@ Then pin or bookmark `http://localhost:47831`. You won't need the terminal again
 npx pmirror uninstall
 ```
 
-Installed this way, the helper updates itself from npm when it starts, and within 10 minutes of a new release whenever no mirror tab is on screen. Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
+Installed this way, the helper updates itself from npm when it starts, and within about 2 minutes of a new release (straight away when you open or reload the mirror tab). Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
 
 The rest of this guide sets up your own copy on Vercel.
 
@@ -146,7 +146,7 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 The floating toolbar in the corner:
 
 - **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
-- **Download icon (left end):** appears when a new version is available. Click it to update; the preview stays on screen while the helper restarts. (Run from a terminal with `npx pmirror`, the tip says to run `npx pmirror@latest` instead.)
+- **Download icon (left end):** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update; the preview stays on screen while the helper restarts. (Run from a terminal with `npx pmirror`, the tip says to run `npx pmirror@latest` instead.)
 - **ⓘ (left end):** appears when the frame won't adapt to other screen sizes (a fixed layout, or layers at fixed positions), or is wider than the window. Hover it for a short tip. Hover it for a short tip on making it adapt.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
@@ -161,10 +161,12 @@ Paper counts MCP calls against a weekly allowance: about **100 a week on the fre
 | **Switching frames** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within about a second |
 | **Edits that change size or layers** | About a second after you stop editing | Within a couple of seconds |
 | **Colour or text-only edits** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within a few seconds |
-| **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible. None after 5 minutes without changes (below). |
+| **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible. Pauses after 5 minutes without activity (below). |
 | **Best for** | Paper's free plan | Paper Pro |
 
-**Live rests when you do.** After 5 minutes with no edits in Paper, no frame switch and no return to the tab, Live stops spending calls and only runs the free check, like Saver. Your next edit, or coming back to the mirror tab, wakes it. So a Live tab left open over lunch doesn't use up your week. While it rests, switching frames in Paper without editing shows when you come back to the tab, as in Saver.
+**The mirror pauses when you do.** After 5 minutes with no change in Paper, no frame switch and no click or key press on the mirror, it pauses by itself (in Saver and Live): the toolbar shows the play button, and nothing reads Paper at all. Click anywhere on the mirror, or press a key, to resume. So a tab left open over lunch costs nothing and doesn't use up your week.
+
+**Closing Paper clears the preview.** When Paper quits or has no file open, the mirror goes back to "Select a frame in Paper" within a few seconds, and shows your selection again when Paper is back.
 
 Saver notices edits with a Paper call that isn't counted, and only spends a counted call when there's something new to show. If Paper says the weekly limit is used up, the mirror keeps the last frame, shows Paper's message with the reset date, and stops spending calls.
 
@@ -186,7 +188,7 @@ With **Install once**, there's nothing else to do.
 When you update your fork (for example by syncing it on GitHub), Vercel redeploys your site. Installed helpers update themselves:
 
 - each time they start (at login), and
-- within 10 minutes of a new version, whenever no mirror tab is on screen (a tab in the background is fine), so a preview you're looking at is never interrupted.
+- within about 2 minutes of a new version when no mirror tab is on screen (a tab in the background is fine), and straight away when you open or reload the mirror tab. A preview you're looking at is never interrupted; if it hasn't updated after an hour, the download icon appears.
 
 To update an installed helper right away on a Mac:
 
