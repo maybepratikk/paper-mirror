@@ -110,6 +110,14 @@
           <p class="menu-usage" id="menu-usage"></p>
         </div>
       </div>
+      <!-- Shown when several frames are selected in Paper: switch between them. -->
+      <div class="frame-picker" hidden>
+        <button id="frame-button" class="frame-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="frame-menu" aria-label="Choose a selected frame">
+          <span id="frame-name" class="frame-name"></span>
+          <svg class="frame-chevron" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+        </button>
+        <div class="mirror-menu frame-menu" id="frame-menu" role="radiogroup" aria-label="Selected frames" hidden></div>
+      </div>
       <button id="toggle" class="icon-button" type="button" aria-label="Pause updates">
         <!-- Icons are stacked so play/pause can cross-fade. -->
         <span class="toggle-icons" aria-hidden="true"><svg class="toggle-icon play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><svg class="toggle-icon pause-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></span>

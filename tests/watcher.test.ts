@@ -30,7 +30,8 @@ function fakePaper() {
       calls.push('selection');
       if (state.noFile) throw new ClosedError('Open a Paper file to use this tool.');
       if (state.limit) throw new LimitError('Weekly MCP limit reached. It resets Monday.');
-      return { fileId: 'file', selectedNodes: state.selected ? [{ id: state.selected, component: 'Frame', artboardId: null, width: 390, height: 844 }] : [] };
+      const ids = Array.isArray(state.selected) ? state.selected : state.selected ? [state.selected] : [];
+      return { fileId: 'file', selectedNodes: ids.map((id) => ({ id, component: 'Frame', artboardId: null, width: 390, height: 844 })) };
     },
     async render({ nodeId }) {
       calls.push('jsx');
@@ -172,6 +173,66 @@ describe('No file open in Paper', () => {
     paper.state.selected = 'about';
     await vi.advanceTimersByTimeAsync(3000);
     expect(frames.at(-1)).toBe('<p>about v1</p>');
+  });
+});
+
+describe('Several frames selected', () => {
+  it('lists them, shows the first, and switches from the toolbar', async () => {
+    const { paper, watcher, frames, statuses } = setup();
+    paper.state.selected = ['home', 'about'];
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>home v1</p>');
+    expect(statuses.at(-1).frames).toEqual([{ nodeId: 'home', name: 'Home' }, { nodeId: 'about', name: 'About' }]);
+    watcher.pick('about');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+    expect(statuses.at(-1).target.nodeId).toBe('about');
+  });
+
+  it('switching back to a frame already shown costs nothing while the page is unchanged', async () => {
+    const { paper, watcher, frames } = setup();
+    paper.state.selected = ['home', 'about'];
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.pick('about');
+    await vi.advanceTimersByTimeAsync(100);
+    const before = paper.metered();
+    watcher.pick('home');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>home v1</p>');
+    expect(paper.metered()).toBe(before);
+    paper.edit();
+    await vi.advanceTimersByTimeAsync(4000);
+    const afterEdit = paper.metered();
+    watcher.pick('about');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(paper.metered()).toBe(afterEdit + 1); // the page changed: read it again
+  });
+
+  it('keeps the frame on screen when it is still selected, and hides the list for one frame', async () => {
+    const { paper, watcher, statuses } = setup('live');
+    paper.state.selected = ['home', 'about'];
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.pick('about');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = ['home', 'about', 'home'];
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(statuses.at(-1).target.nodeId).toBe('about');
+    paper.state.selected = 'home';
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(statuses.at(-1)).toMatchObject({ frames: [], target: { nodeId: 'home' } });
+  });
+
+  it('ignores frames that are not in the selection', async () => {
+    const { paper, watcher, frames } = setup();
+    paper.state.selected = ['home', 'about'];
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.pick('nope');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>home v1</p>');
   });
 });
 

@@ -98,6 +98,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       case 'resume': watcher.resume(); return true;
       case 'refresh': watcher.refresh(); return true;
       case 'mode': watcher.setMode(url.searchParams.get('m')); return true;
+      case 'frame': watcher.pick(url.searchParams.get('id') ?? ''); return true;
       case 'view':
         watcher.view(url.searchParams.get('c') ?? '', { visible: url.searchParams.get('visible') === '1', returned: url.searchParams.get('returned') === '1' });
         return true;

@@ -226,6 +226,25 @@ a { color: inherit; text-underline-offset: 3px; }
 .menu-usage:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .mirror-menu { animation: none; } }
 
+/* Frame picker: the frames selected in Paper, when there are several. */
+.frame-picker { display: flex; }
+.frame-picker[hidden] { display: none; }
+.frame-button { display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 28px; max-width: 200px; padding: 0 6px 0 10px; border: 0; border-radius: 999px; background: transparent; color: #fff; font: 500 13px/1 Inter, system-ui, sans-serif; transition: background-color 150ms ease, scale 150ms ease-out; }
+.controls.dragging .frame-button { cursor: grabbing; }
+.frame-button:active { scale: 0.96; }
+.frame-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .frame-button:hover { background: rgb(255 255 255 / 8%); } }
+.frame-button[aria-expanded="true"] { background: #ffffff1a; }
+.frame-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame-chevron { flex: none; opacity: 0.6; }
+.frame-menu { width: min(240px, calc(100vw - 24px)); max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; }
+.frame-option { grid-template-columns: minmax(0, 1fr) 16px; align-items: center; }
+.frame-option .option-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame-option .check-icon { opacity: 0; color: #d4d4d4; }
+.frame-option[aria-checked="true"] { background: #ffffff0d; }
+.frame-option[aria-checked="true"] .check-icon { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .frame-button { transition: none; } .frame-button:active { scale: none; } }
+
 /* ---------- Phone dialog ---------- */
 .phone-card .command { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--line); border-radius: 12px; background: #101110; }
 .phone-card .command code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; color: #e1e5df; }

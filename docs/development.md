@@ -190,7 +190,7 @@ Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_bas
 |---|---|
 | Open a tab (with a frame already chosen) | 1 |
 | Open a tab with no frame chosen, or "Use Paper selection" | 1–2 |
-| Pick a frame from the list | 1 |
+| Pick a frame from the toolbar's frame menu (several frames selected) | 0 if shown before and the page hasn't changed, else 1 |
 | An edit that changes size, children or tokens (Saver) | 1, after it settles |
 | Come back to the tab, or press R | 1 |
 | Live mode | selection every 1 s and the frame every 2–30 s while visible; none after 5 minutes without activity (`LIVE_REST` in `watcher.mjs`) |

@@ -30,6 +30,8 @@ let paused = false;
 let mode = 'saver';
 let usage = null;
 let notice = null;
+let frames = []; // frames selected in Paper, when there are several
+let target = null;
 const viewerId = randomId().slice(0, 24);
 let etag;
 let html;
@@ -175,7 +177,7 @@ function connect() {
   events = new EventSource(`${bridge}/events?c=${viewerId}&visible=${isVisible() ? 1 : 0}`);
   events.addEventListener('state', (event) => {
     let state;
-    ({ state, paused, mode, usage, notice } = JSON.parse(event.data));
+    ({ state, paused, mode, usage, notice, frames = [], target = null } = JSON.parse(event.data));
     // Keep the last good frame on screen whenever there is one.
     if (state === 'select') showEmpty();
     else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
@@ -238,6 +240,7 @@ function renderToolbar() {
   // No running count: it's only this mirror's share and reads like a warning.
   // A gentle heads-up near the free plan's weekly limit (about 100 calls) is
   // enough. Hitting the limit shows Paper's own message instead.
+  renderFrames();
   $('#menu-usage').textContent = mode === 'saver' && usage?.week >= 80 ? 'You may be close to Paper’s free weekly limit.' : '';
 }
 
@@ -292,6 +295,69 @@ for (const option of document.querySelectorAll('.menu-option')) {
     post('mode', { m: mode });
   });
 }
+
+// ---------- Frame picker (several frames selected in Paper) ----------
+
+const picker = $('.frame-picker');
+const frameButton = $('#frame-button');
+const frameMenu = $('#frame-menu');
+const CHECK = '<svg class="check-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+const frameLabel = (frame) => frame.name || 'Untitled frame';
+
+function renderFrames() {
+  const show = frames.length > 1;
+  picker.hidden = !show;
+  if (!show) { setFrameMenu(false); return; }
+  const current = frames.find((frame) => frame.nodeId === target?.nodeId) ?? frames[0];
+  $('#frame-name').textContent = frameLabel(current);
+  frameButton.setAttribute('aria-label', `Frame: ${frameLabel(current)}. Choose another selected frame`);
+  const key = JSON.stringify(frames);
+  if (frameMenu.dataset.key !== key) {
+    frameMenu.dataset.key = key;
+    frameMenu.replaceChildren(...frames.map((frame) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'card-row frame-option';
+      option.setAttribute('role', 'radio');
+      option.dataset.id = frame.nodeId;
+      const title = document.createElement('span');
+      title.className = 'option-title';
+      title.textContent = frameLabel(frame);
+      option.append(title);
+      option.insertAdjacentHTML('beforeend', CHECK);
+      return option;
+    }));
+  }
+  for (const option of frameMenu.children) option.setAttribute('aria-checked', String(option.dataset.id === current.nodeId));
+}
+
+function setFrameMenu(open, focus = false) {
+  if (open) setMenu(false);
+  frameMenu.hidden = !open;
+  frameButton.setAttribute('aria-expanded', String(open));
+  if (open && focus) frameMenu.querySelector('[aria-checked="true"]')?.focus();
+}
+frameButton.addEventListener('click', (event) => setFrameMenu(frameMenu.hidden, event.detail === 0));
+menuButton.addEventListener('click', () => setFrameMenu(false));
+document.addEventListener('pointerdown', (event) => { if (!frameMenu.hidden && !event.target.closest('.frame-picker')) setFrameMenu(false); });
+addEventListener('blur', () => setFrameMenu(false));
+frameMenu.addEventListener('click', (event) => {
+  const option = event.target.closest('.frame-option');
+  if (!option) return;
+  target = { nodeId: option.dataset.id };
+  renderFrames();
+  setFrameMenu(false);
+  frameButton.focus();
+  post('frame', { id: option.dataset.id });
+});
+frameMenu.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { setFrameMenu(false); frameButton.focus(); }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  const items = [...frameMenu.children];
+  const index = items.indexOf(document.activeElement);
+  items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+});
 
 toggle.addEventListener('click', toggleUpdates);
 $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh'); });

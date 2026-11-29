@@ -50,6 +50,23 @@ export function frameFromSelection(active, selection) {
   return { fileId, nodeId: node.id, artboardId, name: node.name, width: node.width, height: node.height };
 }
 
+// Every frame in a Paper selection, in order and without repeats. A layer
+// counts as the frame it sits in. The toolbar lets you switch between them.
+export function framesFromSelection(selection) {
+  const { fileId, selectedNodes = [] } = selection;
+  if (!fileId) return [];
+  const frames = new Map();
+  for (const node of selectedNodes) {
+    const frame = isFrame(node)
+      ? { fileId, nodeId: node.id, artboardId: node.artboardId ?? node.id, name: node.name, width: node.width, height: node.height }
+      : node.artboardId && { fileId, nodeId: node.artboardId, artboardId: node.artboardId };
+    if (frame && !frames.has(frame.nodeId)) frames.set(frame.nodeId, frame);
+  }
+  return [...frames.values()];
+}
+
+const RENDER_CACHE = 12; // frames kept to switch back to without a Paper call
+
 export class Watcher {
   constructor({ paper, store, onStatus = () => {}, onFrame = () => {}, log = () => {}, mode = 'saver' }) {
     Object.assign(this, { paper, store, onStatus, onFrame, log });
@@ -72,6 +89,9 @@ export class Watcher {
     this.liveStep = 0;
     this.activeAt = Date.now(); // last edit, frame change or user action (Live rests without them)
     this.followPending = false; // read Paper's selection on the next tick
+    this.frames = []; // the frames selected in Paper, when there are several
+    this.picked = null; // a frame chosen in the toolbar, shown on the next tick
+    this.renders = new Map(); // nodeId -> { html, fingerprint }
     this.timer = undefined;
     this.running = false;
     this.retryAt = 0;
@@ -94,6 +114,7 @@ export class Watcher {
       mode: this.mode,
       notice: this.notice,
       target: this.target ? { nodeId: this.target.nodeId, name: this.target.name ?? null } : null,
+      frames: this.frames.length > 1 ? this.frames.map(({ nodeId, name }) => ({ nodeId, name: name ?? null })) : [],
       updatedAt: this.frame?.at ?? null,
       usage: this.store?.usage() ?? null,
     };
@@ -154,6 +175,15 @@ export class Watcher {
     this.#kick();
   }
 
+  // Show another of the frames selected in Paper.
+  pick(nodeId) {
+    const frame = this.frames.find((item) => item.nodeId === nodeId);
+    if (!frame || frame.nodeId === this.target?.nodeId) return;
+    this.#touch();
+    this.picked = frame;
+    this.#kick();
+  }
+
   refresh() { this.limitUntil = 0; this.#touch(); this.followPending = true; this.#kick(); }
 
 
@@ -203,6 +233,7 @@ export class Watcher {
     const now = Date.now();
     const visible = this.visible;
 
+    if (this.picked) { const frame = this.picked; this.picked = null; await this.#show(frame); return; }
     if (this.followPending) { this.followPending = false; await this.#follow(); return; }
 
     const probeEvery = !visible ? PROBE.hidden : now - this.changedAt < EDITING ? PROBE.editing : PROBE.visible;
@@ -229,6 +260,8 @@ export class Watcher {
   // Paper isn't running. Don't keep showing a frame from a file that's closed:
   // go back to "Select a frame", and follow the selection once Paper is back.
   #paperClosed() {
+    this.frames = [];
+    this.renders.clear();
     if (this.target || this.frame) this.#setTarget(null);
     this.closed = true;
     this.followPending = true;
@@ -297,9 +330,21 @@ export class Watcher {
     if (this.#limited()) return;
     const selection = await this.paper.selection();
     this.lastSelection = Date.now();
-    const next = frameFromSelection(this.target, selection);
+    const frames = framesFromSelection(selection);
+    for (const frame of frames) {
+      const artboard = this.info?.artboards.find((item) => item.id === frame.nodeId);
+      if (artboard) Object.assign(frame, { name: frame.name ?? artboard.name, width: frame.width ?? artboard.width, height: frame.height ?? artboard.height });
+    }
+    const listChanged = JSON.stringify(frames.map((frame) => [frame.nodeId, frame.name])) !== JSON.stringify(this.frames.map((frame) => [frame.nodeId, frame.name]));
+    this.frames = frames;
+    if (listChanged) this.#emit();
+    let next = frameFromSelection(this.target, selection);
+    // Several frames selected: keep the one on screen if it's among them,
+    // otherwise show the first.
+    if (frames.length > 1 && !frames.some((frame) => frame.nodeId === next?.nodeId)) next = frames[0];
     if (!next) {
       // Nothing selected in Paper: back to the "Select a frame" page.
+      this.frames = [];
       if (this.target) this.#setTarget(null);
       this.#set('select');
       return;
@@ -312,10 +357,26 @@ export class Watcher {
       const artboard = this.info?.artboards.find((item) => item.id === next.nodeId);
       Object.assign(next, { name: artboard?.name, width: artboard?.width, height: artboard?.height });
     }
-    next.pageId = this.info?.fileId === next.fileId ? this.info.pageId : undefined;
     this.#touch();
+    await this.#show(next);
+  }
+
+  // Shows a frame: from the frames already rendered if nothing changed on the
+  // page since (no Paper call), otherwise with one get_jsx.
+  async #show(next) {
+    next = { ...next, pageId: this.info?.fileId === next.fileId ? this.info.pageId : undefined };
     this.#setTarget(next);
     await this.#probe();
+    const cached = this.renders.get(next.nodeId);
+    if (cached && cached.fingerprint === this.fingerprint && this.target === next) {
+      this.frame = { html: cached.html, at: Date.now() };
+      this.state = 'ready';
+      this.notice = null;
+      this.onFrame(this.frame, true);
+      this.store?.saveFrame({ target: next, html: cached.html, at: this.frame.at });
+      this.#emit();
+      return;
+    }
     await this.#fetch();
   }
 
@@ -341,6 +402,9 @@ export class Watcher {
     this.liveStep = changed ? 0 : this.liveStep + 1;
     if (changed) this.#touch();
     this.frame = { html, at: Date.now() };
+    this.renders.delete(target.nodeId);
+    this.renders.set(target.nodeId, { html, fingerprint: this.fingerprint });
+    if (this.renders.size > RENDER_CACHE) this.renders.delete(this.renders.keys().next().value);
     this.state = 'ready';
     this.notice = null;
     this.onFrame(this.frame, changed);
