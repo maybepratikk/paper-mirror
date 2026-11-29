@@ -95,11 +95,6 @@ export class Watcher {
     this.timer = undefined;
     this.running = false;
     this.retryAt = 0;
-    const cached = store?.loadFrame();
-    if (cached?.target && cached.html) {
-      this.target = cached.target;
-      this.frame = { html: cached.html, at: cached.at };
-    }
   }
 
   get active() { return this.viewers.size > 0 && !this.paused; }
@@ -147,6 +142,13 @@ export class Watcher {
     if (this.viewers.size === 0) {
       this.#stop();
       this.paused = false; // opening the link again starts a fresh live session
+      // Forget the frame: the next tab shows what Paper shows then, never a
+      // leftover from before (Paper may have closed meanwhile).
+      this.target = null;
+      this.frame = null;
+      this.frames = [];
+      this.renders.clear();
+      this.fingerprint = null;
       this.connected = false;
       this.paper.close?.();
     }
@@ -376,7 +378,6 @@ export class Watcher {
       this.state = 'ready';
       this.notice = null;
       this.onFrame(this.frame, true);
-      this.store?.saveFrame({ target: next, html: cached.html, at: this.frame.at });
       this.#emit();
       return;
     }
@@ -388,7 +389,7 @@ export class Watcher {
     this.fingerprint = null;
     this.dirty = false;
     this.liveStep = 0;
-    if (!target) { this.frame = null; this.store?.saveFrame(null); }
+    if (!target) this.frame = null;
     else if (this.frame) this.#set('rendering');
     this.#emit();
   }
@@ -411,7 +412,6 @@ export class Watcher {
     this.state = 'ready';
     this.notice = null;
     this.onFrame(this.frame, changed);
-    this.store?.saveFrame({ target, html, at: this.frame.at });
     this.#emit();
   }
 }

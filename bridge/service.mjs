@@ -73,10 +73,14 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   watcher = new Watcher({
     paper, store, log,
     mode: store.settings().mode,
-    onStatus: (status) => broadcast('state', { ...status, update }),
+    onStatus: (status) => {
+      // No frame (nothing selected, or Paper closed): new tabs and reloads must
+      // not get the last frame either.
+      if (!status.target) frame = null;
+      broadcast('state', { ...status, update });
+    },
     onFrame: ({ html }) => { if (setFrame(html)) broadcast('frame', frame); },
   });
-  if (watcher.frame) setFrame(watcher.frame.html);
 
   function corsHeaders(origin) {
     return origin && allowedOrigins.has(origin)
@@ -110,6 +114,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       clearInterval(ping);
       viewers.delete(id);
       watcher.removeViewer(id);
+      if (viewers.size === 0) frame = null; // no tab open: keep no copy of the design
       if (viewers.size === 0) log('No preview tabs are open. Paper Mirror stopped reading from Paper.');
     });
   }

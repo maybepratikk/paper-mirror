@@ -30,10 +30,9 @@ The mirror page itself is downloaded from your Vercel site, but your frames neve
 | Helper, Node.js copy, launcher, uninstaller | `~/.paper-mirror/` (Mac), `%LOCALAPPDATA%\paper-mirror\` (Windows) | Until you uninstall |
 | Helper log: start and stop times, "tab opened/closed" events, update notices | `bridge.log` in the same folder | Emptied when the helper restarts after it passes 1 MB, deleted on uninstall |
 | Login item | LaunchAgent (Mac), scheduled task or Startup shortcut (Windows) | Until you uninstall |
-| Last frame shown, so a new tab can show it at once | `last-frame.json` in the same folder | Replaced by each new frame, cleared when you deselect in Paper, deleted on uninstall |
 | How many Paper calls the mirror made each day (last 7 days), and Saver or Live | `usage.json` and `settings.json` in the same folder | Older days drop off automatically, deleted on uninstall |
 
-The log never contains your designs, file names, or frame contents. On Mac (and Linux) the folder is readable only by your user account.
+**Your designs are never stored.** The preview only exists in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log never contains your designs, file names, or frame contents. On Mac (and Linux) the folder is readable only by your user account.
 
 ### In your browser
 
@@ -66,7 +65,7 @@ Only while a mirror tab is open and not paused, the helper reads:
 - your file's basic info: frame names and sizes, layer counts and design tokens, used to notice edits and to style the preview
 - a screenshot of a layer, only if the preview can't draw it (or of the whole frame, if it can't be rebuilt)
 
-It doesn't open other files or change your design. The one thing it tells Paper is to clear the "agent is working on this" outline after each read. The only design content kept on disk is the last frame shown (above).
+It doesn't open other files or change your design. The one thing it tells Paper is to clear the "agent is working on this" outline after each read. No design content is kept on disk.
 
 ## Deleting everything
 

@@ -120,7 +120,8 @@ The preview always shows whole top-level frames (artboards), and follows the one
 - Select something inside a different artboard → it switches to that whole artboard, never to the layer on its own.
 - Select several frames (Shift-click) → it shows one, and the toolbar gets a menu listing all of them. Switching to a frame already shown is free while nothing on the page has changed. Otherwise it reads that frame (1 counted call).
 - Select nothing (click empty canvas) → back to "Select a frame in Paper".
-- Switch to another file → it keeps the last frame and says Paper is showing another file, until you switch back or select a frame there.
+- Switch to another file → it keeps the frame on screen and says Paper is showing another file, until you switch back or select a frame there.
+- Close Paper, or close every mirror tab → the frame is gone. Nothing is stored: the next tab shows what Paper shows then, or "Select a frame in Paper".
 
 ## From JSX to a safe web page
 

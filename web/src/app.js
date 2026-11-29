@@ -446,7 +446,7 @@ frameMenu.addEventListener('click', (event) => {
   target = { nodeId: option.dataset.id };
   renderFrames();
   setFrameMenu(false);
-  frameButton.focus();
+  if (event.detail === 0) frameButton.focus(); // keyboard: keep focus on the button
   post('frame', { id: option.dataset.id });
 });
 frameMenu.addEventListener('keydown', (event) => {
@@ -476,6 +476,13 @@ function noteActivity(event) {
   post('activity');
 }
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, noteActivity, true);
+
+// A toolbar button clicked with the mouse lets go of focus, so Space keeps
+// meaning pause and resume instead of pressing that button again. Keyboard
+// users (detail 0) keep focus where they put it.
+toolbar.addEventListener('click', (event) => {
+  if (event.detail > 0) event.target.closest('button')?.blur();
+});
 
 toggle.addEventListener('click', toggleUpdates);
 $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh'); });

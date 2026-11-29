@@ -69,7 +69,7 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   service.mjs           local HTTP server, origin checks, event stream, refresh state
   watcher.mjs           decides when to read Paper (Saver and Live modes), only while a viewer is connected
   paper.mjs             Paper MCP client (JSON-RPC over HTTP, SSE responses), free vs counted calls
-  store.mjs             call counter, last frame and settings in ~/.paper-mirror
+  store.mjs             call counter and settings in ~/.paper-mirror (never a design)
   render.mjs            JSX → sanitized static HTML, plus responsive rules
   install.mjs           LaunchAgent / scheduled task / Startup shortcut, launchers, uninstallers
   commands.mjs          command strings shared with the web page

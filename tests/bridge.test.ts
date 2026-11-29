@@ -181,3 +181,45 @@ describe('applying updates when a tab opens', () => {
     expect(state.data.update).toEqual({ version: '9.9.9', canInstall: true, installing: true });
   });
 });
+
+describe('after Paper closes', () => {
+  it('a reloaded tab gets "Select a frame", not the last frame', async () => {
+    const { ClosedError } = await import('../bridge/paper.mjs');
+    let closed = false;
+    const paper = (canRead) => {
+      const base = fakePaper(canRead);
+      const check = () => { if (closed) throw new ClosedError("Paper Desktop isn't running."); };
+      return { ...base, async basicInfo(...args) { check(); return base.basicInfo(...args); }, async selection() { check(); return base.selection(); } };
+    };
+    bridge = createBridge({ sites: [site], paperFactory: paper });
+    const port = await bridge.listen(0);
+    const first = await readEvents(port, 10, undefined, (event) => event === 'frame');
+    expect(first.events.some((e) => e.event === 'frame')).toBe(true);
+
+    closed = true;
+    const watching = readEvents(port, 20, undefined, (event) => event === 'state');
+    await watching;
+    await new Promise((done) => setTimeout(done, 3500)); // the next free check notices Paper is gone
+    const reload = await readEvents(port, 3, undefined, (event) => event === 'ping');
+    expect(reload.events.every((e) => e.event !== 'state' || e.data.target === null)).toBe(true);
+    expect(reload.events.some((e) => e.event === 'state' && e.data.state === 'select')).toBe(true);
+    expect(reload.events.some((e) => e.event === 'frame')).toBe(false);
+  }, 15_000);
+
+  it('a tab opened after Paper quit while no tab was open never gets the old frame', async () => {
+    const { ClosedError } = await import('../bridge/paper.mjs');
+    let closed = false;
+    const paper = (canRead) => {
+      const base = fakePaper(canRead);
+      const check = () => { if (closed) throw new ClosedError("Paper Desktop isn't running."); };
+      return { ...base, async basicInfo(...args) { check(); return base.basicInfo(...args); }, async selection() { check(); return base.selection(); } };
+    };
+    bridge = createBridge({ sites: [site], paperFactory: paper });
+    const port = await bridge.listen(0);
+    await readEvents(port, 10, undefined, (event) => event === 'frame'); // a tab shows a frame, then closes
+    closed = true; // Paper quits while no tab is open: nothing is watching
+    const reopened = await readEvents(port, 6, undefined, (event) => event === 'ping');
+    expect(reopened.events.some((e) => e.event === 'frame')).toBe(false);
+    expect(reopened.events.every((e) => e.event !== 'state' || e.data.target === null)).toBe(true);
+  }, 20_000);
+});
