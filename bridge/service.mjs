@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PaperClient } from './paper.mjs';
 import { pageCsp, scriptHash } from './render.mjs';
 import { createStore } from './store.mjs';
+import { createFontIndex } from './fonts.mjs';
+import { createReadStream } from 'node:fs';
 import { Watcher } from './watcher.mjs';
 
 export const PORT = 47831;
@@ -16,7 +18,7 @@ function normalizeSite(site) {
 
 // The bridge is the only process that talks to Paper. Browsers reach it on
 // 127.0.0.1 only, and only from the site(s) it was started for.
-export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null } = {}) {
+export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, fontIndex = createFontIndex() } = {}) {
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
@@ -28,7 +30,21 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   // Frames with shaders allow the inlined /shader-runtime.js by this hash.
   const runtimeAsset = assets.get('/shader-runtime.js');
   const runtimeHash = runtimeAsset ? scriptHash(runtimeAsset.bytes.toString('utf8')) : null;
-  const paperOptions = { onCall, runtimeHash };
+  // Installed fonts a preview uses are served at /fonts/<key>/<id>. The key is
+  // new at every start, so other websites can't probe which fonts are installed.
+  const fontKey = randomUUID().replaceAll('-', '');
+  const servedFonts = new Map(); // id -> face
+  const fonts = fontIndex && {
+    prepare: () => fontIndex.prepare(),
+    lookup: (family) => fontIndex.lookup(family),
+    get origin() { return `http://127.0.0.1:${port}`; },
+    url(face) {
+      const id = createHash('sha256').update(face.path).digest('base64url').slice(0, 16);
+      servedFonts.set(id, face);
+      return `http://127.0.0.1:${port}/fonts/${fontKey}/${id}`;
+    },
+  };
+  const paperOptions = { onCall, runtimeHash, fonts };
   const paper = paperFactory ? paperFactory(canRead, paperOptions) : new PaperClient(canRead, paperOptions);
   let frame = null; // { etag, html }
   let server;
@@ -69,7 +85,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   }
 
   // The local page posts phone frames to the site's relay.
-  const localCsp = `${pageCsp({ runtimeHash, connectSrc: siteOrigins.join(' ') })}; frame-ancestors 'none'`;
+  const localCsp = () => `${pageCsp({ runtimeHash, connectSrc: siteOrigins.join(" "), helperOrigin: `http://127.0.0.1:${port}` })}; frame-ancestors 'none'`;
 
   function openEvents(req, res, cors, url) {
     res.writeHead(200, {
@@ -139,6 +155,21 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     const origin = req.headers.origin;
     const cors = corsHeaders(origin);
 
+    // Font files for previews. The preview frame has no origin ("null"), so
+    // this is checked by the per-start key instead of the site list.
+    if (url.pathname.startsWith('/fonts/')) {
+      const [, , key, id] = url.pathname.split('/');
+      const face = key === fontKey ? servedFonts.get(id) : null;
+      if (req.method !== 'GET' || !face || (origin && origin !== 'null' && !allowedOrigins.has(origin))) { res.writeHead(404).end(); return; }
+      res.writeHead(200, {
+        'Content-Type': face.format === 'opentype' ? 'font/otf' : 'font/ttf',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'private, max-age=86400',
+      });
+      createReadStream(face.path).on('error', () => res.destroy()).pipe(res);
+      return;
+    }
+
     if (req.method === 'OPTIONS') {
       const preflightOk = url.pathname === '/status' || (origin && allowedOrigins.has(origin));
       res.writeHead(preflightOk ? 204 : 403, {
@@ -185,7 +216,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     const asset = assets.get(url.pathname === '/' ? '/index.html' : url.pathname);
     if (!asset) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found'); return; }
     const headers = { 'Content-Type': asset.mime };
-    if (asset.mime.startsWith('text/html')) Object.assign(headers, { 'Content-Security-Policy': localCsp, 'Cross-Origin-Opener-Policy': 'same-origin' });
+    if (asset.mime.startsWith('text/html')) Object.assign(headers, { 'Content-Security-Policy': localCsp(), 'Cross-Origin-Opener-Policy': 'same-origin' });
     res.writeHead(200, headers).end(asset.bytes);
   }
 

@@ -22,6 +22,10 @@ There's no central Paper Mirror server, no account system, and no third party be
 
 ## Protections
 
+### Installed fonts can't be probed
+
+The helper serves installed fonts a preview uses at `/fonts/<key>/<id>`. The key is random and new at every start, and an id only exists for a face a preview asked for, so a website can't use the helper to list your fonts. It only answers GET requests from the preview frame or your site.
+
 ### The helper only listens to this computer
 
 The helper binds to `127.0.0.1`, the loopback address. Other devices on your Wi-Fi, at a café or in an office, can't connect to it, and it doesn't trigger firewall prompts.
@@ -53,7 +57,7 @@ Paper's export is never executed. The helper parses it and rebuilds the page fro
 
 ### The mirror pages are locked down
 
-The mirror page carries a Content Security Policy that only allows its own scripts, connections to your site and the helper, and fonts from Bunny Fonts. They can't be embedded in other sites (`X-Frame-Options: DENY`), they send no referrer, and the browser is told not to guess file types.
+The mirror page carries a Content Security Policy that only allows its own scripts, connections to your site and the helper, and fonts from Bunny Fonts and the helper. They can't be embedded in other sites (`X-Frame-Options: DENY`), they send no referrer, and the browser is told not to guess file types.
 
 ### The install scripts
 

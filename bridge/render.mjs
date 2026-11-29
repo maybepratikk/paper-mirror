@@ -1,4 +1,5 @@
 import { parseExpression } from '@babel/parser';
+import { closestFace } from './fonts.mjs';
 import { createHash } from 'node:crypto';
 import { createElement, Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -31,6 +32,8 @@ const MAX_SHADERS = 12;
 // Fonts: the Google Fonts catalogue, served without logging visitors. Unknown
 // families or weights are simply skipped. System and generic fonts aren't loaded.
 export const FONT_HOST = 'https://fonts.bunny.net';
+// Fonts installed on this computer come from the helper (see bridge/fonts.mjs).
+export const HELPER_ORIGIN = 'http://127.0.0.1:47831';
 const MAX_FONTS = 12;
 // Images a preview may show: inline ones, the blob: URLs image shaders prepare,
 // and Paper's own image hosts.
@@ -38,34 +41,88 @@ const IMAGE_SOURCES = 'data: blob: https://app.paper.design/file-assets/ https:/
 
 // The CSP of the pages that show previews: the site, and the helper's local copy
 // for Safari. Preview frames inherit it, so it allows the inlined shader runtime.
-export function pageCsp({ runtimeHash, connectSrc }) {
+export function pageCsp({ runtimeHash, connectSrc, helperOrigin = HELPER_ORIGIN }) {
   return `default-src 'none'; script-src 'self' ${frameKeyHash}${runtimeHash ? ' ' + runtimeHash : ''}; style-src 'self' 'unsafe-inline' ${FONT_HOST}; `
-    + `font-src 'self' ${FONT_HOST}; img-src 'self' ${IMAGE_SOURCES}; connect-src 'self' ${connectSrc}; manifest-src 'self'; frame-src 'self' about:; base-uri 'none'; form-action 'none'`;
+    + `font-src 'self' ${FONT_HOST} ${helperOrigin}; img-src 'self' ${IMAGE_SOURCES}; connect-src 'self' ${connectSrc}; manifest-src 'self'; frame-src 'self' about:; base-uri 'none'; form-action 'none'`;
 }
 const SYSTEM_FONTS = new Set(('system-ui sans-serif serif monospace cursive fantasy math emoji fangsong ui-sans-serif ui-serif ui-monospace ui-rounded '
   + '-apple-system blinkmacsystemfont sf-pro sf-pro-display sf-pro-text sf-mono new-york helvetica helvetica-neue arial times times-new-roman '
   + 'georgia courier courier-new menlo monaco consolas segoe-ui roboto-flex apple-color-emoji segoe-ui-emoji inherit initial unset').split(' '));
 
+// Inter stands in for a design font the preview can't find (not installed and
+// not on Google Fonts), instead of the browser's default serif or system font.
+const FALLBACK_FONT = 'Inter';
+
+// Notes the font a style uses, and returns its font stack with Inter right
+// after the design's font (or nothing, to leave the style as it is).
 function noteFont(fonts, style, vars) {
   let family = style.fontFamily;
   if (typeof family !== 'string') return;
   family = family.replace(/var\((--[\w-]+)\)/g, (all, name) => (typeof vars[name] === 'string' ? vars[name] : all));
-  const first = family.split(',')[0].trim().replace(/^["']|["']$/g, '');
-  if (!first || !/^[A-Za-z0-9][A-Za-z0-9 \-]{0,60}$/.test(first)) return;
+  const stack = family.split(',').map((part) => part.trim());
+  const first = stack[0].replace(/^["']|["']$/g, '');
+  if (!first || !/^[\p{L}\p{N}][\p{L}\p{N} \-]{0,60}$/u.test(first)) return;
   const slug = first.toLowerCase().replace(/\s+/g, '-');
   if (SYSTEM_FONTS.has(slug)) return;
+  const fallback = slug !== FALLBACK_FONT.toLowerCase()
+    && !stack.some((part) => part.replace(/^["']|["']$/g, '').toLowerCase() === FALLBACK_FONT.toLowerCase());
   if (!fonts.has(slug) && fonts.size >= MAX_FONTS) return;
   const weight = { normal: 400, bold: 700 }[style.fontWeight] ?? Number(style.fontWeight ?? 400);
   const variant = `${Number.isInteger(weight) && weight >= 100 && weight <= 900 ? weight : 400}${style.fontStyle === 'italic' ? 'i' : ''}`;
-  (fonts.get(slug) ?? fonts.set(slug, new Set()).get(slug)).add(variant);
+  (fonts.get(slug) ?? fonts.set(slug, { name: first, variants: new Set() }).get(slug)).variants.add(variant);
+  return fallback ? [stack[0], `"${FALLBACK_FONT}"`, ...stack.slice(1)].join(', ') : undefined;
 }
 
-// One stylesheet for every family: family=geist:400,700|jetbrains-mono:400i
-function fontLink(fonts) {
-  if (!fonts.size) return '';
-  const families = [...fonts].sort(([a], [b]) => a.localeCompare(b))
-    .map(([slug, variants]) => `${slug}:${[...variants].sort().join(',')}`).join('|');
-  return `<link rel="stylesheet" href="${FONT_HOST}/css?family=${encodeURIComponent(families).replace(/%3A/g, ':').replace(/%2C/g, ',')}&display=swap">`;
+const cssString = (text) => JSON.stringify(text).replace(/</g, '\\3C ');
+
+// Fonts installed on this computer come from the helper, as @font-face rules
+// with the closest installed weight for each one the frame uses. The rest come
+// from Bunny in one stylesheet (family=geist:400,700|jetbrains-mono:400i). Bunny
+// only has weights in hundreds, so 450 asks for 400 and 500.
+function fontLink(fonts, local) {
+  const faces = new Map(); // path -> face, from installed fonts
+  const remote = [];
+  // Design fonts that aren't installed may not be on Google Fonts either:
+  // load Inter at their weights, as the fallback the stacks name.
+  const all = new Map([...fonts].map(([slug, entry]) => [slug, { name: entry.name, variants: new Set(entry.variants) }]));
+  const fallbackSlug = FALLBACK_FONT.toLowerCase();
+  for (const [slug, { name, variants }] of fonts) {
+    if (slug === fallbackSlug || local?.lookup(name)?.length) continue;
+    const entry = all.get(fallbackSlug) ?? all.set(fallbackSlug, { name: FALLBACK_FONT, variants: new Set() }).get(fallbackSlug);
+    for (const variant of variants) entry.variants.add(variant);
+  }
+  for (const [slug, { name, variants }] of [...all].sort(([a], [b]) => a.localeCompare(b))) {
+    const installed = local?.lookup(name);
+    if (installed?.length) {
+      for (const variant of variants) {
+        const face = closestFace(installed, Number.parseInt(variant, 10), variant.endsWith('i'));
+        if (face) faces.set(face.path, face);
+      }
+      continue;
+    }
+    const weights = new Set();
+    for (const variant of variants) {
+      const weight = Number.parseInt(variant, 10);
+      const italic = variant.endsWith('i') ? 'i' : '';
+      for (const near of new Set([Math.floor(weight / 100) * 100, Math.ceil(weight / 100) * 100])) {
+        weights.add(`${Math.min(900, Math.max(100, near))}${italic}`);
+      }
+    }
+    // Bunny's names are plain letters: a family like "Söhne" isn't there.
+    if (/^[a-z0-9-]+$/.test(slug)) remote.push(`${slug}:${[...weights].sort().join(',')}`);
+  }
+  let head = '';
+  if (faces.size) {
+    head += '<style>' + [...faces.values()].map((face) => {
+      const [low, high] = face.weights;
+      return `@font-face{font-family:${cssString(face.family)};src:url(${cssString(local.url(face))}) format("${face.format}");`
+        + `font-weight:${low === high ? low : `${low} ${high}`};font-style:${face.italic ? 'italic' : 'normal'};font-display:swap}`;
+    }).join('') + '</style>';
+  }
+  if (remote.length) {
+    head += `<link rel="stylesheet" href="${FONT_HOST}/css?family=${encodeURIComponent(remote.join('|')).replace(/%3A/g, ':').replace(/%2C/g, ',')}&display=swap">`;
+  }
+  return { head, local: faces.size > 0, remote: remote.length > 0 };
 }
 
 // Splits Paper's import header from the JSX. Returns the JSX source and the
@@ -253,7 +310,10 @@ function element(node, layout) {
     }
     props['data-preview-root'] = '';
   }
-  if (props.style) noteFont(layout.fonts, props.style, layout.vars);
+  if (props.style) {
+    const stack = noteFont(layout.fonts, props.style, layout.vars);
+    if (stack) props.style.fontFamily = stack;
+  }
   const role = layout.roles.get(node);
   if (role) props['data-mirror-layout'] = role;
   if (['img', 'br', 'hr', 'input', 'textarea'].includes(tag)) return createElement(tag, props);
@@ -363,7 +423,7 @@ function canReflow(root) {
   return style.flexWrap === 'wrap' || !children.some(fixed);
 }
 
-function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, runtimeHash = null }) {
+function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, runtimeHash = null, localFonts = null }) {
   if (!['JSXElement', 'JSXFragment'].includes(ast.type)) throw new Error('Paper export is not static JSX');
   // The shell around the frame: the file's tokens as CSS variables, plus the frame's size.
   const shellStyle = Object.create(null);
@@ -392,9 +452,10 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit, 'data-mirror-width': Number.isFinite(width) ? Math.round(width) : undefined }) }, element(ast, layout)));
   // The page inlines the shader runtime; the frame allows it by its hash only.
   const runtime = layout.shaderCount > 0 && /^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '');
-  const fonts = fontLink(layout.fonts);
+  const fonts = fontLink(layout.fonts, localFonts);
+  const fontSources = [fonts.remote && FONT_HOST, fonts.local && localFonts.origin].filter(Boolean).join(' ');
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}${runtime ? ' ' + runtimeHash : ''}; style-src 'unsafe-inline'${fonts ? ' ' + FONT_HOST : ''}; ${fonts ? `font-src ${FONT_HOST}; ` : ''}img-src ${IMAGE_SOURCES}; base-uri 'none'; form-action 'none'">${fonts}
+<meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}${runtime ? ' ' + runtimeHash : ''}; style-src 'unsafe-inline'${fonts.remote ? ' ' + FONT_HOST : ''}; ${fontSources ? `font-src ${fontSources}; ` : ''}img-src ${IMAGE_SOURCES}; base-uri 'none'; form-action 'none'">${fonts.head}
 <style>
 html,body{margin:0;padding:0}${pageBackground ? `\nhtml{background:${pageBackground}}` : ''}
 *,*::before,*::after{box-sizing:border-box}

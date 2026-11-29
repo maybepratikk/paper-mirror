@@ -177,7 +177,14 @@ Run this before a release. Note which of these you could check.
 
 ### Fonts
 
-The renderer collects each font family, weight and italic the frame uses (including fonts set through design tokens) and adds one stylesheet from [Bunny Fonts](https://fonts.bunny.net), the Google Fonts catalogue served without logging visitors. Unknown families and weights are skipped, and system or generic fonts aren't loaded. The frame CSP and both page CSPs allow `fonts.bunny.net` for styles and fonts only. It costs no Paper calls. Fonts that aren't in that catalogue (custom or paid fonts) fall back to the next font in the stack.
+The renderer collects each font family, weight and italic the frame uses (including fonts set through design tokens). Paper itself uses fonts installed on the user's machine and Google Fonts, so the preview does the same:
+
+- **Installed fonts** (`bridge/fonts.mjs`): the helper reads the font folders (macOS: `~/Library/Fonts`, `/Library/Fonts`, `/System/Library/Fonts`; Windows: `%WINDIR%\Fonts` and the per-user folder), taking each `.ttf`/`.otf` file's family, weight, width, style and variable weight range from its `name`, `OS/2` and `fvar` tables. For each weight a frame uses it picks the closest face (normal width first) and adds an `@font-face` rule. The files are served at `/fonts/<key>/<id>`: the key is random at every start and the id is only issued for faces a preview uses, so other websites can't probe installed fonts. The route allows the preview frame's `null` origin and your site, and nothing else.
+- **Everything else** comes from [Bunny Fonts](https://fonts.bunny.net), the Google Fonts catalogue served without logging visitors, in one stylesheet. Bunny only has weights in hundreds, so 450 asks for 400 and 500.
+
+**Fallback:** every design font that isn't a system font gets `"Inter"` inserted right after it in its stack, and Inter is loaded (installed copy first, else Bunny) at the weights of design fonts that aren't installed. A font that's neither installed nor on Bunny then shows in Inter, not the browser's default serif. Family names may use any letters (like Söhne); only plain-letter names are requested from Bunny.
+
+System and generic fonts aren't loaded. The frame CSP allows exactly the font sources it uses; both page CSPs allow `fonts.bunny.net` and the helper for fonts. It costs no Paper calls.
 
 ### Paper's agent indicators
 

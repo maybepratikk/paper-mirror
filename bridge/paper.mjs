@@ -102,8 +102,9 @@ export class ClosedError extends Error {}
 export class PaperError extends Error {}
 
 export class PaperClient {
-  constructor(canRead = () => true, { onCall = () => {}, runtimeHash = null, paperCli = findPaperCli() } = {}) {
+  constructor(canRead = () => true, { onCall = () => {}, runtimeHash = null, paperCli = findPaperCli(), fonts = null } = {}) {
     this.canRead = canRead;
+    this.fonts = fonts; // installed fonts the helper serves: { prepare, lookup, url, origin }
     this.onCall = onCall;
     this.runtimeHash = runtimeHash;
     this.#stdio = paperCli ? new StdioTransport(paperCli) : null;
@@ -227,7 +228,8 @@ export class PaperClient {
   async render({ fileId, nodeId, width, height, tokens = [] }) {
     const [, jsx] = await this.#tool('get_jsx', { fileId, nodeId, includeNodeIds: true, format: 'inline-styles' });
     const text = jsx?.text;
-    const options = { runtimeHash: this.runtimeHash, shots: new Map() };
+    await this.fonts?.prepare().catch(() => {});
+    const options = { runtimeHash: this.runtimeHash, shots: new Map(), localFonts: this.fonts };
     let result;
     try {
       result = renderFrameDetailed(text, { width, height }, tokens, options);

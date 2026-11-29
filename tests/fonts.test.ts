@@ -14,7 +14,7 @@ describe('fonts in the preview', () => {
   it('loads the fonts the frame uses, with their weights and italics, in one stylesheet', () => {
     const html = renderFrame(frame, { width: 390, height: 300 }, tokens);
     const link = /<link rel="stylesheet" href="([^"]+)">/.exec(html)?.[1];
-    expect(link).toBe('https://fonts.bunny.net/css?family=geist:400,700i%7Cinstrument-serif:400%7Cjetbrains-mono:500&display=swap');
+    expect(link).toBe('https://fonts.bunny.net/css?family=geist:400,700i%7Cinstrument-serif:400%7Cinter:400,500,700i%7Cjetbrains-mono:500&display=swap');
   });
 
   it('allows only the font host in the frame policy', () => {

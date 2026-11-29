@@ -133,7 +133,7 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 4. Images are kept only if they come from Paper's own file storage (`app.paper.design/file-assets/`) or are inline `data:image` images. Links are kept only for in-document SVG references (`#gradient`).
 5. Your file's design tokens become CSS variables, so `var(--color-text)` works.
 6. Paper shaders become placeholders with their settings as plain data. The page fills them with Paper's own open-source shader package (`@paper-design/shaders-react`), shipped with your site as `/shader-runtime.js`. Layers the preview can't draw are replaced by Paper's screenshot of them.
-7. Fonts the frame uses are loaded from [Bunny Fonts](https://fonts.bunny.net) (the Google Fonts catalogue, without visitor logging).
+7. Fonts the frame uses are loaded the way Paper finds them: fonts installed on your computer come from the helper, and the rest from [Bunny Fonts](https://fonts.bunny.net) (the Google Fonts catalogue, without visitor logging).
 8. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images and fonts, and no scripts except a tiny known key script and, for frames with shaders, the shader runtime (allowed by its exact hash).
 9. The page is shown in a **sandboxed iframe**, which can't reach the mirror page, your cookies, or the helper.
 
@@ -202,7 +202,7 @@ Only one helper can use port 47831.
 
 ## Limits
 
-- **Fonts:** fonts from the Google Fonts catalogue are loaded. Custom or paid fonts fall back to the next font in the design's list, unless they're installed on the viewing device.
+- **Fonts:** fonts installed on the computer running the helper (including custom and paid fonts) and fonts from the Google Fonts catalogue are loaded, like in Paper. Bunny only has weights in hundreds, so an in-between weight such as 450 of a Google font shows as the nearest one. Font collections (`.ttc`) can't be loaded by browsers; system fonts in them still show by name on the same computer. A font that is neither installed nor in the catalogue shows in Inter instead.
 - **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver, colour-only edits show when you come back to the tab or press <kbd>R</kbd>.
 - **Screenshots:** layers shown as screenshots are images (not selectable text), and Paper can only capture frames on the page that's open in Paper.
 - **Frame size:** Paper exports over 4 MB are refused.
