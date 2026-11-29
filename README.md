@@ -11,7 +11,7 @@ Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML 
 
 - **Free and open source.** Run it from npm, or host your own copy on Vercel's free plan.
 - **No accounts.** No sign-up and no login. Your designs stay between Paper and your browser.
-- **No app to download.** `npx paper-mirror`, or one line in Terminal or PowerShell, sets it up on Mac or Windows.
+- **No app to download.** `npx pmirror`, or one line in Terminal or PowerShell, sets it up on Mac or Windows.
 - **Only reads Paper while you're looking.** Close the tab and it stops.
 - **Easy on Paper's free plan.** Saver mode spends about one Paper call per update you see. ([why it matters](docs/getting-started.md#saver-and-live))
 
@@ -40,7 +40,7 @@ Paper only shares designs with programs running on your computer, and it blocks 
 If you have Node.js 22 or newer:
 
 ```bash
-npx paper-mirror
+npx pmirror
 ```
 
 Your browser opens `http://localhost:47831`. Select a frame in Paper and the preview appears. It runs until you close the terminal.
@@ -48,10 +48,10 @@ Your browser opens `http://localhost:47831`. Select a frame in Paper and the pre
 To have it start by itself when you log in, so you can pin `localhost:47831` and never open a terminal again:
 
 ```bash
-npx paper-mirror install
+npx pmirror install
 ```
 
-Remove it with `npx paper-mirror uninstall`. Installed helpers update themselves from npm.
+Remove it with `npx pmirror uninstall`. Installed helpers update themselves from npm. (The package used to be called `paper-mirror`. Helpers installed under that name switch to `pmirror` by themselves.)
 
 ### Your own copy on Vercel
 
@@ -117,8 +117,8 @@ Paper Mirror is new. Here is what has been tested:
 | | Status |
 |---|---|
 | Desktop preview with real Paper | Tested |
-| `npx paper-mirror` on macOS | Tested |
-| `npx paper-mirror install` across a restart, and updates from npm | **Not yet tested** |
+| `npx pmirror` on macOS | Tested |
+| `npx pmirror install` across a restart, and updates from npm | **Not yet tested** |
 | "Just this time" on macOS, including the private Node.js download | Tested |
 | Helper self-update and launcher restart on macOS | Tested |
 | macOS login item across a real restart | Tested |
@@ -145,3 +145,5 @@ See [Development](docs/development.md).
 ## Disclaimer
 
 Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers. "Paper" is used only to describe what this tool works with. For help with Paper itself, contact Paper directly.
+
+Paper Mirror is also not related to [`@adrianmg/paper-mirror`](https://www.npmjs.com/package/@adrianmg/paper-mirror), a separate project for previewing Paper designs on phones. To avoid confusion, this project's npm package and command are called `pmirror`.

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Watcher, frameFromSelection } from '../bridge/watcher.mjs';
-import { LimitError } from '../bridge/paper.mjs';
+import { ClosedError, LimitError } from '../bridge/paper.mjs';
 
 afterEach(() => vi.useRealTimers());
 
@@ -17,6 +17,7 @@ function fakePaper() {
     async basicInfo() {
       calls.push('basic');
       if (state.closed) throw new Error('fetch failed');
+      if (state.noFile) throw new ClosedError('Open a Paper file to use this tool.');
       return {
         fileId: 'file', pageId: 'p1', tokenHash: 't', nodeCount: state.nodeCount, tokens: [],
         artboards: [
@@ -27,6 +28,7 @@ function fakePaper() {
     },
     async selection() {
       calls.push('selection');
+      if (state.noFile) throw new ClosedError('Open a Paper file to use this tool.');
       if (state.limit) throw new LimitError('Weekly MCP limit reached. It resets Monday.');
       return { fileId: 'file', selectedNodes: state.selected ? [{ id: state.selected, component: 'Frame', artboardId: null, width: 390, height: 844 }] : [] };
     },
@@ -149,6 +151,24 @@ describe('Paper closing', () => {
     expect(statuses.at(-1)).toMatchObject({ state: 'select', target: null });
     expect(watcher.frame).toBeNull();
     paper.state.closed = false;
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+  });
+});
+
+describe('No file open in Paper', () => {
+  it('shows "Select a frame", spends no counted calls while waiting, and follows once a file is open', async () => {
+    const { paper, watcher, frames, statuses } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.noFile = true;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(statuses.at(-1)).toMatchObject({ state: 'select', target: null });
+    const before = paper.metered();
+    await vi.advanceTimersByTimeAsync(minutes(2));
+    expect(paper.metered()).toBe(before);
+    paper.state.noFile = false;
     paper.state.selected = 'about';
     await vi.advanceTimersByTimeAsync(3000);
     expect(frames.at(-1)).toBe('<p>about v1</p>');

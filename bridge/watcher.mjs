@@ -1,4 +1,4 @@
-import { LimitError, PaperError } from './paper.mjs';
+import { ClosedError, LimitError, PaperError } from './paper.mjs';
 
 // Decides when to read Paper. Free calls (get_basic_info) watch for edits;
 // counted calls (get_selection, get_jsx) run only when they're likely to show
@@ -75,7 +75,6 @@ export class Watcher {
     this.timer = undefined;
     this.running = false;
     this.retryAt = 0;
-
     const cached = store?.loadFrame();
     if (cached?.target && cached.html) {
       this.target = cached.target;
@@ -126,6 +125,7 @@ export class Watcher {
       this.#stop();
       this.paused = false; // opening the link again starts a fresh live session
       this.connected = false;
+      this.paper.close?.();
     }
   }
 
@@ -198,6 +198,8 @@ export class Watcher {
       if (!this.frame) this.#set('waiting');
       await this.#probe();
     }
+    // Paper had no file open: only the free check runs until one is open again.
+    if (this.closed) { await this.#probe(); this.closed = false; }
     const now = Date.now();
     const visible = this.visible;
 
@@ -228,11 +230,19 @@ export class Watcher {
   // go back to "Select a frame", and follow the selection once Paper is back.
   #paperClosed() {
     if (this.target || this.frame) this.#setTarget(null);
+    this.closed = true;
     this.followPending = true;
   }
 
   #failed(error) {
     if (!this.active) return;
+    if (error instanceof ClosedError) {
+      // No file open in Paper: same as Paper being closed. Check again shortly.
+      this.#paperClosed();
+      this.retryAt = Date.now() + 2000;
+      this.#set('select');
+      return;
+    }
     if (error instanceof LimitError) {
       this.limitUntil = Date.now() + LIMIT_RETRY;
       this.mode = 'saver';

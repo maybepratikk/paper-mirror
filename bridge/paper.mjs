@@ -1,7 +1,86 @@
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { renderFrameDetailed, renderScreenshot } from './render.mjs';
 
+// Paper's documented way in: the `paper mcp` stdio relay that Paper Desktop
+// installs. Older Paper versions only have the local HTTP endpoint, which Paper
+// still serves while a file is open, so that's the fallback.
 const endpoint = 'http://127.0.0.1:29979/mcp';
+const TIMEOUT = 15_000;
+
+export function findPaperCli({ env = process.env, home = homedir(), platform = process.platform } = {}) {
+  if (env.PAPER_MIRROR_PAPER_CLI) return env.PAPER_MIRROR_PAPER_CLI;
+  const candidates = platform === 'win32'
+    ? [join(home, '.paper', 'bin', 'paper.exe'), env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Paper', 'bin', 'paper.exe')]
+    : [join(home, '.paper', 'bin', 'paper'), '/usr/local/bin/paper', '/opt/homebrew/bin/paper'];
+  return candidates.find((path) => path && existsSync(path)) ?? null;
+}
+
+// JSON-RPC over the relay's stdin and stdout, one message per line.
+class StdioTransport {
+  constructor(command) {
+    this.command = command;
+    this.pending = new Map();
+    this.child = null;
+  }
+
+  start() {
+    this.close();
+    const child = spawn(this.command, ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    this.child = child;
+    let buffer = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      for (let end; (end = buffer.indexOf('\n')) >= 0;) {
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 1);
+        if (!line) continue;
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        const waiting = this.pending.get(message.id);
+        if (waiting) { this.pending.delete(message.id); waiting.resolve(message); }
+      }
+    });
+    const fail = () => {
+      if (this.child !== child) return;
+      this.child = null;
+      for (const waiting of this.pending.values()) waiting.reject(new Error('Paper API unavailable'));
+      this.pending.clear();
+    };
+    child.on('exit', fail);
+    child.on('error', fail);
+    child.stdin.on('error', fail);
+  }
+
+  close() {
+    const child = this.child;
+    this.child = null;
+    child?.kill();
+    for (const waiting of this.pending.values()) waiting.reject(new Error('Paper API unavailable'));
+    this.pending.clear();
+  }
+
+  send(message) {
+    if (!this.child) return Promise.reject(new Error('Paper API unavailable'));
+    this.child.stdin.write(JSON.stringify(message) + '\n');
+    if (message.id === undefined) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(message.id);
+        reject(new Error('Paper API unavailable'));
+      }, TIMEOUT);
+      timer.unref?.();
+      this.pending.set(message.id, {
+        resolve: (value) => { clearTimeout(timer); resolve(value); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      });
+    });
+  }
+}
 // Layers the preview can't draw are shown as Paper screenshots. Each costs a
 // counted call, so there's a cap per frame and they're reused until that
 // layer's JSX changes.
@@ -17,15 +96,19 @@ const FREE_TOOLS = new Set(['get_basic_info']);
 // Paper refused the call because the weekly allowance is used up. Refused calls
 // are not counted.
 export class LimitError extends Error {}
+// Paper is running but has no design file open.
+export class ClosedError extends Error {}
 // Paper answered with an error it explains (no edit access, file closed, ...).
 export class PaperError extends Error {}
 
 export class PaperClient {
-  constructor(canRead = () => true, { onCall = () => {}, runtimeHash = null } = {}) {
+  constructor(canRead = () => true, { onCall = () => {}, runtimeHash = null, paperCli = findPaperCli() } = {}) {
     this.canRead = canRead;
     this.onCall = onCall;
     this.runtimeHash = runtimeHash;
+    this.#stdio = paperCli ? new StdioTransport(paperCli) : null;
   }
+  #stdio;
   #shots = new Map(); // key -> a layer's data URL, or a whole-frame screenshot page
   #session;
   #protocol;
@@ -33,14 +116,17 @@ export class PaperClient {
 
   async #request(method, params, notification = false) {
     if (!this.canRead()) throw new Error('Preview paused');
+    const message = { jsonrpc: '2.0', method, params, ...(notification ? {} : { id: ++this.#id }) };
+    if (this.#stdio) {
+      const payload = await this.#stdio.send(message);
+      return notification ? undefined : this.#result(payload);
+    }
     const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
     if (this.#session) headers['Mcp-Session-Id'] = this.#session;
     if (this.#protocol) headers['MCP-Protocol-Version'] = this.#protocol;
     const response = await fetch(endpoint, {
       method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(8000),
-      body: JSON.stringify({
-        jsonrpc: '2.0', method, params, ...(notification ? {} : { id: ++this.#id }),
-      }),
+      body: JSON.stringify(message),
     });
     if (!response.ok) throw new Error('Paper API unavailable');
     this.#session = response.headers.get('Mcp-Session-Id') ?? this.#session;
@@ -49,23 +135,32 @@ export class PaperClient {
     const payload = response.headers.get('content-type')?.includes('text/event-stream')
       ? body.split(/\r?\n\r?\n/).map((event) => event.split(/\r?\n/)
         .filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trimStart()).join('\n'))
-        .filter(Boolean).map((data) => JSON.parse(data)).find((message) => message.id === this.#id)
+        .filter(Boolean).map((data) => JSON.parse(data)).find((reply) => reply.id === message.id)
       : JSON.parse(body);
+    return this.#result(payload);
+  }
+
+  #result(payload) {
     if (!payload || payload.error) throw new Error('Paper request unavailable');
     if (payload.result?.isError) {
       const text = payload.result.content?.map((item) => item.text).filter(Boolean).at(-1) ?? '';
       if (/MCP limit reached/i.test(text)) throw new LimitError(text);
+      if (/Open a Paper file/i.test(text)) throw new ClosedError(text);
       throw new PaperError(text || 'Paper request unavailable');
     }
     return payload.result;
   }
 
+  // Stops the relay while no tab is open. connect() starts it again.
+  close() { this.#stdio?.close(); }
+
   async connect() {
+    this.#stdio?.start();
     this.#session = undefined;
     this.#protocol = undefined;
     const result = await this.#request('initialize', {
       protocolVersion: '2025-03-26', capabilities: {},
-      clientInfo: { name: 'Paper Mirror', version: '0.3.0' },
+      clientInfo: { name: 'Paper Mirror', version: typeof PAPER_MIRROR_VERSION === 'string' ? PAPER_MIRROR_VERSION : 'dev' },
     });
     this.#protocol = result.protocolVersion;
     await this.#request('notifications/initialized', {}, true);

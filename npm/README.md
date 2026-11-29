@@ -11,19 +11,19 @@ Select a frame in Paper Desktop, and Paper Mirror shows it in your browser as re
 Try it (runs until you close the terminal):
 
 ```bash
-npx paper-mirror
+npx pmirror
 ```
 
 Install it to start by itself when you log in, then pin `http://localhost:47831` in your browser:
 
 ```bash
-npx paper-mirror install
+npx pmirror install
 ```
 
 Remove it:
 
 ```bash
-npx paper-mirror uninstall
+npx pmirror uninstall
 ```
 
 Needs Node.js 22 or newer, on macOS or Windows. No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https://github.com/maybepratikk/paper-mirror#readme).
@@ -39,6 +39,6 @@ Details: [Security](https://github.com/maybepratikk/paper-mirror/blob/main/docs/
 
 ## Disclaimer
 
-Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers.
+Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers. It's also not related to `@adrianmg/paper-mirror`, a separate project.
 
 MIT licensed. Bundled libraries keep their own licences, listed in `THIRD-PARTY-NOTICES.txt`.

@@ -16,13 +16,15 @@ flowchart LR
 - **Your mirror tab** shows the frame.
 - **Your Vercel site** serves the mirror page, the helper and the install scripts. Your frames never go to it.
 
-Installed from npm (`npx paper-mirror`), there's no Vercel site: the helper serves the mirror page itself at `http://localhost:47831` and comes from the [`paper-mirror`](https://www.npmjs.com/package/paper-mirror) package. Everything else on this page is the same.
+Installed from npm (`npx pmirror`), there's no Vercel site: the helper serves the mirror page itself at `http://localhost:47831` and comes from the [`pmirror`](https://www.npmjs.com/package/pmirror) package. Everything else on this page is the same.
 
 ## Why a helper is needed
 
 Paper's MCP server deliberately rejects requests that come from web pages. Any request carrying a browser `Origin` header gets `403 Browser requests not allowed`. That's a good protection: without it, any website you visit could read your design files.
 
 It also means a website, including your mirror site, can't read from Paper directly, and Vercel's servers can't reach your computer at all. So something has to run on your computer. That's the helper: one JavaScript file (`bridge.mjs`, about 1 MB) run by Node.js.
+
+The helper connects to Paper the way Paper documents for agents: through the `paper mcp` command that Paper Desktop installs (`~/.paper/bin/paper`). Older versions of Paper Desktop don't have it, so the helper then uses Paper's earlier local address, `http://127.0.0.1:29979/mcp`, which Paper still serves while a file is open.
 
 ## The parts
 
@@ -150,9 +152,9 @@ This is a best-effort reading of the layout, not a full responsive design. Check
 
 The npm package is the same single file, `bridge.mjs`, with no dependencies.
 
-- `npx paper-mirror` starts it with no site. It then answers only its own page at `localhost:47831` and opens that page in your browser.
-- `npx paper-mirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command.
-- `npx paper-mirror uninstall` runs the folder's uninstaller.
+- `npx pmirror` starts it with no site. It then answers only its own page at `localhost:47831` and opens that page in your browser.
+- `npx pmirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command.
+- `npx pmirror uninstall` runs the folder's uninstaller.
 
 ### The one-line scripts
 
@@ -184,7 +186,7 @@ The Mac script wraps everything in a function that runs only on its last line, s
 
 ### Updates
 
-**npm installs:** the launcher runs `npm pack paper-mirror@latest` at each start, which downloads the package and checks it against the registry's integrity hash, then takes `bridge.mjs` out of it. While running, the helper asks the npm registry for the latest version every 6 hours and restarts to update the same way as below.
+**npm installs:** the launcher runs `npm pack pmirror@latest` at each start, which downloads the package and checks it against the registry's integrity hash, then takes `bridge.mjs` out of it. While running, the helper asks the npm registry for the latest version every 6 hours and restarts to update the same way as below.
 
 **Vercel installs:** the launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
 

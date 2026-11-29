@@ -38,7 +38,7 @@ The helper was running and then went away: its terminal window was closed, it cr
 **Nothing usable is selected.** Click a frame or artboard in Paper's canvas or layers panel. Selecting a layer inside a frame works too. Selecting several things at once doesn't.
 
 **Or the helper can't reach Paper.** The mirror also shows this page while Paper is closed, so it never shows a frame from a file that isn't open. When Paper is back, it shows your selection by itself. If it doesn't:
-- Make sure **Paper Desktop** (not the web app) is open with a design file.
+- Make sure **Paper Desktop** (not the web app) is open with a design file. Keep Paper Desktop up to date: it installs the `paper` command the helper connects through.
 - Paper's local MCP server needs to be available. If you've turned it off, turn it back on (see Paper's documentation).
 - Quit and reopen Paper. The helper reconnects by itself.
 
@@ -83,16 +83,17 @@ Paper answered, but the export failed or wasn't static markup.
 
 ## npx: "could not determine executable to run"
 
-- **You're inside a copy of this repository.** Its own `package.json` is also named `paper-mirror`, so npx looks there. Run `cd ~` first.
-- **npx cached an old or placeholder version.** Run `npx paper-mirror@latest`. If it still fails, clear npx's cache with `rm -rf ~/.npm/_npx` and try again.
+- **npx cached an old or placeholder version.** Run `npx pmirror@latest`. If it still fails, clear npx's cache with `rm -rf ~/.npm/_npx` and try again.
+
+**Used `npx paper-mirror` before?** The package is now called `pmirror`. Use `npx pmirror`. An installed helper switches over by itself.
 
 ## The localhost page stops when I close the terminal
 
-That's "just this time". Run `npx paper-mirror install` to keep the helper running and start it at login.
+That's "just this time". Run `npx pmirror install` to keep the helper running and start it at login.
 
 ## Port 47831 is in use
 
-"Paper Mirror is already running for a different setup" means a helper is running for a Vercel site while you started one from npm (or the other way round). Only one can run. Uninstall the one you don't want (`npx paper-mirror uninstall` removes either), then start again.
+"Paper Mirror is already running for a different setup" means a helper is running for a Vercel site while you started one from npm (or the other way round). Only one can run. Uninstall the one you don't want (`npx pmirror uninstall` removes either), then start again.
 
 "Port 47831 is used by another app" means another program is using the port. That's very likely an older Paper Mirror (for example the earlier menu bar app) or a second copy. Quit it and try again.
 

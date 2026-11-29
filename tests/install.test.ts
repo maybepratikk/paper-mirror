@@ -60,12 +60,12 @@ describe('install at login', () => {
 
   it("updates npm installs from npm, with no site", () => {
     const mac = macFiles({ site: null, dir: "/Users/a/.paper-mirror", node: "/x/node", home: "/Users/a", npmCli: "/x/npm-cli.js" }).launcherScript;
-    expect(mac).toContain("pack paper-mirror@latest");
+    expect(mac).toContain("pack pmirror@latest");
     expect(mac).toContain(`"\$NODE" bridge.mjs --background`);
     expect(mac).not.toContain("--site");
     expect(mac).not.toContain("curl");
     const win = windowsFiles({ site: null, dir: "C:\\pm", node: "C:\\pm\\node.exe", npmCli: "C:\\npm-cli.js" }).launcherScript;
-    expect(win).toContain("pack paper-mirror@latest");
+    expect(win).toContain("pack pmirror@latest");
     expect(win).not.toContain("--site");
   });
 });

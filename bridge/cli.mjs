@@ -2,7 +2,7 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createBridge, PORT } from './service.mjs';
@@ -22,7 +22,7 @@ const { values, positionals } = parseArgs({
 });
 const command = positionals[0];
 if (command && !['install', 'uninstall'].includes(command)) {
-  console.log(`Unknown command "${command}". Run paper-mirror, paper-mirror install or paper-mirror uninstall.`);
+  console.log(`Unknown command "${command}". Run pmirror, pmirror install or pmirror uninstall.`);
   process.exit(1);
 }
 
@@ -41,6 +41,19 @@ function openBrowser(url) {
     : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
     : ['xdg-open', [url]];
   execFile(cmd, args, { windowsHide: true }, () => {});
+}
+
+// The npm package was renamed from paper-mirror to pmirror. Login items
+// installed before that fetch paper-mirror@latest at each start: point them
+// at pmirror. It takes effect at the next start or update.
+async function renameNpmLauncher() {
+  const launcher = join(defaultDataDir(), process.platform === 'win32' ? 'launcher.ps1' : 'Paper Mirror Helper');
+  try {
+    const script = await readFile(launcher, 'utf8');
+    if (!script.includes('pack paper-mirror@latest')) return;
+    await writeFile(launcher, script.replaceAll('pack paper-mirror@latest', 'pack pmirror@latest'));
+    say('Updates now come from the pmirror package (Paper Mirror was renamed on npm).');
+  } catch { /* Not installed from npm. */ }
 }
 
 // npm's own CLI next to this Node.js, so the login item can fetch updates
@@ -75,13 +88,13 @@ if (command === 'install' && local) {
     if (process.platform === 'darwin') say('  macOS may show a "Background Items Added" notice. That is the helper.');
     if (result.method === 'startup') say('  It was added to your Startup folder.');
     say('');
-    say('  To remove it later, run: npx paper-mirror uninstall');
+    say('  To remove it later, run: npx pmirror uninstall');
     say('');
     if (!values['no-open']) setTimeout(() => openBrowser(LOCAL_URL), 1500);
     setTimeout(() => process.exit(0), 2000);
   } catch (error) {
     say(`Couldn't set Paper Mirror to start at login: ${error.message}`);
-    say('You can still run it for this session: npx paper-mirror');
+    say('You can still run it for this session: npx pmirror');
     process.exit(1);
   }
 } else {
@@ -116,6 +129,8 @@ if (values.install || command === 'install') {
     process.exit(1);
   }
 }
+
+if (values.background && local) await renameNpmLauncher();
 
 let bridge;
 try {
@@ -163,7 +178,7 @@ function scheduleUpdateCheck(delay = UPDATE_CHECK_MS) {
     try {
       if (local) {
         // npm installs: restart when npm has a newer version; the launcher fetches it.
-        const response = await fetch('https://registry.npmjs.org/paper-mirror/latest', { signal: AbortSignal.timeout(30_000) });
+        const response = await fetch('https://registry.npmjs.org/pmirror/latest', { signal: AbortSignal.timeout(30_000) });
         if (!response.ok) throw new Error('npm unavailable');
         const { version: latest } = await response.json();
         if (latest && latest !== version && version !== 'dev') {
@@ -203,7 +218,7 @@ if (values.background) {
   else if (!values['no-open']) openBrowser(LOCAL_URL);
   say('');
   say('  Closing this window stops it. Paper is only read while a preview tab is open.');
-  if (local) say('  To keep it running and start it at login, run: npx paper-mirror install');
+  if (local) say('  To keep it running and start it at login, run: npx pmirror install');
   say('  Press Ctrl+C to stop.');
   say('');
 }

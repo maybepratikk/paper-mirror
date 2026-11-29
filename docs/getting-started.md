@@ -19,7 +19,7 @@ You need [Paper Desktop](https://paper.design), [Node.js](https://nodejs.org) 22
 **Try it.** In Terminal (Mac) or PowerShell (Windows):
 
 ```bash
-npx paper-mirror
+npx pmirror
 ```
 
 Your browser opens `http://localhost:47831`. Open a file in Paper and select a frame. The helper runs until you close the terminal window.
@@ -27,7 +27,7 @@ Your browser opens `http://localhost:47831`. Open a file in Paper and select a f
 **Keep it running.** To have the helper start by itself whenever you log in:
 
 ```bash
-npx paper-mirror install
+npx pmirror install
 ```
 
 Then pin or bookmark `http://localhost:47831`. You won't need the terminal again. macOS may show a "Background Items Added" notice: that's the helper.
@@ -35,12 +35,10 @@ Then pin or bookmark `http://localhost:47831`. You won't need the terminal again
 **Remove it:**
 
 ```bash
-npx paper-mirror uninstall
+npx pmirror uninstall
 ```
 
 Installed this way, the helper updates itself from npm when it starts and every 6 hours (never while a mirror tab is open). Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
-
-> Run `npx` from any folder except a copy of this repository. Inside it, npx finds the repository's own `package.json` instead of the published package.
 
 The rest of this guide sets up your own copy on Vercel.
 
@@ -199,7 +197,7 @@ On Windows, sign out and back in, or restart.
 
 ## Removing the helper
 
-Installed from npm? Run `npx paper-mirror uninstall`. It runs the same uninstaller as the lines below.
+Installed from npm? Run `npx pmirror uninstall`. It runs the same uninstaller as the lines below.
 
 The setup page has these lines under **Remove the helper**. Each one stops the helper, removes the login item, and deletes the helper's folder, including its copy of Node.js.
 

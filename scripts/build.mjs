@@ -98,7 +98,7 @@ export async function buildAll({ quiet = false } = {}) {
   // bridge.mjs runs away from the site (and embeds the shader runtime), so it carries the notices too.
   await appendFile(at('web/dist/bridge.mjs'), `\n/*\n${notices.replaceAll('*/', '* /')}*/\n`);
 
-  // The npm package (npx paper-mirror): the same single-file helper, with no
+  // The npm package (npx pmirror): the same single-file helper, with no
   // dependencies. Publish it with: npm publish web/dist/npm
   const npm = at('web/dist/npm/');
   await mkdir(npm, { recursive: true });
@@ -106,18 +106,42 @@ export async function buildAll({ quiet = false } = {}) {
   await copyFile(at('LICENSE'), npm + 'LICENSE');
   await copyFile(at('web/dist/THIRD-PARTY-NOTICES.txt'), npm + 'THIRD-PARTY-NOTICES.txt');
   await copyFile(at('npm/README.md'), npm + 'README.md');
-  await writeFile(npm + 'package.json', JSON.stringify({
-    name: 'paper-mirror',
+  const npmPackage = {
+    name: 'pmirror',
     version,
     description: 'See the frame you are designing in Paper as a live web page in your browser.',
     license: 'MIT',
     type: 'module',
-    bin: { 'paper-mirror': 'bridge.mjs' },
+    bin: { pmirror: 'bridge.mjs' },
     files: ['bridge.mjs', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md'],
     engines: { node: '>=22' },
     repository: { type: 'git', url: 'git+https://github.com/maybepratikk/paper-mirror.git' },
     homepage: 'https://github.com/maybepratikk/paper-mirror#readme',
-    keywords: ['paper', 'paper-design', 'design', 'preview', 'mirror', 'mcp'],
+    keywords: ['paper', 'design', 'preview', 'mirror', 'mcp'],
+  };
+  await writeFile(npm + 'package.json', JSON.stringify(npmPackage, null, 2) + '\n');
+
+  // The old package name, paper-mirror. Its last release carries this helper,
+  // which moves installed helpers over to pmirror. Publish it once with:
+  // npm publish web/dist/npm-paper-mirror, then deprecate paper-mirror.
+  const legacy = at('web/dist/npm-paper-mirror/');
+  await mkdir(legacy, { recursive: true });
+  for (const file of ['bridge.mjs', 'LICENSE', 'THIRD-PARTY-NOTICES.txt']) await copyFile(npm + file, legacy + file);
+  await writeFile(legacy + 'README.md', `# paper-mirror (renamed)
+
+This package is now **[pmirror](https://www.npmjs.com/package/pmirror)**. Use:
+
+\`\`\`bash
+npx pmirror
+\`\`\`
+
+Helpers installed with \`npx paper-mirror install\` switch to pmirror by themselves.
+`);
+  await writeFile(legacy + 'package.json', JSON.stringify({
+    ...npmPackage,
+    name: 'paper-mirror',
+    description: 'Renamed to pmirror. ' + npmPackage.description,
+    bin: { 'paper-mirror': 'bridge.mjs' },
   }, null, 2) + '\n');
 }
 

@@ -104,9 +104,18 @@ vercel.json             build settings, rewrites, headers
 1. Raise `"version"` in the root `package.json`. npm never accepts the same version twice.
 2. Commit and push.
 3. Run `npm run build`, then `npm publish web/dist/npm`. Check first with `--dry-run`: it should list 5 files.
-4. npm may take a few minutes to process a release. `npm view paper-mirror version` shows when it's live.
+4. npm may take a few minutes to process a release. `npm view pmirror version` shows when it's live.
 
-Installed npm helpers pick up the new version within 6 hours. Test with `npx paper-mirror@latest` from outside this repository.
+Installed npm helpers pick up the new version within 6 hours.
+
+### The old package name
+
+The package was first published as `paper-mirror` and renamed to `pmirror` to avoid confusion with `@adrianmg/paper-mirror`, which also installs a `paper-mirror` command. Helpers installed under the old name run `npm pack paper-mirror@latest` at each start. From 0.4.0, the helper rewrites that to `pmirror@latest` (`renameNpmLauncher` in `bridge/cli.mjs`). To reach those helpers, publish one last release under the old name, then deprecate it:
+
+1. `npm publish web/dist/npm-paper-mirror` (the build writes it with the same version and code).
+2. `npm deprecate paper-mirror "Renamed to pmirror: npx pmirror"`.
+
+After that, publish only `web/dist/npm`. Test with `npx pmirror@latest`.
 
 ## Tests
 
@@ -141,7 +150,7 @@ Run this before a release. Note which of these you could check.
 - [ ] Chrome's local network prompt, Firefox, and Safari via `localhost:47831`
 
 **Install**
-- [ ] npm: `npx paper-mirror` opens localhost, `install` survives closing the terminal and a restart, `uninstall` removes everything
+- [ ] npm: `npx pmirror` opens localhost, `install` survives closing the terminal and a restart, `uninstall` removes everything
 - [ ] macOS login item: notice shown, survives a restart, uninstall removes everything
 - [ ] Redeploy → installed helper updates (kickstart on Mac, or wait for the check)
 - [ ] Windows: scheduled task created as a standard user, survives a restart, uninstall removes everything

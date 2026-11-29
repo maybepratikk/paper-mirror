@@ -16,7 +16,7 @@ When you install Paper Mirror, you're trusting:
 6. **Paper's shader package** (`@paper-design/shaders-react`, Apache-2.0), bundled into your site at build time and pinned to an exact version. Frames with shaders run it inside the sandboxed preview, allowed by its exact hash.
 7. **The npm packages in `package-lock.json`** (React, Babel's parser, esbuild and the rest), fetched from npm at build time and pinned with integrity hashes. Babel's parser reads Paper's export inside the helper.
 
-**Installed from npm instead,** you trust the `paper-mirror` package on npm and whoever can publish it (the maintainer's npm account), in place of 1 to 3 above. Node.js is your own install. Installed helpers update from npm, so a new release reaches them within hours. Check the [package page](https://www.npmjs.com/package/paper-mirror) and its source on GitHub before installing.
+**Installed from npm instead,** you trust the `pmirror` package on npm and whoever can publish it (the maintainer's npm account), in place of 1 to 3 above. Node.js is your own install. Installed helpers update from npm, so a new release reaches them within hours. Check the [package page](https://www.npmjs.com/package/pmirror) and its source on GitHub before installing.
 
 There's no central Paper Mirror server, no account system, and no third party between you and your own deployment.
 
@@ -81,7 +81,7 @@ This keeps everyone current, but it means **whoever controls your site's address
 
 ### npm installs update from npm
 
-Helpers installed with `npx paper-mirror install` take each new release of the `paper-mirror` package. Whoever can publish that package controls the code those helpers run. To stay on a version you've reviewed, use the Vercel route with your own fork instead.
+Helpers installed with `npx pmirror install` take each new release of the `pmirror` package. Whoever can publish that package controls the code those helpers run. To stay on a version you've reviewed, use the Vercel route with your own fork instead.
 
 ### The checksum comes from the same place as Node.js
 

@@ -115,7 +115,7 @@ describe('Paper client fallback', () => {
 
   it('screenshots a layer once and reuses it until that layer changes', async () => {
     const calls = fakePaperServer(`<div id="1-0"><Mystery id="7-0" style={{ width: 10, height: 10 }} /></div>`);
-    const client = new PaperClient();
+    const client = new PaperClient(undefined, { paperCli: null });
     await client.connect();
     const first = await client.render({ fileId: 'f', nodeId: '1-0', width: 100, height: 100 });
     expect(first.html).toContain('data:image/jpeg;base64,QUJD');
@@ -127,7 +127,7 @@ describe('Paper client fallback', () => {
 
   it('shows a screenshot of the whole frame when the export cannot be rebuilt', async () => {
     const calls = fakePaperServer('export default function () { return null }');
-    const client = new PaperClient();
+    const client = new PaperClient(undefined, { paperCli: null });
     await client.connect();
     const result = await client.render({ fileId: 'f', nodeId: '1-0', width: 390, height: 844 });
     expect(result.fallback).toBe('frame');
