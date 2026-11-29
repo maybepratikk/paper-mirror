@@ -27,8 +27,7 @@ function place() {
   const area = bounds();
   toolbar.style.left = area.left + position.x * area.width + 'px';
   toolbar.style.top = area.top + position.y * area.height + 'px';
-  // The options menu opens toward the middle of the screen.
-  toolbar.dataset.menuAlign = position.x > 0.5 ? 'end' : 'start';
+  // Menus open below the toolbar when it's near the top of the screen.
   toolbar.dataset.menuBelow = String(area.top + position.y * area.height < 280);
 }
 

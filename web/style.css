@@ -203,10 +203,10 @@ a { color: inherit; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .icon-button, .mode-icon, .toggle-icon, .mode-icons, .info-button, dialog, dialog::backdrop { transition: none !important; } .icon-button:active, .info-button:active { scale: none; } }
 
 /* ---------- Options menu ---------- */
-.mirror-menu { position: absolute; z-index: 20; bottom: calc(100% + 12px); left: 0; box-sizing: border-box; width: min(310px, calc(100vw - 24px)); padding: 2px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; cursor: default; transform-origin: bottom left; animation: menu-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
-.controls[data-menu-align="end"] .mirror-menu { left: auto; right: 0; transform-origin: bottom right; }
-.controls[data-menu-below="true"] .mirror-menu { top: calc(100% + 12px); bottom: auto; transform-origin: top left; }
-.controls[data-menu-below="true"][data-menu-align="end"] .mirror-menu { transform-origin: top right; }
+/* Menus and the fit tip open from their own button (positioned by anchor() in
+   app.js), 2px from the toolbar. */
+.mirror-menu { position: absolute; z-index: 20; bottom: calc(100% + 2px); left: 0; box-sizing: border-box; width: min(310px, calc(100vw - 24px)); padding: 2px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; cursor: default; transform-origin: bottom left; animation: menu-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+.controls[data-menu-below="true"] .mirror-menu { top: calc(100% + 2px); bottom: auto; }
 @keyframes menu-in { from { opacity: 0; scale: 0.97; } }
 .menu-section { display: grid; gap: 2px; }
 .mirror-menu .card-row { border-radius: 6px; transition: none; }
@@ -226,6 +226,17 @@ a { color: inherit; text-underline-offset: 3px; }
 .menu-usage:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .mirror-menu { animation: none; } }
 
+/* Fit hint: the frame has a fixed layout and won't adapt to the screen. */
+.fit-hint { display: flex; }
+.fit-hint[hidden] { display: none; }
+#fit-button svg { opacity: 0.6; transition: opacity 150ms ease; }
+#fit-button:hover svg, #fit-button:focus-visible svg, .fit-hint.open #fit-button svg { opacity: 1; }
+.fit-tip { position: absolute; z-index: 20; bottom: calc(100% + 2px); left: 0; box-sizing: border-box; width: max-content; max-width: min(220px, calc(100vw - 24px)); margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; font: 400 12px/1.5 Inter, system-ui, sans-serif; text-wrap: pretty; cursor: default; pointer-events: none; opacity: 0; translate: 0 4px; transition: opacity 150ms ease, translate 150ms ease; }
+.controls[data-menu-below="true"] .fit-tip { top: calc(100% + 2px); bottom: auto; translate: 0 -4px; }
+.fit-hint:hover .fit-tip, .fit-hint:focus-within .fit-tip, .fit-hint.open .fit-tip { opacity: 1; translate: 0 0; }
+.controls.dragging .fit-tip { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .fit-tip { transition: none; translate: none !important; } }
+
 /* Frame picker: the frames selected in Paper, when there are several. */
 .frame-picker { display: flex; }
 .frame-picker[hidden] { display: none; }
@@ -237,7 +248,8 @@ a { color: inherit; text-underline-offset: 3px; }
 .frame-button[aria-expanded="true"] { background: #ffffff1a; }
 .frame-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame-chevron { flex: none; opacity: 0.6; }
-.frame-menu { width: min(240px, calc(100vw - 24px)); max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; }
+.frame-menu { display: grid; gap: 2px; width: min(240px, calc(100vw - 24px)); max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; }
+.frame-menu[hidden] { display: none; }
 .frame-option { grid-template-columns: minmax(0, 1fr) 16px; align-items: center; }
 .frame-option .option-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame-option .check-icon { opacity: 0; color: #d4d4d4; }

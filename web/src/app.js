@@ -187,6 +187,7 @@ function connect() {
     const data = JSON.parse(event.data);
     etag = data.etag;
     html = data.html;
+    renderFit();
     const shown = html;
     void withRuntime(shown).then((ready) => { if (html === shown) frame.srcdoc = ready; });
     frame.hidden = false;
@@ -203,6 +204,7 @@ function connect() {
 }
 
 function showEmpty() {
+  fitHint.hidden = true;
   frame.hidden = true;
   frame.removeAttribute('srcdoc');
   html = undefined;
@@ -267,12 +269,30 @@ function post(action, params = {}) {
   fetch(`${bridge}/control/${action}${query ? '?' + query : ''}`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {});
 }
 
+// ---------- Popovers: each opens from its own button ----------
+
+// Lines a menu or tip up with the button that opened it: its left edge, or its
+// right edge when there's no room, kept inside the window. It grows from the
+// button and sits 2px above (or below) the toolbar.
+function anchor(pop, trigger) {
+  const bar = toolbar.getBoundingClientRect();
+  const button = trigger.getBoundingClientRect();
+  const width = pop.offsetWidth;
+  const room = innerWidth - 12;
+  let left = button.left + width <= room ? button.left : button.right - width;
+  left = Math.max(12, Math.min(room - width, left));
+  pop.style.left = left - bar.left + 'px';
+  const center = Math.max(0, Math.min(width, button.left + button.width / 2 - left));
+  pop.style.transformOrigin = `${center}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
+}
+
 // ---------- Options menu (opened from the mode button) ----------
 
 const menu = $('#mirror-menu');
 const menuButton = $('#menu-button');
 function setMenu(open, focus = false) {
   menu.hidden = !open;
+  if (open) anchor(menu, menuButton);
   menuButton.setAttribute('aria-expanded', String(open));
   if (open && focus) menu.querySelector('[aria-checked="true"]')?.focus();
 }
@@ -295,6 +315,33 @@ for (const option of document.querySelectorAll('.menu-option')) {
     post('mode', { m: mode });
   });
 }
+
+// ---------- Fit hint (the frame won't adapt to screen sizes) ----------
+
+// The renderer marks frames it can't make adapt: a root of just
+// class="frame-layout" (not "flexible" or "responsive-shell"), at a fixed width.
+const fitHint = $('.fit-hint');
+const fitTip = $('#fit-tip');
+function frameFit(source) {
+  const root = /<div class="(frame-layout[^"]*)"[^>]*?style="([^"]*)"/.exec(source ?? '');
+  if (!root || root[1] !== 'frame-layout') return null;
+  const width = Number(/(?:^|;)\s*width:\s*(\d+(?:\.\d+)?)px/.exec(root[2])?.[1]);
+  return { width: Number.isFinite(width) ? width : null };
+}
+function renderFit() {
+  const fit = frameFit(html);
+  fitHint.hidden = !fit;
+  if (!fit) return;
+  const wide = fit.width && fit.width > innerWidth;
+  fitTip.textContent = (wide ? `Fixed ${Math.round(fit.width)}px layout, wider than this window.` : 'Fixed layout, same size on every screen.')
+    + ' To adapt, use auto layout with fill width in Paper.';
+}
+addEventListener('resize', () => { if (!fitHint.hidden) renderFit(); });
+const fitButton = $('#fit-button');
+for (const type of ['pointerenter', 'focusin']) fitHint.addEventListener(type, () => anchor(fitTip, fitButton));
+// Touch screens have no hover: a tap toggles the hint.
+fitButton.addEventListener('click', () => { anchor(fitTip, fitButton); fitHint.classList.toggle('open'); });
+document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.fit-hint')) fitHint.classList.remove('open'); });
 
 // ---------- Frame picker (several frames selected in Paper) ----------
 
@@ -334,6 +381,7 @@ function renderFrames() {
 function setFrameMenu(open, focus = false) {
   if (open) setMenu(false);
   frameMenu.hidden = !open;
+  if (open) anchor(frameMenu, frameButton);
   frameButton.setAttribute('aria-expanded', String(open));
   if (open && focus) frameMenu.querySelector('[aria-checked="true"]')?.focus();
 }

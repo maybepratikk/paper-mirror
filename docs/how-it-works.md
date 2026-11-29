@@ -145,7 +145,7 @@ Paper frames have a fixed width. To make them useful in narrower windows, the re
 - A desktop "shell" layout (a main column with fixed-width sidebars, 2 to 4 panels) gets a breakpoint. Below it, the panels stack vertically with the main content first.
 - Anything else is shown at its authored size and centered.
 
-This is a best-effort reading of the layout, not a full responsive design. Check important screens on a real device.
+When a frame falls in the last group, the toolbar shows an ⓘ at its left end with a short tip: use auto layout with fill width in Paper. This is a best-effort reading of the layout, not a full responsive design. Check important screens on a real device.
 
 ## How the helper is installed and kept up to date
 
