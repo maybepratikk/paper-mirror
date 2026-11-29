@@ -271,19 +271,17 @@ function post(action, params = {}) {
 
 // ---------- Popovers: each opens from its own button ----------
 
-// Lines a menu or tip up with the button that opened it: its left edge, or its
-// right edge when there's no room, kept inside the window. It grows from the
-// button and sits 2px above (or below) the toolbar.
+// Centers a menu or tip on the button that opened it, shifted only as far as
+// needed to stay inside the window. It grows from the button and sits 2px
+// above (or below) the toolbar.
 function anchor(pop, trigger) {
   const bar = toolbar.getBoundingClientRect();
   const button = trigger.getBoundingClientRect();
   const width = pop.offsetWidth;
-  const room = innerWidth - 12;
-  let left = button.left + width <= room ? button.left : button.right - width;
-  left = Math.max(12, Math.min(room - width, left));
+  const center = button.left + button.width / 2;
+  const left = Math.max(12, Math.min(innerWidth - 12 - width, center - width / 2));
   pop.style.left = left - bar.left + 'px';
-  const center = Math.max(0, Math.min(width, button.left + button.width / 2 - left));
-  pop.style.transformOrigin = `${center}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
+  pop.style.transformOrigin = `${Math.max(0, Math.min(width, center - left))}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
 }
 
 // ---------- Options menu (opened from the mode button) ----------
@@ -318,22 +316,25 @@ for (const option of document.querySelectorAll('.menu-option')) {
 
 // ---------- Fit hint (the frame won't adapt to screen sizes) ----------
 
-// The renderer marks frames it can't make adapt: a root of just
-// class="frame-layout" (not "flexible" or "responsive-shell"), at a fixed width.
+// The renderer marks what keeps a frame from adapting on its root:
+// data-mirror-fit="fixed" (a fixed layout) or "pinned" (layers at fixed positions).
 const fitHint = $('.fit-hint');
 const fitTip = $('#fit-tip');
 function frameFit(source) {
-  const root = /<div class="(frame-layout[^"]*)"[^>]*?style="([^"]*)"/.exec(source ?? '');
-  if (!root || root[1] !== 'frame-layout') return null;
-  const width = Number(/(?:^|;)\s*width:\s*(\d+(?:\.\d+)?)px/.exec(root[2])?.[1]);
-  return { width: Number.isFinite(width) ? width : null };
+  const root = /<div class="frame-layout[^"]*"[^>]*>/.exec(source ?? '')?.[0];
+  const kind = root && /data-mirror-fit="(fixed|pinned)"/.exec(root)?.[1];
+  if (!kind) return null;
+  const width = Number(/style="(?:[^"]*;)?\s*width:\s*(\d+(?:\.\d+)?)px/.exec(root)?.[1]);
+  return { kind, width: Number.isFinite(width) ? width : null };
 }
 function renderFit() {
   const fit = frameFit(html);
   fitHint.hidden = !fit;
   if (!fit) return;
   const wide = fit.width && fit.width > innerWidth;
-  fitTip.textContent = (wide ? `Fixed ${Math.round(fit.width)}px layout, wider than this window.` : 'Fixed layout, same size on every screen.')
+  fitTip.textContent = (fit.kind === 'pinned'
+    ? 'Some layers sit at fixed positions, so they won’t move with the screen.'
+    : wide ? `Fixed ${Math.round(fit.width)}px layout, wider than this window.` : 'Fixed layout, same size on every screen.')
     + ' To adapt, use auto layout with fill width in Paper.';
 }
 addEventListener('resize', () => { if (!fitHint.hidden) renderFit(); });

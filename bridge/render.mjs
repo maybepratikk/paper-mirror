@@ -272,6 +272,20 @@ function directElements(node) {
   return node.children.filter((child) => child.type === 'JSXElement');
 }
 
+// Layers placed at fixed coordinates (absolute with a pixel left or top) stay
+// put when the screen narrows. A few are normal (badges, overlays); several
+// mean part of the frame won't adapt.
+const PINNED_LAYERS = 3;
+function pinnedLayers(node) {
+  let count = 0;
+  for (const child of directElements(node)) {
+    const style = nodeStyle(child);
+    if (['absolute', 'fixed'].includes(style.position) && (pixels(style.left) !== undefined || pixels(style.top) !== undefined)) count++;
+    count += pinnedLayers(child);
+  }
+  return count;
+}
+
 function planLayout(root, authoredWidth) {
   const roles = new Map();
   const layout = { root, roles, breakpoint: null };
@@ -293,7 +307,10 @@ function planLayout(root, authoredWidth) {
       const width = nodeStyle(child).width;
       return width === '100%' || pixels(width) === authoredWidth;
     });
-    const paths = fullWidth.length ? fullWidth : candidates;
+    // An app shell often has a title bar above the main row: follow the row
+    // that grows to fill the height.
+    const growing = candidates.filter((child) => Number(nodeStyle(child).flexGrow) > 0);
+    const paths = fullWidth.length ? fullWidth : growing.length === 1 ? growing : candidates;
     if (paths.length !== 1) return layout;
     wrappers.push(row);
     row = paths[0];
@@ -367,7 +384,9 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   const rootBackground = nodeStyle(ast).backgroundColor;
   const pageBackground = typeof rootBackground === 'string'
     && /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([\d\s.,%/-]+\)|[a-z]+)$/i.test(rootBackground) ? rootBackground : null;
-  const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle }, element(ast, layout)));
+  // What keeps the frame from adapting, for the toolbar's hint.
+  const fit = mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast) >= PINNED_LAYERS ? 'pinned' : null;
+  const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit }) }, element(ast, layout)));
   // The page inlines the shader runtime; the frame allows it by its hash only.
   const runtime = layout.shaderCount > 0 && /^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '');
   const fonts = fontLink(layout.fonts);
@@ -382,7 +401,7 @@ ${layout.breakpoint ? `
 .responsive-shell [data-mirror-layout="wrapper"],.responsive-shell [data-mirror-layout="columns"]{
   width:100%!important;min-width:0!important;
 }
-.responsive-shell [data-mirror-layout="main"]{min-width:0!important}
+.responsive-shell [data-mirror-layout="main"]{min-width:0!important;overflow:hidden}
 @media (max-width:${layout.breakpoint}px){
   .responsive-shell [data-mirror-layout="wrapper"]{height:auto!important}
   .responsive-shell [data-mirror-layout="columns"]{flex-direction:column!important;height:auto!important;align-items:stretch!important}
