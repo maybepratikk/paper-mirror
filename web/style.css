@@ -15,7 +15,7 @@
   --line: rgb(255 255 255 / 9%);
   --surface: rgb(32 33 32 / 80%);
   --accent: #7ed5a1;
-  --focus: #10b981; /* emerald-500 */
+  --focus: #2563eb; /* blue-600 */
 }
 
 body { margin: 0; }
