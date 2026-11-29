@@ -8,6 +8,13 @@ export const LOCAL_FILES = {
   '/style.css': 'text/css; charset=utf-8',
   '/shader-runtime.js': 'text/javascript; charset=utf-8',
   '/favicon.svg': 'image/svg+xml',
+  '/favicon.ico': 'image/x-icon',
+  '/apple-touch-icon.png': 'image/png',
+  '/site.webmanifest': 'application/manifest+json',
+  '/icons/icon-192.png': 'image/png',
+  '/icons/icon-512.png': 'image/png',
+  '/icons/icon-maskable-192.png': 'image/png',
+  '/icons/icon-maskable-512.png': 'image/png',
 };
 
 export async function loadAssets() {

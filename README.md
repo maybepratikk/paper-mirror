@@ -1,4 +1,9 @@
-# Paper Mirror
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/lockup-white.png">
+    <img alt="Paper Mirror" src="docs/images/lockup-navy.png" height="48">
+  </picture>
+</h1>
 
 **See the frame you're designing in [Paper](https://paper.design) as a live web page in your browser.**
 

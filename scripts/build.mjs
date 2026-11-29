@@ -59,7 +59,12 @@ export async function buildAll({ quiet = false } = {}) {
     minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info', metafile: true,
     define: { 'process.env.NODE_ENV': '"production"' },
   });
-  for (const file of ['style.css', 'favicon.svg', 'InterVariable.ttf', 'Inter-LICENSE.txt', 'Lucide-LICENSE.txt']) {
+  await mkdir(at('web/dist/icons'), { recursive: true });
+  // Icons: favicon.svg follows the system's light or dark theme, favicon.ico is
+  // the fallback, and the PNGs are for home screens and installed web apps.
+  const icons = ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'site.webmanifest',
+    ...['icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png'].map((file) => 'icons/' + file)];
+  for (const file of ['style.css', 'InterVariable.ttf', 'Inter-LICENSE.txt', 'Lucide-LICENSE.txt', ...icons]) {
     await copyFile(at('web/' + file), at('web/dist/' + file));
   }
   // Vercel pages carry their CSP in a meta tag. The bridge's local copy gets

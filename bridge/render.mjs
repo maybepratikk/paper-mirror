@@ -37,7 +37,7 @@ const IMAGE_SOURCES = 'data: blob: https://app.paper.design/file-assets/ https:/
 // for Safari. Preview frames inherit it, so it allows the inlined shader runtime.
 export function pageCsp({ runtimeHash, connectSrc }) {
   return `default-src 'none'; script-src 'self' ${frameKeyHash}${runtimeHash ? ' ' + runtimeHash : ''}; style-src 'self' 'unsafe-inline' ${FONT_HOST}; `
-    + `font-src 'self' ${FONT_HOST}; img-src 'self' ${IMAGE_SOURCES}; connect-src 'self' ${connectSrc}; frame-src 'self' about:; base-uri 'none'; form-action 'none'`;
+    + `font-src 'self' ${FONT_HOST}; img-src 'self' ${IMAGE_SOURCES}; connect-src 'self' ${connectSrc}; manifest-src 'self'; frame-src 'self' about:; base-uri 'none'; form-action 'none'`;
 }
 const SYSTEM_FONTS = new Set(('system-ui sans-serif serif monospace cursive fantasy math emoji fangsong ui-sans-serif ui-serif ui-monospace ui-rounded '
   + '-apple-system blinkmacsystemfont sf-pro sf-pro-display sf-pro-text sf-mono new-york helvetica helvetica-neue arial times times-new-roman '

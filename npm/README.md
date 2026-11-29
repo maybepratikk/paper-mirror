@@ -1,3 +1,5 @@
+<img alt="" src="https://raw.githubusercontent.com/maybepratikk/paper-mirror/main/web/icons/icon-192.png" width="64" height="64">
+
 # Paper Mirror
 
 **See the frame you're designing in [Paper](https://paper.design) as a live web page in your browser.**
