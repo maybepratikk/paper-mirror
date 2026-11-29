@@ -16,7 +16,7 @@ function normalizeSite(site) {
 
 // The bridge is the only process that talks to Paper. Browsers reach it on
 // 127.0.0.1 only, and only from the site(s) it was started for.
-export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {} } = {}) {
+export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null } = {}) {
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
@@ -49,10 +49,15 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     return true;
   }
 
+  // A newer helper the toolbar can offer: { version, canInstall }. canInstall
+  // means a launcher will restart it (installed helpers), so a click updates.
+  let update = null;
+  const state = () => ({ ...watcher.status(), update });
+
   watcher = new Watcher({
     paper, store, log,
     mode: store.settings().mode,
-    onStatus: (status) => broadcast('state', status),
+    onStatus: (status) => broadcast('state', { ...status, update }),
     onFrame: ({ html }) => { if (setFrame(html)) broadcast('frame', frame); },
   });
   if (watcher.frame) setFrame(watcher.frame.html);
@@ -79,7 +84,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     const id = given && /^[\w-]{8,64}$/.test(given) && !viewers.has(given) ? given : randomUUID();
     const wasIdle = viewers.size === 0;
     viewers.set(id, res);
-    send(res, 'state', watcher.status());
+    send(res, 'state', state());
     if (frame) send(res, 'frame', frame);
     const ping = setInterval(() => send(res, 'ping', { at: Date.now() }), PING_MS);
     if (wasIdle) log('A preview tab is open. Watching Paper.');
@@ -99,6 +104,11 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       case 'refresh': watcher.refresh(); return true;
       case 'mode': watcher.setMode(url.searchParams.get('m')); return true;
       case 'frame': watcher.pick(url.searchParams.get('id') ?? ''); return true;
+      case 'update':
+        if (!update?.canInstall || !onUpdate) return false;
+        // Answer first, then restart: the launcher brings the new version up.
+        setTimeout(() => onUpdate(), 100);
+        return true;
       case 'view':
         watcher.view(url.searchParams.get('c') ?? '', { visible: url.searchParams.get('visible') === '1', returned: url.searchParams.get('returned') === '1' });
         return true;
@@ -167,7 +177,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     if (url.pathname.startsWith('/control/')) {
       if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
       if (!control(url.pathname.slice('/control/'.length), url)) { res.writeHead(404, cors).end(); return; }
-      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(watcher.status()));
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(state()));
       return;
     }
 
@@ -181,6 +191,13 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
 
   return {
     get viewers() { return viewers.size; },
+    // Whether someone is looking at a preview right now (a tab in front).
+    get watching() { return watcher.visible; },
+    setUpdate(value) {
+      if (JSON.stringify(value) === JSON.stringify(update)) return;
+      update = value;
+      broadcast('state', state());
+    },
     async listen(listenPort = PORT) {
       server = createServer(handler);
       await new Promise((resolve, reject) => {

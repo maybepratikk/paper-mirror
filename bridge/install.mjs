@@ -41,7 +41,7 @@ ${site ? `  # Get the latest helper from the site. Keep the current one if offli
   fi
   "$NODE" bridge.mjs --site "$SITE" --background` : `  # Get the latest helper from npm (checked against the registry's hash). Keep the current one if offline.
   rm -rf .update && mkdir .update
-  if "$NODE" "$NPM" pack pmirror@latest --silent --pack-destination .update >/dev/null 2>&1 && tar -xzf .update/*.tgz -C .update package/bridge.mjs 2>/dev/null && head -n 1 .update/package/bridge.mjs | grep -q '^#!/usr/bin/env node'; then
+  if "$NODE" "$NPM" pack pmirror@latest --prefer-online --silent --pack-destination .update >/dev/null 2>&1 && tar -xzf .update/*.tgz -C .update package/bridge.mjs 2>/dev/null && head -n 1 .update/package/bridge.mjs | grep -q '^#!/usr/bin/env node'; then
     mv .update/package/bridge.mjs bridge.mjs
   fi
   rm -rf .update
@@ -103,7 +103,7 @@ ${site ? `  # Get the latest helper from the site. Keep the current one if offli
   try {
     Remove-Item -Recurse -Force $Update -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $Update | Out-Null
-    & $Node $Npm pack pmirror@latest --silent --pack-destination $Update *> $null
+    & $Node $Npm pack pmirror@latest --prefer-online --silent --pack-destination $Update *> $null
     $Tgz = Get-ChildItem $Update -Filter *.tgz | Select-Object -First 1
     if ($Tgz) {
       tar -xzf $Tgz.FullName -C $Update package/bridge.mjs

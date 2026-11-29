@@ -125,3 +125,40 @@ describe('bridge', () => {
     expect((await fetch(base + '/events', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } })).status).toBe(403);
   });
 });
+
+describe('updates offered in the toolbar', () => {
+  async function startWith(onUpdate) {
+    bridge = createBridge({ sites: [site], paperFactory: (canRead) => fakePaper(canRead), onUpdate });
+    const port = await bridge.listen(0);
+    return `http://127.0.0.1:${port}`;
+  }
+  const post = (base, path) => fetch(base + path, { method: 'POST', headers: { Origin: site } });
+
+  it('reports an available update in the state', async () => {
+    const base = await startWith(() => {});
+    expect((await (await post(base, '/control/refresh')).json()).update).toBeNull();
+    bridge.setUpdate({ version: '9.9.9', canInstall: true });
+    expect((await (await post(base, '/control/refresh')).json()).update).toEqual({ version: '9.9.9', canInstall: true });
+  });
+
+  it('updates on click only when a launcher can restart the helper', async () => {
+    const onUpdate = vi.fn();
+    const base = await startWith(onUpdate);
+    expect((await post(base, '/control/update')).status).toBe(404);
+    bridge.setUpdate({ version: '9.9.9', canInstall: false });
+    expect((await post(base, '/control/update')).status).toBe(404);
+    bridge.setUpdate({ version: '9.9.9', canInstall: true });
+    expect((await post(base, '/control/update')).status).toBe(200);
+    await new Promise((done) => setTimeout(done, 150));
+    expect(onUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('refuses update requests from other sites', async () => {
+    const onUpdate = vi.fn();
+    const base = await startWith(onUpdate);
+    bridge.setUpdate({ version: '9.9.9', canInstall: true });
+    expect((await fetch(base + '/control/update', { method: 'POST', headers: { Origin: 'https://evil.example' } })).status).toBe(403);
+    await new Promise((done) => setTimeout(done, 150));
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+});

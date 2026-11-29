@@ -38,7 +38,7 @@ Then pin or bookmark `http://localhost:47831`. You won't need the terminal again
 npx pmirror uninstall
 ```
 
-Installed this way, the helper updates itself from npm when it starts and every 6 hours (never while a mirror tab is open). Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
+Installed this way, the helper updates itself from npm when it starts, and within an hour of a new release whenever no mirror tab is on screen. Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
 
 The rest of this guide sets up your own copy on Vercel.
 
@@ -146,7 +146,8 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 The floating toolbar in the corner:
 
 - **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
-- **ⓘ (left end):** appears only when something is off on this screen: the frame is wider than the window, or layers at fixed positions had to squeeze into a narrower window. Hover it for a short tip on making it adapt.
+- **Download icon (left end):** appears when a new version is available. Click it to update; the preview stays on screen while the helper restarts. (Run from a terminal with `npx pmirror`, the tip says to run `npx pmirror@latest` instead.)
+- **ⓘ (left end):** appears when the frame won't adapt to other screen sizes (a fixed layout, or layers at fixed positions), or is wider than the window. Hover it for a short tip. Hover it for a short tip on making it adapt.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - Drag the toolbar anywhere. It remembers its position. With the toolbar focused, the arrow keys move it and <kbd>Home</kbd> resets it.
@@ -185,7 +186,7 @@ With **Install once**, there's nothing else to do.
 When you update your fork (for example by syncing it on GitHub), Vercel redeploys your site. Installed helpers update themselves:
 
 - each time they start (at login), and
-- every 6 hours, but only while no mirror tab is open, so a preview is never interrupted.
+- within an hour of a new version, whenever no mirror tab is on screen (a tab in the background is fine), so a preview you're looking at is never interrupted.
 
 To update an installed helper right away on a Mac:
 

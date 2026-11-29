@@ -43,16 +43,20 @@ function openBrowser(url) {
   execFile(cmd, args, { windowsHide: true }, () => {});
 }
 
-// The npm package was renamed from paper-mirror to pmirror. Login items
-// installed before that fetch paper-mirror@latest at each start: point them
-// at pmirror. It takes effect at the next start or update.
+// Brings an older npm login item's launcher up to date: the package was
+// renamed from paper-mirror to pmirror, and the update step now always asks
+// npm for the newest release instead of trusting npm's short-lived cache.
+// It takes effect at the next start or update.
 async function renameNpmLauncher() {
   const launcher = join(defaultDataDir(), process.platform === 'win32' ? 'launcher.ps1' : 'Paper Mirror Helper');
   try {
     const script = await readFile(launcher, 'utf8');
-    if (!script.includes('pack paper-mirror@latest')) return;
-    await writeFile(launcher, script.replaceAll('pack paper-mirror@latest', 'pack pmirror@latest'));
-    say('Updates now come from the pmirror package (Paper Mirror was renamed on npm).');
+    const updated = script
+      .replaceAll('pack paper-mirror@latest', 'pack pmirror@latest')
+      .replaceAll('pack pmirror@latest --silent', 'pack pmirror@latest --prefer-online --silent');
+    if (updated === script) return;
+    await writeFile(launcher, updated);
+    if (script.includes('paper-mirror@latest')) say('Updates now come from the pmirror package (Paper Mirror was renamed on npm).');
   } catch { /* Not installed from npm. */ }
 }
 
@@ -134,7 +138,7 @@ if (values.background && local) await renameNpmLauncher();
 
 let bridge;
 try {
-  bridge = createBridge({ sites, store: createStore(defaultDataDir()), assets: await loadAssets(), version, log: say });
+  bridge = createBridge({ sites, store: createStore(defaultDataDir()), assets: await loadAssets(), version, log: say, onUpdate: () => installUpdate() });
 } catch (error) {
   say(error.message);
   process.exit(1);
@@ -170,36 +174,46 @@ for (let waiting = false; ; waiting = true) {
   }
 }
 
-// Installed helpers pick up redeploys: every 6 hours, if the site has a newer
-// bridge.mjs and no preview tab is open, exit so the launcher downloads it.
-const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 6 * 60 * 60_000;
+// Installed helpers pick up new versions (a newer bridge.mjs on the site, or a
+// newer release on npm) by exiting so the launcher downloads it.
+// Checked a minute after start, then hourly. It restarts to update when no
+// preview is on screen (no tab, or tabs in the background), so a pinned tab
+// still gets updates without interrupting someone looking at a frame.
+const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 60 * 60_000;
+const FIRST_UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 60_000;
+// Finds a newer helper: a newer release on npm, or a different bridge.mjs on
+// the site. Returns { version } (version is null for site installs) or null.
+async function findUpdate() {
+  if (local) {
+    const response = await fetch('https://registry.npmjs.org/pmirror/latest', { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error('npm unavailable');
+    const { version: latest } = await response.json();
+    return latest && latest !== version && version !== 'dev' ? { version: latest } : null;
+  }
+  const response = await fetch(site + '/bridge.mjs', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error('Site unavailable');
+  const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const latest = hash(Buffer.from(await response.arrayBuffer()));
+  return latest !== hash(await readFile(process.argv[1])) ? { version: null } : null;
+}
+
+// Exit so the launcher downloads the new helper and starts it again.
+async function installUpdate() {
+  say('Restarting to update.');
+  await bridge.close();
+  process.exit(UPDATE_EXIT_CODE);
+}
+
 function scheduleUpdateCheck(delay = UPDATE_CHECK_MS) {
   setTimeout(async () => {
     try {
-      if (local) {
-        // npm installs: restart when npm has a newer version; the launcher fetches it.
-        const response = await fetch('https://registry.npmjs.org/pmirror/latest', { signal: AbortSignal.timeout(30_000) });
-        if (!response.ok) throw new Error('npm unavailable');
-        const { version: latest } = await response.json();
-        if (latest && latest !== version && version !== 'dev') {
-          if (bridge.viewers > 0) { scheduleUpdateCheck(10 * 60_000); return; }
-          say(`Paper Mirror ${latest} is available. Restarting to update.`);
-          await bridge.close();
-          process.exit(UPDATE_EXIT_CODE);
-        }
-        scheduleUpdateCheck();
-        return;
-      }
-      const response = await fetch(site + '/bridge.mjs', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
-      if (!response.ok) throw new Error('Site unavailable');
-      const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
-      const latest = hash(Buffer.from(await response.arrayBuffer()));
-      const current = hash(await readFile(process.argv[1]));
-      if (latest !== current) {
-        if (bridge.viewers > 0) { scheduleUpdateCheck(10 * 60_000); return; }
-        say('A newer helper is available. Restarting to update.');
-        await bridge.close();
-        process.exit(UPDATE_EXIT_CODE);
+      const found = await findUpdate();
+      if (found) {
+        // Installed helpers update by themselves when no preview is on screen.
+        // Otherwise the toolbar offers it: a click updates installed helpers;
+        // a helper run from a terminal says how to get the new version.
+        if (values.background && !bridge.watching) { await installUpdate(); return; }
+        bridge.setUpdate({ version: found.version, canInstall: values.background });
       }
     } catch { /* Offline or the site is down. Try again later. */ }
     scheduleUpdateCheck();
@@ -208,12 +222,13 @@ function scheduleUpdateCheck(delay = UPDATE_CHECK_MS) {
 
 if (values.background) {
   say(`Paper Mirror ${version} is running in the background for ${pageUrl}.`);
-  scheduleUpdateCheck();
+  scheduleUpdateCheck(FIRST_UPDATE_CHECK_MS);
 } else {
   say('');
   say('  Paper Mirror is running.');
   say('');
   say(`  Open ${pageUrl} in your browser and select a frame in Paper.`);
+  scheduleUpdateCheck(FIRST_UPDATE_CHECK_MS);
   if (!local) say(`  Using Safari? Open ${LOCAL_URL} instead.`);
   else if (!values['no-open']) openBrowser(LOCAL_URL);
   say('');

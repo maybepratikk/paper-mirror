@@ -31,6 +31,8 @@ let mode = 'saver';
 let usage = null;
 let notice = null;
 let frames = []; // frames selected in Paper, when there are several
+let update = null; // a newer helper: { version, canInstall }
+let updatingUntil = 0; // while the helper restarts to update, keep the preview up
 let target = null;
 const viewerId = randomId().slice(0, 24);
 let etag;
@@ -157,10 +159,12 @@ async function check() {
     if (servedByBridge) site = helper.site ?? null;
     connect();
   } catch {
+    // Restarting to update: keep the preview on screen and try again shortly.
+    if (Date.now() < updatingUntil) return;
     showSetup();
   } finally {
     checking = false;
-    if (!events) setTimeout(check, 2000);
+    if (!events) setTimeout(check, Date.now() < updatingUntil ? 500 : 2000);
   }
 }
 
@@ -175,9 +179,12 @@ function connect() {
   toolbar.hidden = false;
   if (!html) showMessage(messages.waiting);
   events = new EventSource(`${bridge}/events?c=${viewerId}&visible=${isVisible() ? 1 : 0}`);
+  // Connecting while an update restarts the helper: this is the new one.
+  let updated = Date.now() < updatingUntil;
   events.addEventListener('state', (event) => {
+    if (updated) { updated = false; updatingUntil = 0; }
     let state;
-    ({ state, paused, mode, usage, notice, frames = [], target = null } = JSON.parse(event.data));
+    ({ state, paused, mode, usage, notice, frames = [], target = null, update = null } = JSON.parse(event.data));
     // Keep the last good frame on screen whenever there is one.
     if (state === 'select') showEmpty();
     else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
@@ -244,6 +251,7 @@ function renderToolbar() {
   // A gentle heads-up near the free plan's weekly limit (about 100 calls) is
   // enough. Hitting the limit shows Paper's own message instead.
   renderFrames();
+  renderUpdate();
   $('#menu-usage').textContent = mode === 'saver' && usage?.week >= 80 ? 'You may be close to Paper’s free weekly limit.' : '';
 }
 
@@ -328,19 +336,19 @@ function frameFit(source) {
   const width = Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]);
   return { kind, width: Number.isFinite(width) ? width : null };
 }
-// Shown only when something is actually off on this screen: the frame is wider
-// than the window (the preview reports it), or pinned layers had to squeeze
-// into a window narrower than the frame was designed for.
+// Shown when the frame doesn't adapt (the renderer marks a fixed layout or
+// pinned layers) or when it's wider than the window (the preview reports it).
 let overflowing = false;
 function renderFit() {
-  const fit = frameFit(html);
-  const squeezed = fit?.kind === 'pinned' && fit.width && fit.width > frame.clientWidth;
-  const show = Boolean(html) && (overflowing || squeezed);
+  const fit = html ? frameFit(html) : null;
+  const show = Boolean(html) && (overflowing || Boolean(fit)) && updateHint.hidden;
   fitHint.hidden = !show;
   if (!show) { fitHint.classList.remove('open'); return; }
-  fitTip.textContent = (squeezed && !overflowing
-    ? 'Some layers sit at fixed positions, so they don’t move to fit this window.'
-    : 'This frame is wider than the window, so part of it is cut off or scrolls.')
+  fitTip.textContent = (overflowing
+    ? 'This frame is wider than the window, so part of it is cut off or scrolls.'
+    : fit.kind === 'pinned'
+      ? 'Some layers sit at fixed positions, so they won’t move with the screen.'
+      : 'Fixed layout, so it stays the same size on every screen.')
     + ' To adapt, use auto layout with fill width in Paper.';
 }
 addEventListener('resize', () => { if (!fitHint.hidden) renderFit(); });
@@ -349,6 +357,36 @@ for (const type of ['pointerenter', 'focusin']) fitHint.addEventListener(type, (
 // Touch screens have no hover: a tap toggles the hint.
 fitButton.addEventListener('click', () => { anchor(fitTip, fitButton); fitHint.classList.toggle('open'); });
 document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.fit-hint')) fitHint.classList.remove('open'); });
+
+// ---------- Update hint (a newer helper is available) ----------
+
+const updateHint = $('.update-hint');
+const updateButton = $('#update-button');
+const updateTip = $('#update-tip');
+function renderUpdate() {
+  const updating = Date.now() < updatingUntil;
+  updateHint.hidden = !update && !updating;
+  updateButton.disabled = updating;
+  if (!updateHint.hidden) {
+    const name = update?.version ? `Version ${update.version}` : 'A new version';
+    updateTip.textContent = updating ? 'Updating…'
+      : update.canInstall ? `${name} is available. Click to update.`
+      : `${name} is available. Run npx pmirror@latest to get it.`;
+    updateButton.setAttribute('aria-label', updateTip.textContent);
+  } else {
+    updateHint.classList.remove('open');
+  }
+  renderFit();
+}
+for (const type of ['pointerenter', 'focusin']) updateHint.addEventListener(type, () => anchor(updateTip, updateButton));
+updateButton.addEventListener('click', () => {
+  anchor(updateTip, updateButton);
+  if (!update?.canInstall) { updateHint.classList.toggle('open'); return; }
+  updatingUntil = Date.now() + 60_000;
+  renderUpdate();
+  post('update');
+});
+document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.update-hint')) updateHint.classList.remove('open'); });
 
 // ---------- Frame picker (several frames selected in Paper) ----------
 

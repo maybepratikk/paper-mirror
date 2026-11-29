@@ -145,7 +145,7 @@ Paper frames have a fixed width. To make them useful in narrower windows, the re
 - A desktop "shell" layout (a main column with fixed-width sidebars, 2 to 4 panels, also under a title bar) gets a breakpoint. Below it, the panels stack vertically with the main content first. The main area clips what doesn't fit, like an app's canvas.
 - Anything else is shown at its authored size and centered.
 
-The preview measures itself: when the frame ends up wider than the window, or several layers at fixed positions had to squeeze into a window narrower than the frame was designed for, the toolbar shows an ⓘ at its left end with a short tip (use auto layout with fill width in Paper). Otherwise it stays hidden. This is a best-effort reading of the layout, not a full responsive design. Check important screens on a real device.
+When a frame falls in the last group or has several layers at fixed positions, or ends up wider than the window (the preview measures itself), the toolbar shows an ⓘ at its left end with a short tip: use auto layout with fill width in Paper. Otherwise it stays hidden. This is a best-effort reading of the layout, not a full responsive design. Check important screens on a real device.
 
 ## How the helper is installed and kept up to date
 
@@ -187,11 +187,11 @@ The Mac script wraps everything in a function that runs only on its last line, s
 
 ### Updates
 
-**npm installs:** the launcher runs `npm pack pmirror@latest` at each start, which downloads the package and checks it against the registry's integrity hash, then takes `bridge.mjs` out of it. While running, the helper asks the npm registry for the latest version every 6 hours and restarts to update the same way as below.
+**npm installs:** the launcher runs `npm pack pmirror@latest --prefer-online` at each start, which asks npm for the newest release, downloads the package and checks it against the registry's integrity hash, then takes `bridge.mjs` out of it. While running, the helper asks the npm registry for the latest version and restarts to update the same way as below.
 
 **Vercel installs:** the launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
 
-While running, the helper checks your site every 6 hours. If `bridge.mjs` changed and no mirror tab is open, it exits with a special code (75), and the launcher downloads the new version and starts it again. If a tab is open, it waits and checks again in 10 minutes.
+While running, the helper checks for a new version a minute after it starts, then every hour. If there is one and no mirror tab is on screen (none open, or only tabs in the background, like a pinned tab), it exits with a special code (75), and the launcher downloads the new version and starts it again. Open tabs reconnect by themselves within a few seconds. If you're looking at a mirror tab, it doesn't restart: the toolbar shows a download icon instead, and clicking it updates right away (the preview stays on screen meanwhile). A helper run from a terminal (`npx pmirror`) can't restart itself, so its toolbar just says to run `npx pmirror@latest`.
 
 ### Running both modes at once
 
