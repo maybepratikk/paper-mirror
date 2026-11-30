@@ -1,0 +1,87 @@
+name: Bug report
+description: Something doesn't work, or works differently from the docs.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. [Troubleshooting](https://github.com/maybepratikk/paper-mirror/blob/main/docs/troubleshooting.md) has fixes for the most common problems, so it's worth a quick look first.
+
+        **Security problem?** Please [report it privately](https://github.com/maybepratikk/paper-mirror/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see? A screenshot of the mirror page helps. Leave your design out if it's private.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run npx pmirror
+        2. Select a frame in Paper
+        3. …
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you run Paper Mirror?
+      options:
+        - npx pmirror (runs while the terminal is open)
+        - npx pmirror install (starts at login)
+        - Vercel site, Install once
+        - Vercel site, Just this time
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Chrome
+        - Edge
+        - Firefox
+        - Safari
+        - Arc, Brave or another Chromium browser
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Paper Mirror version
+      description: Open http://127.0.0.1:47831/status and copy the `version`. Leave it empty if the page doesn't open.
+      placeholder: "0.5.8"
+  - type: input
+    id: paper-version
+    attributes:
+      label: Paper Desktop version
+      description: If you know it.
+  - type: textarea
+    id: log
+    attributes:
+      label: Helper log
+      description: |
+        The last 50 lines of the log. It never contains your designs.
+        - Mac: `tail -n 50 ~/.paper-mirror/bridge.log`
+        - Windows: `Get-Content "$env:LOCALAPPDATA\paper-mirror\bridge.log" -Tail 50`
+        - Run in a terminal (`npx pmirror` or Just this time): copy what the terminal shows.
+      render: text

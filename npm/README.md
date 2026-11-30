@@ -37,6 +37,12 @@ Needs Node.js 22 or newer, on macOS or Windows. No Node.js? Or want your own hos
 
 Details: [Security](https://github.com/maybepratikk/paper-mirror/blob/main/docs/security.md) · [Privacy](https://github.com/maybepratikk/paper-mirror/blob/main/docs/privacy.md)
 
+## Help
+
+- Something not working? [Troubleshooting](https://github.com/maybepratikk/paper-mirror/blob/main/docs/troubleshooting.md) has a fix for each message the mirror shows.
+- Found a bug? [Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml).
+- Have an idea? [Suggest a feature](https://github.com/maybepratikk/paper-mirror/issues/new?template=feature_request.yml).
+
 ## Disclaimer
 
 Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers. It's also not related to `@adrianmg/paper-mirror`, a separate project.

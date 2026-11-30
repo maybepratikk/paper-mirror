@@ -1,0 +1,59 @@
+name: Setup report
+description: Tried Paper Mirror on your computer? Tell us how it went, good or bad.
+labels: [setup report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Paper Mirror is new, and some setups haven't been tried yet, Windows especially. A short report, even "it just worked", helps fill in the [project status](https://github.com/maybepratikk/paper-mirror#project-status). If something broke, a [bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml) is better.
+  - type: dropdown
+    id: result
+    attributes:
+      label: How did it go?
+      options:
+        - Everything worked
+        - It worked after a fix (say what below)
+        - Something didn't work (say what below)
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How did you run it?
+      multiple: true
+      options:
+        - npx pmirror (runs while the terminal is open)
+        - npx pmirror install (starts at login)
+        - Vercel site, Install once
+        - Vercel site, Just this time
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and version
+      placeholder: "Windows 11 24H2, macOS 15.5, …"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: "Chrome 142, Safari 18, …"
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What did you try?
+      options:
+        - label: The preview showed my frame
+        - label: It followed my edits and frame switches
+        - label: It started by itself after a restart (installed only)
+        - label: It updated itself (installed only)
+        - label: Uninstalling removed everything
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else?
+      description: Anything surprising, confusing or broken along the way.

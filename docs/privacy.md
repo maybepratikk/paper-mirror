@@ -72,3 +72,7 @@ It doesn't open other files or change your design. The one thing it tells Paper 
 1. On each computer, run the uninstall line from [Getting started → Removing the helper](getting-started.md#removing-the-helper). It deletes the helper's folder, log, Node.js copy, and login item.
 2. Clear site data for your mirror site in your browser to remove the toolbar position.
 3. Delete the Vercel project, **after** step 1. [Security](security.md#if-you-stop-using-paper-mirror) explains why the order matters.
+
+---
+
+[README](../README.md) · [Getting started](getting-started.md) · [How it works](how-it-works.md) · [Troubleshooting](troubleshooting.md) · [Security](security.md) · **Privacy** · [Development](development.md)

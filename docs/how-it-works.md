@@ -215,3 +215,7 @@ Only one helper can use port 47831.
 - **Frame size:** Paper exports over 4 MB are refused.
 - **One site per helper:** a helper only answers the site it was installed for (or, from npm, only its own `localhost` page). Several people can each install a helper for the same site on their own computers.
 - **Interactivity:** the preview is static. Buttons and inputs render as they look in Paper, but nothing happens when you click them.
+
+---
+
+[README](../README.md) · [Getting started](getting-started.md) · **How it works** · [Troubleshooting](troubleshooting.md) · [Security](security.md) · [Privacy](privacy.md) · [Development](development.md)

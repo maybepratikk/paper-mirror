@@ -2,6 +2,8 @@
 
 This guide takes you from nothing to a live preview of your Paper frame in your browser. There are two ways to set it up. Both use the same helper, and after setup you just open a bookmark.
 
+**On this page:** [From npm](#the-quick-way-from-npm) · [Your own copy on Vercel](#your-own-copy-on-vercel) · [Using it](#part-3-use-it) · [Saver and Live](#saver-and-live) · [Updating](#updating) · [Removing the helper](#removing-the-helper)
+
 | | From npm | Your own copy on Vercel |
 |---|---|---|
 | Setup | One command, about a minute | Fork, deploy, then one line, about 10 minutes |
@@ -146,12 +148,20 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 The floating toolbar in the corner:
 
 - **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
-- **Download icon (left end):** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update: it turns into a ring that fills as the new version downloads, and the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
-- **One hint at a time (left end):** the download icon takes the spot first, then the ⓘ. Each tip opens from its icon.
-- **ⓘ (left end):** appears when the frame won't adapt to other screen sizes (a fixed layout, or layers at fixed positions), or is wider than the window. Hover it for a short tip. Hover it for a short tip on making it adapt.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
-- Drag the toolbar anywhere. It remembers its position. With the toolbar focused, the arrow keys move it and <kbd>Home</kbd> resets it.
+- **At the left end, one hint at a time** (the download icon first, then the ⓘ). Each tip opens from its icon.
+  - **Download icon:** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update: it turns into a ring that fills as the new version downloads, and the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
+  - **ⓘ:** appears when the frame won't adapt to other screen sizes (a fixed layout, or layers at fixed positions), or is wider than the window. Hover it for a short tip on making it adapt.
+
+Drag the toolbar anywhere. It remembers its position.
+
+| Key | What it does |
+|---|---|
+| <kbd>Space</kbd> | Pause or resume |
+| <kbd>R</kbd> | Refresh now |
+| Arrow keys | Move the toolbar when it has focus (hold <kbd>Shift</kbd> for bigger steps) |
+| <kbd>Home</kbd> | Put the toolbar back in its corner (when it has focus) |
 
 ### Saver and Live
 
@@ -225,4 +235,6 @@ powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\paper-mirror\uninsta
 
 ---
 
-Next: [How it works](how-it-works.md) · [Security](security.md) · [Privacy](privacy.md) · [Troubleshooting](troubleshooting.md)
+Something not working? [Troubleshooting](troubleshooting.md) has a fix for each message the mirror shows.
+
+[README](../README.md) · **Getting started** · [How it works](how-it-works.md) · [Troubleshooting](troubleshooting.md) · [Security](security.md) · [Privacy](privacy.md) · [Development](development.md)

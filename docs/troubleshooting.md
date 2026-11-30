@@ -2,18 +2,72 @@
 
 Find what you're seeing below. Most problems come down to one of three things: the helper isn't running, the browser is blocking the connection, or Paper isn't ready.
 
-**First, check whether the helper is running.** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.3.0","allowed":true,…}`. If the page doesn't load, the helper isn't running.
+**Opening the mirror**
+- [`localhost:47831` doesn't open](#localhost47831-doesnt-open)
+- ["Access to localhost was denied" (HTTP ERROR 403)](#access-to-localhost-was-denied-http-error-403)
+- [The mirror site keeps showing the setup page](#the-mirror-site-keeps-showing-the-setup-page)
+- ["Paper Mirror is running for a different site"](#paper-mirror-is-running-for-a-different-site)
+- ["The Paper Mirror helper stopped"](#the-paper-mirror-helper-stopped)
 
-**Read the helper's log:**
+**The preview**
+- [It says "Select a frame in Paper"](#the-preview-says-select-a-frame-in-paper)
+- [It says "Paper couldn't render this frame"](#the-preview-says-paper-couldnt-render-this-frame-retrying)
+- [It doesn't update](#the-preview-doesnt-update)
+- [It looks different from Paper](#the-preview-looks-different-from-paper)
 
-- Mac: `tail -n 50 ~/.paper-mirror/bridge.log`
-- Windows (PowerShell): `Get-Content "$env:LOCALAPPDATA\paper-mirror\bridge.log" -Tail 50`
+**Installing and running**
+- [Install problems](#installing)
+- [npx: "could not determine executable to run"](#npx-could-not-determine-executable-to-run)
+- [The localhost page stops when I close the terminal](#the-localhost-page-stops-when-i-close-the-terminal)
+- [Port 47831 is in use](#port-47831-is-in-use)
 
-(The log only exists for installed helpers. With "Just this time", the messages appear in the terminal window.)
+[Still stuck?](#still-stuck)
 
 ---
 
-## The mirror site keeps showing the setup page
+## Two quick checks
+
+**Is the helper running?** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.5.8","allowed":true,…}`. If the page doesn't load, the helper isn't running.
+
+**What does the helper's log say?**
+
+```bash
+tail -n 50 ~/.paper-mirror/bridge.log                                  # Mac
+```
+
+```powershell
+Get-Content "$env:LOCALAPPDATA\paper-mirror\bridge.log" -Tail 50      # Windows
+```
+
+The log only exists for installed helpers. When you run it in a terminal (`npx pmirror` or "Just this time"), the messages appear in that terminal instead.
+
+---
+
+## Opening the mirror
+
+### `localhost:47831` doesn't open
+
+The browser says "This site can't be reached", "Unable to connect" or `ERR_CONNECTION_REFUSED`. **The helper isn't running.**
+
+- **Ran `npx pmirror`?** It stops when you close its terminal window. Run it again, or run `npx pmirror install` so it starts by itself at login.
+- **Installed it?** Log out and back in. On a Mac you can also restart it with:
+
+  ```bash
+  launchctl kickstart -k gui/$(id -u)/app.papermirror.helper
+  ```
+
+- **Still nothing?** Check the log (above) for an error.
+
+### "Access to localhost was denied" (HTTP ERROR 403)
+
+Chrome shows this when an older helper (before 0.5.8) refused to open its page from a link, for example a link in a chat, a README or the setup page. Typing the address worked; clicking a link didn't.
+
+- **Update the helper.** Run `npx pmirror@latest`. Installed helpers update by themselves within a few minutes, or straight away when you log out and back in.
+- **Meanwhile,** type `localhost:47831` into the address bar instead of clicking a link.
+
+### The mirror site keeps showing the setup page
+
+This is your Vercel site saying it can't find the helper.
 
 **The helper isn't running.**
 - Installed it? Log out and back in, or on a Mac run `launchctl kickstart -k gui/$(id -u)/app.papermirror.helper`.
@@ -25,43 +79,49 @@ Find what you're seeing below. Most problems come down to one of three things: t
 
 **A browser extension is blocking it.** Privacy or ad-blocking extensions sometimes block requests to `127.0.0.1`. Try a private window with extensions off.
 
-## "Paper Mirror is running for a different site"
+### "Paper Mirror is running for a different site"
 
 A helper is running, but it was installed or started for another mirror site address. That happens if you redeployed under a new name or have two copies. Remove the old helper with the line under **Remove the helper** on the setup page (or close its terminal window), then install again from the site you want.
 
-## "The Paper Mirror helper stopped"
+### "The Paper Mirror helper stopped"
 
 The helper was running and then went away: its terminal window was closed, it crashed, or it was uninstalled. Install it once so it restarts by itself, or run the line again. If it keeps stopping, check the log.
 
-## The preview says "Select a frame in Paper"
+---
 
-**Nothing usable is selected.** Click a frame or artboard in Paper's canvas or layers panel. Selecting a layer inside a frame works too. Selecting several things at once doesn't.
+## The preview
 
-**Or the helper can't reach Paper.** The mirror also shows this page while Paper is closed, so it never shows a frame from a file that isn't open. When Paper is back, it shows your selection by itself. If it doesn't:
+### The preview says "Select a frame in Paper"
+
+**Nothing is selected.** Click a frame or artboard in Paper's canvas or layers panel. Selecting a layer inside a frame works too. If you select several frames, the mirror shows one and adds a menu to switch between them.
+
+**Or the helper can't reach Paper.** The mirror also shows this while Paper is closed, so it never shows a frame from a file that isn't open. When Paper is back, it shows your selection by itself. If it doesn't:
 - Make sure **Paper Desktop** (not the web app) is open with a design file. Keep Paper Desktop up to date: it installs the `paper` command the helper connects through.
 - Paper's local MCP server needs to be available. If you've turned it off, turn it back on (see Paper's documentation).
 - Quit and reopen Paper. The helper reconnects by itself.
 
-## The preview says "Paper couldn't render this frame. Retrying…"
+### The preview says "Paper couldn't render this frame. Retrying…"
 
 Paper answered, but the export failed or wasn't static markup.
 - Wait for the next refresh. It's often temporary while Paper is busy.
 - Very large frames (over 4 MB of export) are refused. Try a smaller frame.
-- If one particular frame always fails, please open an issue with what's in it (no need to share the design itself).
+- If one particular frame always fails, please [open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml) describing what's in it (no need to share the design itself).
 
-## The preview doesn't update
+### The preview doesn't update
 
-- Is it **paused**? The toolbar says **Resume** when it is. Press <kbd>Space</kbd>.
-- In **Saver** mode, colour and text-only edits show when you come back to the mirror tab or press <kbd>R</kbd>. Switch to **Live** (click **Paper Mirror ●**) if you want them to follow on their own.
-- If the toolbar says Paper's **weekly MCP limit** is used up, the mirror keeps the last frame until the limit resets (Paper's message gives the date). Paper Pro raises the limit.
-- Are you editing a **different frame** from the one shown? The preview stays on the frame you were working in until you select another top-level frame.
+- **Is it paused?** The toolbar shows a play button when it is. Press <kbd>Space</kbd> or click it. The mirror also pauses by itself after 5 minutes without activity: click anywhere on it to resume.
+- **Saver mode** shows colour and text-only edits when you come back to the mirror tab or press <kbd>R</kbd>. Switch to **Live** (click **Paper Mirror ●**) if you want them to follow on their own.
+- **Paper's weekly limit.** If the toolbar says Paper's weekly MCP limit is used up, the mirror keeps the last frame until the limit resets (Paper's message gives the date). Paper Pro raises the limit.
+- **A different frame?** The preview stays on the frame you were working in until you select another top-level frame.
 
-## The preview looks different from Paper
+### The preview looks different from Paper
 
-- **Fonts:** fonts from the Google Fonts catalogue load automatically. Custom or paid fonts only show if they're installed on the device showing the preview.
+- **Fonts:** fonts installed on your computer and fonts from the Google Fonts catalogue load, like in Paper. A font that's neither shows in Inter instead.
 - **Images:** only images stored in Paper (or inline images) are shown.
 - **Effects:** a few CSS effects Paper supports may look different, or be dropped, in a browser. Check on the device you care about.
 - **Layout on narrow screens:** see [Responsive previews](how-it-works.md#responsive-previews). Desktop layouts are stacked on narrow screens by a best-effort rule.
+
+---
 
 ## Installing
 
@@ -83,13 +143,17 @@ Paper answered, but the export failed or wasn't static markup.
 
 ## npx: "could not determine executable to run"
 
-- **npx cached an old or placeholder version.** Run `npx pmirror@latest`. If it still fails, clear npx's cache with `rm -rf ~/.npm/_npx` and try again.
+npx cached an old or placeholder version. Run `npx pmirror@latest`. If it still fails, clear npx's cache and try again:
+
+```bash
+rm -rf ~/.npm/_npx
+```
 
 **Used `npx paper-mirror` before?** The package is now called `pmirror`. Use `npx pmirror`. An installed helper switches over by itself.
 
 ## The localhost page stops when I close the terminal
 
-That's "just this time". Run `npx pmirror install` to keep the helper running and start it at login.
+That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmirror install` to keep the helper running and start it at login.
 
 ## Port 47831 is in use
 
@@ -100,10 +164,18 @@ That's "just this time". Run `npx pmirror install` to keep the helper running an
 - Mac: `lsof -i tcp:47831` shows which program has the port.
 - Windows: `Get-NetTCPConnection -LocalPort 47831 | Select OwningProcess` gives the process id.
 
+---
+
 ## Still stuck?
 
-Open an issue and include:
+[Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml). It asks for what helps most:
+
 - your operating system and browser
-- "Install once" or "Just this time"
+- how you run it (`npx pmirror`, installed, or a Vercel site)
+- the Paper Mirror version, from http://127.0.0.1:47831/status
 - the last 50 lines of `bridge.log` (no design content is in it)
 - what the mirror page says
+
+---
+
+[README](../README.md) · [Getting started](getting-started.md) · [How it works](how-it-works.md) · **Troubleshooting** · [Security](security.md) · [Privacy](privacy.md) · [Development](development.md)

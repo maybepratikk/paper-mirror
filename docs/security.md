@@ -107,3 +107,7 @@ Chrome and Edge ask before letting a website reach devices on your local network
 - [ ] Review changes before syncing your fork with upstream.
 - [ ] Uninstall the helper on every computer before deleting your Vercel project or domain.
 - [ ] On shared computers, use **Just this time** instead of **Install once**.
+
+---
+
+[README](../README.md) · [Getting started](getting-started.md) · [How it works](how-it-works.md) · [Troubleshooting](troubleshooting.md) · **Security** · [Privacy](privacy.md) · [Development](development.md)

@@ -68,9 +68,11 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   cli.mjs               command line: run (with --site, or on its own from npm), install, uninstall, --background
   service.mjs           local HTTP server, origin checks, event stream, refresh state
   watcher.mjs           decides when to read Paper (Saver and Live modes), only while a viewer is connected
-  paper.mjs             Paper MCP client (JSON-RPC over HTTP, SSE responses), free vs counted calls
+  paper.mjs             Paper MCP client (the paper mcp relay, or HTTP), free vs counted calls
   store.mjs             call counter and settings in ~/.paper-mirror (never a design)
   render.mjs            JSX → sanitized static HTML, plus responsive rules
+  fonts.mjs             installed fonts: reads font folders, picks faces, serves them to the preview
+  update.mjs            downloads a new helper from the site or npm, with progress
   install.mjs           LaunchAgent / scheduled task / Startup shortcut, launchers, uninstallers
   commands.mjs          command strings shared with the web page
   assets.mjs            the local (Safari) page, embedded at build time
@@ -79,9 +81,12 @@ web/                    the site's pages
   phone.html            phone page (not linked while phone preview is off)
   style.css
   src/app.js            mirror page logic: find helper, stream, toolbar (phone sharing behind PHONE_PREVIEW)
+  src/toolbar.js        draggable toolbar
+  src/frame-runtime.js  inlines the shader runtime into the sandboxed preview
+  src/shader-props.js   turns shader settings into props, including images for image shaders
+  src/shader-runtime.js Paper's shader package, bundled on its own as /shader-runtime.js
   src/phone.js          phone page logic: poll the relay
   src/relay-codec.js    gzip/base64 and random ids
-  src/toolbar.js        draggable toolbar
 npm/README.md           README of the npm package
 scripts/
   build.mjs             builds web/dist (esbuild), injects CSP, bundles bridge.mjs, writes the npm package
@@ -129,8 +134,15 @@ npm run test:watch
 | File | Covers |
 |---|---|
 | `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell |
+| `tests/frame-fit.test.ts` | Which frames adapt to the window, and what the ⓘ flags |
+| `tests/shaders-fallback.test.ts` | Shaders in the preview, image shaders, the screenshot fallback, Paper-only image hosts |
+| `tests/fonts.test.ts` | Web fonts from Bunny and the frame's font policy |
+| `tests/local-fonts.test.ts` | Reading installed fonts, picking faces, and the font route |
 | `tests/watcher.test.ts` | Counted calls per action in Saver and Live, pausing after 5 idle minutes and resuming, edit settling, hidden tabs, the weekly limit, which frame stays selected |
+| `tests/paper-stdio.test.ts` | Talking to Paper through the `paper mcp` relay, and noticing Paper closing |
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, the page opening from links, CORS, private-network preflight, event stream, reads stop when the tab closes |
+| `tests/store.test.ts` | The helper's data folder never keeps a design |
+| `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
 | `tests/install.test.ts` | LaunchAgent files (`plutil -lint`), quoting, Windows scripts, fake `launchctl` |
@@ -165,10 +177,12 @@ Run this before a release. Note which of these you could check.
 |---|---|
 | `GET /status` | `{ app, version, allowed }` (`allowed` refers to the calling origin). Without an Origin header it also returns `sites` and `viewers`. |
 | `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, mode, notice, frames, target, updatedAt, usage }`, `frame` `{ etag, html }`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `open-paper`, `unavailable`, `limit`, `other-file`. |
-| `POST /control/pause`, `resume`, `refresh`, `follow` | The `state` object. `follow` reads the Paper selection (1 counted call). |
+| `POST /control/pause`, `resume`, `refresh` | The `state` object |
 | `POST /control/activity` | A click or key press on the mirror; keeps it from pausing (sent at most every 15 s) |
 | `POST /control/update` | Restarts an installed helper into the new version the toolbar offers (404 unless one is offered and a launcher can restart it) |
 | `POST /control/mode?m=saver\|live`, `POST /control/frame?id=NODE`, `POST /control/view?c=ID&visible=1&returned=1` | The `state` object |
+| `GET /fonts/<key>/<id>` | An installed font a preview uses (see [Fonts](#fonts)) |
+| `GET /` and the page's files | The local mirror page. Public, so it opens from links too. |
 
 ### Shaders and screenshot fallback
 
@@ -199,13 +213,11 @@ Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_bas
 
 | Action | Counted calls |
 |---|---|
-| Open a tab (with a frame already chosen) | 1 |
-| Open a tab with no frame chosen, or "Use Paper selection" | 1–2 |
+| Open a tab | 2 (the selection, then the frame) |
 | Pick a frame from the toolbar's frame menu (several frames selected) | 0 if shown before and the page hasn't changed, else 1 |
 | An edit that changes size, children or tokens (Saver) | 1, after it settles |
 | Come back to the tab, or press R | 1 |
 | Live mode | selection every 1 s and the frame every 2–30 s while visible; both modes pause after 5 minutes without activity (`IDLE_PAUSE` in `watcher.mjs`) |
-| `GET /`, `/app.js`, `/style.css` | The local mirror page |
 
 ### Relay (`/api/relay` on your site, unused while phone preview is off)
 
@@ -225,3 +237,7 @@ POST bodies are sent as `text/plain` so the Safari page at `localhost:47831` can
 | `0` | Normal stop. Launchers don't restart. |
 | `1` | Error (bad arguments, port used by another app). Launchers retry after 30 s. |
 | `75` | The helper has downloaded a newer `bridge.mjs` and put it in place. The launcher restarts right away (and refreshes it again, as on every start). |
+
+---
+
+[README](../README.md) · [Getting started](getting-started.md) · [How it works](how-it-works.md) · [Troubleshooting](troubleshooting.md) · [Security](security.md) · [Privacy](privacy.md) · **Development**

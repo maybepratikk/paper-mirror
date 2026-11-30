@@ -1,63 +1,109 @@
-<h1>
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/lockup-white.png">
     <img alt="Paper Mirror" src="docs/images/lockup-navy.png" height="48">
   </picture>
 </h1>
 
-**See the frame you're designing in [Paper](https://paper.design) as a live web page in your browser.**
+<p align="center"><b>See the frame you're designing in <a href="https://paper.design">Paper</a> as a live web page in your browser.</b></p>
 
-Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits, including Paper shaders and web fonts.
+<p align="center">
+  <a href="https://www.npmjs.com/package/pmirror"><img alt="npm" src="https://img.shields.io/npm/v/pmirror?color=172554&label=npm"></a>
+  <a href="https://github.com/maybepratikk/paper-mirror/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/maybepratikk/paper-mirror/ci.yml?branch=main&label=tests"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-172554"></a>
+</p>
 
-- **Free and open source.** Run it from npm, or host your own copy on Vercel's free plan.
-- **No accounts.** No sign-up and no login. Your designs stay between Paper and your browser.
-- **No app to download.** `npx pmirror`, or one line in Terminal or PowerShell, sets it up on Mac or Windows.
-- **Only reads Paper while you're looking.** Close the tab and it stops.
-- **Easy on Paper's free plan.** Saver mode spends about one Paper call per update you see. ([why it matters](docs/getting-started.md#saver-and-live))
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="docs/getting-started.md">Guide</a> ·
+  <a href="docs/troubleshooting.md">Troubleshooting</a> ·
+  <a href="#get-help">Get help</a> ·
+  <a href="https://mirror.maybepratik.com">Website</a>
+</p>
 
 ---
 
-## How it works, in one picture
+Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits as you work. Free, open source, and nothing to sign up for.
 
-```mermaid
-flowchart LR
-  P["Paper Desktop"] --> H["Helper on your computer"]
-  H --> T["Mirror tab in your browser"]
-  V["Your Vercel site"] -. "the page itself" .-> T
-```
+## Quick start
 
-Paper only shares designs with programs running on your computer, and it blocks web pages from asking. So Paper Mirror has two parts:
+You need [Paper Desktop](https://paper.design) and [Node.js](https://nodejs.org) 22 or newer, on a Mac or Windows.
 
-1. **Your mirror site**, hosted on your own Vercel account. It's the page you open.
-2. **A small helper** on your computer. It reads your selected frame from Paper, turns it into safe HTML, and hands it to the open mirror tab. It listens only to your computer and only answers your site.
+1. Open a file in Paper Desktop.
+2. In Terminal (Mac) or PowerShell (Windows), run:
 
-→ The full explanation is in **[How it works](docs/how-it-works.md)**.
+   ```bash
+   npx pmirror
+   ```
 
-## Get started
+3. Your browser opens `http://localhost:47831`. Select a frame in Paper and it appears.
 
-### Quickest: from npm
-
-If you have Node.js 22 or newer:
-
-```bash
-npx pmirror
-```
-
-Your browser opens `http://localhost:47831`. Select a frame in Paper and the preview appears. It runs until you close the terminal.
-
-To have it start by itself when you log in, so you can pin `localhost:47831` and never open a terminal again:
+That runs until you close the terminal. **To have it start by itself whenever you log in**, run this once, then bookmark `http://localhost:47831`:
 
 ```bash
 npx pmirror install
 ```
 
-Remove it with `npx pmirror uninstall`. Installed helpers update themselves from npm. (The package used to be called `paper-mirror`. Helpers installed under that name switch to `pmirror` by themselves.)
+No Node.js, or want your own web address? [Host your own copy on Vercel](#two-ways-to-run-it) instead.
 
-### Your own copy on Vercel
+## Features
 
-For your own URL, a setup page that helps when the helper isn't running, no Node.js needed, or to change the code:
+- **Real web pages, not pictures.** Text, layout and SVG are rebuilt as HTML and CSS, so you see exactly how the browser draws them.
+- **Follows what you select.** Pick a frame in Paper and the mirror switches to it. Clicking a layer inside the frame keeps it on screen. Select several frames and a menu lets you flip between them.
+- **Paper shaders, animated.** Shaders run in the preview as they do in Paper.
+- **Your fonts.** Fonts installed on your computer (paid and custom ones too) and the whole Google Fonts catalogue load like they do in Paper.
+- **Fits the window.** Flexible layouts shrink to narrow windows, and desktop app layouts stack their panels. When a frame can't adapt, a tip says why.
+- **Saver and Live.** Saver (the default) spends about one Paper call per update you see, so it's easy on Paper's free plan. Live follows every change within a second or two.
+- **Never wastes your Paper allowance.** It reads Paper only while a mirror tab is open, and pauses by itself after 5 quiet minutes.
+- **Starts at login and updates itself.** Install it once and forget about it.
+- **Works in Chrome, Edge, Firefox and Safari.**
+- **Private by design.** Your designs go from Paper to your browser and nowhere else. No accounts, no tracking.
 
-1. **Fork** this repository and **import it into Vercel**. The default settings work. ([guide](docs/getting-started.md#part-1-put-your-mirror-site-on-vercel))
+## Using it
+
+The toolbar floats in the corner of the mirror. Drag it anywhere.
+
+| Control | What it does |
+|---|---|
+| **Paper Mirror ●** | Hover for the status. Click to switch between **Saver** and **Live**, or to refresh. |
+| **Pause / Resume** | Stops reading Paper and keeps the preview on screen |
+| **Frame menu** | Appears when several frames are selected in Paper, to switch between them |
+| **ⓘ** | Appears when the frame won't adapt to other window sizes, with a tip to fix it |
+| **Download icon** | Appears when an update is waiting. Click it to update; it fills up as the update downloads. |
+
+| Key | What it does |
+|---|---|
+| <kbd>Space</kbd> | Pause or resume |
+| <kbd>R</kbd> | Refresh now |
+| Arrow keys | Move the toolbar when it has focus (hold <kbd>Shift</kbd> for bigger steps) |
+| <kbd>Home</kbd> | Put the toolbar back in its corner (when it has focus) |
+
+**Saver or Live?**
+
+| | Saver (default) | Live |
+|---|---|---|
+| Switching frames | When you come back to the mirror tab, or press <kbd>R</kbd> | Within about a second |
+| Edits | About a second after you stop editing. Colour and text-only edits when you come back or press <kbd>R</kbd>. | Within a few seconds |
+| Paper calls | About 1 per update you see, none while idle | About one a second while the tab is visible |
+| Best for | Paper's free plan (about 100 calls a week) | Paper Pro |
+
+On Paper Pro, Saver also follows your selection while the mirror is on screen, for example on a second monitor. [More about Saver and Live](docs/getting-started.md#saver-and-live).
+
+## Two ways to run it
+
+| | From npm | Your own copy on Vercel |
+|---|---|---|
+| Setup | One command, about a minute | Fork, deploy, paste one line. About 10 minutes. |
+| Needs | Node.js 22 or newer | Free GitHub and Vercel accounts. No Node.js. |
+| Your mirror page | `http://localhost:47831` | Your own `https://…vercel.app` address |
+| When the helper isn't running | The browser says it can't connect | Your site shows a setup page with the line to paste |
+| Updates come from | npm | Your site |
+
+<details>
+<summary><b>Set up your own copy on Vercel</b></summary>
+
+1. **Fork** this repository, then **import it into Vercel**. The default settings work. ([step by step](docs/getting-started.md#part-1-put-your-mirror-site-on-vercel))
 2. **Open your site.** It shows one line to paste:
 
    | | Install once (recommended) | Just this time |
@@ -67,83 +113,115 @@ For your own URL, a setup page that helps when the helper isn't running, no Node
 
 3. **Select a frame in Paper.** The preview appears.
 
-You don't need Node.js installed. If it's missing, the helper downloads its own checksum-verified copy into a folder in your home.
+If Node.js isn't installed, the helper downloads its own checksum-verified copy into a folder in your home. Nothing is installed system-wide and no admin password is needed.
 
-→ Step by step, with every choice explained: **[Getting started](docs/getting-started.md)**.
+</details>
+
+The [Getting started guide](docs/getting-started.md) walks through both, with every choice explained.
+
+## How it works
+
+```mermaid
+flowchart LR
+  P["Paper Desktop"] --> H["Helper on your computer"]
+  H --> T["Mirror tab in your browser"]
+```
+
+Paper only shares designs with programs running on your own computer, and it blocks web pages from asking. So a small **helper** runs on your computer: it reads the selected frame from Paper, rebuilds it as safe HTML, and streams it to the mirror tab. It listens only to your computer, and only answers your mirror page.
+
+[How it works](docs/how-it-works.md) covers every part in detail.
+
+## Privacy and security
+
+- **Your designs never leave your computer.** Paper → helper → your browser tab.
+- **Paper is read only while a mirror tab is open.** No tab, no reads, even with the helper running.
+- **The helper only listens to your computer** (`127.0.0.1`) and refuses every other website.
+- **Paper's export is never run as code.** It's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
+- **No telemetry, tracking, cookies or accounts.** The preview only fetches web fonts from [Bunny Fonts](https://fonts.bunny.net) and images from Paper's own servers. [Everything it contacts](docs/privacy.md#services-it-contacts).
+- **Installed helpers update themselves** from npm, or from your Vercel site. If you host your own copy, protect your Vercel and GitHub accounts, and [uninstall the helper before deleting the project](docs/security.md#if-you-stop-using-paper-mirror).
+
+Read more: [Security](docs/security.md) · [Privacy](docs/privacy.md)
+
+## Browser support
+
+| Browser | Open | Notes |
+|---|---|---|
+| Chrome, Edge | `localhost:47831`, or your Vercel site | On your Vercel site, allow "local network access" when asked |
+| Firefox | `localhost:47831`, or your Vercel site | |
+| Safari (Mac) | `localhost:47831` | Safari doesn't let secure websites reach programs on your computer, so use this address even with a Vercel site |
+
+## Get help
+
+- **Something isn't working?** Start with [Troubleshooting](docs/troubleshooting.md). It has a fix for each message the mirror shows.
+- **Found a bug?** [Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml).
+- **Tried it on your setup?** [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml), especially on Windows.
+- **Have an idea?** [Suggest a feature](https://github.com/maybepratikk/paper-mirror/issues/new?template=feature_request.yml).
+- **Found a security problem?** [Report it privately](https://github.com/maybepratikk/paper-mirror/security/advisories/new), not in a public issue. See [SECURITY.md](SECURITY.md).
+- **Problem with Paper itself?** Contact [Paper](https://paper.design). Paper Mirror isn't made by Paper.
+
+Most problems are one of these:
+
+- **The browser can't connect to `localhost:47831`.** The helper isn't running. Run `npx pmirror` again, or `npx pmirror install` to keep it running. [More](docs/troubleshooting.md#localhost47831-doesnt-open)
+- **It says "Select a frame in Paper".** Paper Desktop needs a file open with a frame selected. [More](docs/troubleshooting.md#the-preview-says-select-a-frame-in-paper)
+- **The preview doesn't update.** It may be paused (press <kbd>Space</kbd>), or in Saver mode, which shows some edits when you come back to the tab. [More](docs/troubleshooting.md#the-preview-doesnt-update)
 
 ## Documentation
 
 | Guide | What's in it |
 |---|---|
-| [Getting started](docs/getting-started.md) | Deploying, installing the helper, daily use, updating, removing |
+| [Getting started](docs/getting-started.md) | Setting up from npm or Vercel, daily use, updating, removing |
 | [How it works](docs/how-it-works.md) | The parts, how a frame travels, when Paper is read, rendering, install and updates |
-| [Security](docs/security.md) | What you're trusting, every protection and how it works, remaining risks, a hardening checklist |
-| [Privacy](docs/privacy.md) | Where your designs go, what's stored where and for how long, deleting everything |
 | [Troubleshooting](docs/troubleshooting.md) | Fixes for each message you might see, install problems |
-| [Development](docs/development.md) | Running locally, repository layout, build, tests, endpoint reference, release checklist |
-
-## Safety and privacy at a glance
-
-- **Your designs never leave your computer.** Paper → helper → your browser tab.
-- **The helper listens on `127.0.0.1` only.** Other devices can't reach it. It rejects every website except yours, and it's protected against DNS-rebinding and cross-site tricks.
-- **Paper is read only while a mirror tab is open.** No tab, no reads, even with the helper running.
-- **Paper's export is never executed.** It's parsed and rebuilt from an allow-list of static HTML and SVG, then shown in a sandboxed frame with a strict content policy.
-- **No telemetry, tracking, cookies, or third-party scripts.** The preview only contacts [Bunny Fonts](https://fonts.bunny.net) for web fonts (it doesn't log visitors) and Paper's own image hosts for images in your frame. [Everything it contacts](docs/privacy.md#services-it-contacts).
-- **Installed helpers update from your site.** Protect your Vercel and GitHub accounts, and **uninstall the helper before deleting your Vercel project.**
-
-Details: [Security](docs/security.md) · [Privacy](docs/privacy.md)
-
-## Remove the helper
-
-| | |
-|---|---|
-| **Mac** | `sh ~/.paper-mirror/uninstall.sh` |
-| **Windows** (PowerShell) | `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\paper-mirror\uninstall.ps1"` |
-
-This stops the helper, removes the login item, and deletes its folder.
-
-## Browser support
-
-| Browser | How | Status |
-|---|---|---|
-| Chrome, Edge | Your mirror site. Allow "local network access" when asked. | Tested |
-| Firefox | Your mirror site | Tested |
-| Safari (Mac) | `http://localhost:47831`, because Safari blocks secure sites from reaching local programs | Tested |
+| [Security](docs/security.md) | What you're trusting, every protection, remaining risks, a hardening checklist |
+| [Privacy](docs/privacy.md) | Where your designs go, what's stored and for how long, deleting everything |
+| [Development](docs/development.md) | Running it locally, repository layout, build, tests, endpoint reference, releasing |
 
 ## Project status
 
-Paper Mirror is new. Here is what has been tested:
+Paper Mirror is new. Here's what has been tested so far:
 
-| | Status |
+| Setup | Status |
 |---|---|
-| Desktop preview with real Paper | Tested |
-| `npx pmirror` on macOS | Tested |
-| `npx pmirror install` across a restart, and updates from npm | **Not yet tested** |
-| "Just this time" on macOS, including the private Node.js download | Tested |
-| Helper self-update and launcher restart on macOS | Tested |
-| macOS login item across a real restart | Tested |
-| Windows install, scheduled task and Startup fallback | **Not yet tested** |
-| Deployed on Vercel | Tested |
-| Safari and Firefox | Tested |
+| Desktop preview with real Paper | ✅ Tested |
+| `npx pmirror` on macOS | ✅ Tested |
+| `npx pmirror install` across a restart, and updates from npm | ⏳ Not yet tested |
+| "Just this time" on macOS, including the private Node.js download | ✅ Tested |
+| Helper self-update and launcher restart on macOS | ✅ Tested |
+| macOS login item across a real restart | ✅ Tested |
+| Windows install, scheduled task and Startup fallback | ⏳ Not yet tested |
+| Deployed on Vercel | ✅ Tested |
+| Chrome, Firefox and Safari | ✅ Tested |
 
-Bug reports and test results from other setups are very welcome.
+Tried it somewhere new? A [setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) helps fill in this table.
 
-## Develop
+## Uninstall
+
+| Installed with | Run |
+|---|---|
+| npm | `npx pmirror uninstall` |
+| Vercel, Mac | `sh ~/.paper-mirror/uninstall.sh` |
+| Vercel, Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\paper-mirror\uninstall.ps1"` |
+
+Each one stops the helper, removes the login item, and deletes the helper's folder.
+
+## Contributing
+
+Bug reports, setup reports, ideas and fixes are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 npm install
 npm test
-npm run dev    # site at http://localhost:3000 plus a helper for it
+npm run dev    # the site at http://localhost:3000, plus a helper for it
 ```
 
-See [Development](docs/development.md).
+[Development](docs/development.md) explains the code, the build and the tests.
 
 ## License
 
-[MIT](LICENSE). The libraries bundled into your site keep their own licences, listed in `THIRD-PARTY-NOTICES.txt` on your site after it builds.
+[MIT](LICENSE). Libraries bundled into the site and the npm package keep their own licences, listed in `THIRD-PARTY-NOTICES.txt`.
 
 ## Disclaimer
 
-Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers. "Paper" is used only to describe what this tool works with. For help with Paper itself, contact Paper directly.
+Paper Mirror is an independent, personal project. It is **not affiliated with, endorsed by, or supported by Paper** or its makers. "Paper" is used only to describe what this tool works with.
 
-Paper Mirror is also not related to [`@adrianmg/paper-mirror`](https://www.npmjs.com/package/@adrianmg/paper-mirror), a separate project for previewing Paper designs on phones. To avoid confusion, this project's npm package and command are called `pmirror`.
+It's also not related to [`@adrianmg/paper-mirror`](https://www.npmjs.com/package/@adrianmg/paper-mirror), a separate project for previewing Paper designs on phones. That's why this project's npm package and command are called `pmirror`. (Helpers installed under the old name `paper-mirror` switch to `pmirror` by themselves.)

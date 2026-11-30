@@ -2,7 +2,7 @@
 
 ## Reporting a problem
 
-Please report security problems privately, not in a public issue: open the repository's **Security** tab and choose **Report a vulnerability**. Only the maintainer sees the report.
+Please report security problems privately, not in a public issue: **[report a vulnerability](https://github.com/maybepratikk/paper-mirror/security/advisories/new)** (or open the repository's **Security** tab and choose **Report a vulnerability**). Only the maintainer sees the report.
 
 Helpful details:
 
@@ -22,7 +22,7 @@ Problems in Paper Desktop itself, Vercel, or Upstash belong with those projects.
 
 ## Supported versions
 
-Only the latest `main` is supported. Installed helpers update themselves from your site, so redeploying your fork brings them up to date.
+Only the latest `main`, and the latest [`pmirror`](https://www.npmjs.com/package/pmirror) release on npm, are supported. Installed helpers update themselves: from npm, or from your site, so redeploying your fork brings them up to date.
 
 ## How Paper Mirror is protected
 

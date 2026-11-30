@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/maybepratikk/paper-mirror/blob/main/docs/troubleshooting.md
+    about: Fixes for each message the mirror shows, and for install problems. Most answers are here.
+  - name: Report a security problem
+    url: https://github.com/maybepratikk/paper-mirror/security/advisories/new
+    about: Please report security problems privately, not in a public issue.
+  - name: Help with Paper itself
+    url: https://paper.design
+    about: Paper Mirror isn't made by Paper. For problems with Paper Desktop, contact Paper.
