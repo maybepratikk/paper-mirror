@@ -6,7 +6,7 @@ This guide takes you from nothing to a live preview of your Paper frame in your 
 
 | | From npm | Your own copy on Vercel |
 |---|---|---|
-| Setup | One command, about a minute | Fork, deploy, then one line, about 10 minutes |
+| Setup | `npx pmirror install`, about a minute | Fork, deploy, then one line, about 10 minutes |
 | Needs | Node.js 22 or newer | A GitHub and a Vercel account |
 | Your mirror page | `http://localhost:47831` | Your own `https://…vercel.app` address |
 | Updates come from | npm | Your site |
@@ -18,21 +18,17 @@ This guide takes you from nothing to a live preview of your Paper frame in your 
 
 You need [Paper Desktop](https://paper.design), [Node.js](https://nodejs.org) 22 or newer, and any browser.
 
-**Try it.** In Terminal (Mac) or PowerShell (Windows):
-
-```bash
-npx pmirror
-```
-
-Your browser opens `http://localhost:47831`. Open a file in Paper and select a frame. The helper runs until you close the terminal window.
-
-**Keep it running.** To have the helper start by itself whenever you log in:
+**1. Install the helper.** In Terminal (Mac) or PowerShell (Windows):
 
 ```bash
 npx pmirror install
 ```
 
-Then pin or bookmark `http://localhost:47831`. You won't need the terminal again. macOS may show a "Background Items Added" notice: that's the helper.
+**2. Bookmark the mirror.** Your browser opens `http://localhost:47831`. Open a file in Paper and select a frame. Then pin or bookmark the address: it's all you need from now on.
+
+That's it. The helper now starts by itself whenever you log in, so you can close the terminal and won't need it again. macOS may show a "Background Items Added" notice: that's the helper.
+
+It also keeps itself up to date: it updates from npm when it starts, and within about 2 minutes of a new release (straight away when you open or reload the mirror tab). Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
 
 **Remove it:**
 
@@ -40,7 +36,12 @@ Then pin or bookmark `http://localhost:47831`. You won't need the terminal again
 npx pmirror uninstall
 ```
 
-Installed this way, the helper updates itself from npm when it starts, and within about 2 minutes of a new release (straight away when you open or reload the mirror tab). Saver and Live, Pause and Refresh work exactly as described in [Part 3](#part-3-use-it).
+<details>
+<summary>Just want to try it first?</summary>
+
+`npx pmirror` runs the helper without installing anything. It opens the same page, and stops when you close the terminal window. Run `npx pmirror install` whenever you want to keep it.
+
+</details>
 
 The rest of this guide sets up your own copy on Vercel.
 
@@ -91,7 +92,7 @@ Open your bookmarked address. Because the helper isn't running yet, you'll see *
 
 ### 2. Choose how to run it
 
-The page picks Mac or Windows for you. Then choose one:
+The page picks Mac or Windows for you. Choose **Install once**: you set it up one time and the helper is there whenever you open your bookmark. **Just this time** is for a quick try or a shared computer.
 
 | | Install once (recommended) | Just this time |
 |---|---|---|

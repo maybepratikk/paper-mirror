@@ -16,7 +16,7 @@ flowchart LR
 - **Your mirror tab** shows the frame.
 - **Your Vercel site** serves the mirror page, the helper and the install scripts. Your frames never go to it.
 
-Installed from npm (`npx pmirror`), there's no Vercel site: the helper serves the mirror page itself at `http://localhost:47831` and comes from the [`pmirror`](https://www.npmjs.com/package/pmirror) package. Everything else on this page is the same.
+Installed from npm (`npx pmirror install`), there's no Vercel site: the helper serves the mirror page itself at `http://localhost:47831` and comes from the [`pmirror`](https://www.npmjs.com/package/pmirror) package. Everything else on this page is the same.
 
 ## Why a helper is needed
 
@@ -153,8 +153,8 @@ When a frame falls in the last group or has several layers at fixed positions, o
 
 The npm package is the same single file, `bridge.mjs`, with no dependencies.
 
-- `npx pmirror` starts it with no site. It then answers only its own page at `localhost:47831` and opens that page in your browser.
 - `npx pmirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command. It opens the page once the new helper answers, since the login item first gets the newest version from npm.
+- `npx pmirror` runs it in the terminal instead, with no site, until the terminal closes. It answers only its own page at `localhost:47831` and opens that page in your browser.
 - `npx pmirror uninstall` runs the folder's uninstaller.
 
 ### The one-line scripts

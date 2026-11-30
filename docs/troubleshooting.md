@@ -49,12 +49,13 @@ The log only exists for installed helpers. When you run it in a terminal (`npx p
 
 The browser says "This site can't be reached", "Unable to connect" or `ERR_CONNECTION_REFUSED`. **The helper isn't running.**
 
-- **Ran `npx pmirror`?** It stops when you close its terminal window. Run it again, or run `npx pmirror install` so it starts by itself at login.
 - **Installed it?** Log out and back in. On a Mac you can also restart it with:
 
   ```bash
   launchctl kickstart -k gui/$(id -u)/app.papermirror.helper
   ```
+
+- **Ran `npx pmirror` without `install`?** That only runs until you close its terminal window. Run `npx pmirror install` so it runs in the background and starts at login.
 
 - **Still nothing?** Check the log (above) for an error.
 
@@ -153,7 +154,7 @@ rm -rf ~/.npm/_npx
 
 ## The localhost page stops when I close the terminal
 
-That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmirror install` to keep the helper running and start it at login.
+That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmirror install` instead. The helper then runs in the background and starts at login.
 
 ## Port 47831 is in use
 
@@ -171,7 +172,7 @@ That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmi
 [Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml). It asks for what helps most:
 
 - your operating system and browser
-- how you run it (`npx pmirror`, installed, or a Vercel site)
+- how you run it (installed from npm, `npx pmirror` in a terminal, or a Vercel site)
 - the Paper Mirror version, from http://127.0.0.1:47831/status
 - the last 50 lines of `bridge.log` (no design content is in it)
 - what the mirror page says

@@ -22,8 +22,8 @@ body:
       label: How did you run it?
       multiple: true
       options:
-        - npx pmirror (runs while the terminal is open)
         - npx pmirror install (starts at login)
+        - npx pmirror (runs while the terminal is open)
         - Vercel site, Install once
         - Vercel site, Just this time
     validations:

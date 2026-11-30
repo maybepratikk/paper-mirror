@@ -26,7 +26,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. Run npx pmirror
+        1. Run npx pmirror install
         2. Select a frame in Paper
         3. …
   - type: dropdown
@@ -34,8 +34,8 @@ body:
     attributes:
       label: How do you run Paper Mirror?
       options:
-        - npx pmirror (runs while the terminal is open)
         - npx pmirror install (starts at login)
+        - npx pmirror (runs while the terminal is open)
         - Vercel site, Install once
         - Vercel site, Just this time
         - Not sure

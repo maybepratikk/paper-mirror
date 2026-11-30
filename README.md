@@ -31,34 +31,59 @@ Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML 
 You need [Paper Desktop](https://paper.design) and [Node.js](https://nodejs.org) 22 or newer, on a Mac or Windows.
 
 1. Open a file in Paper Desktop.
-2. In Terminal (Mac) or PowerShell (Windows), run:
+2. In Terminal (Mac) or PowerShell (Windows), install the helper:
 
    ```bash
-   npx pmirror
+   npx pmirror install
    ```
 
 3. Your browser opens `http://localhost:47831`. Select a frame in Paper and it appears.
+4. **Bookmark `http://localhost:47831`.** That's all you need from now on.
 
-That runs until you close the terminal. **To have it start by itself whenever you log in**, run this once, then bookmark `http://localhost:47831`:
+You only do this once. The helper starts by itself whenever you log in and keeps itself up to date, so you can close the terminal and never open it again.
 
-```bash
-npx pmirror install
-```
-
-No Node.js, or want your own web address? [Host your own copy on Vercel](#two-ways-to-run-it) instead.
+<sub>Just want to try it first? `npx pmirror` runs it without installing anything, until you close the terminal. No Node.js, or want your own web address? [Host your own copy on Vercel](#two-ways-to-run-it).</sub>
 
 ## Features
 
-- **Real web pages, not pictures.** Text, layout and SVG are rebuilt as HTML and CSS, so you see exactly how the browser draws them.
-- **Follows what you select.** Pick a frame in Paper and the mirror switches to it. Clicking a layer inside the frame keeps it on screen. Select several frames and a menu lets you flip between them.
-- **Paper shaders, animated.** Shaders run in the preview as they do in Paper.
-- **Your fonts.** Fonts installed on your computer (paid and custom ones too) and the whole Google Fonts catalogue load like they do in Paper.
-- **Fits the window.** Flexible layouts shrink to narrow windows, and desktop app layouts stack their panels. When a frame can't adapt, a tip says why.
-- **Saver and Live.** Saver (the default) spends about one Paper call per update you see, so it's easy on Paper's free plan. Live follows every change within a second or two.
-- **Never wastes your Paper allowance.** It reads Paper only while a mirror tab is open, and pauses by itself after 5 quiet minutes.
-- **Starts at login and updates itself.** Install it once and forget about it.
-- **Works in Chrome, Edge, Firefox and Safari.**
-- **Private by design.** Your designs go from Paper to your browser and nowhere else. No accounts, no tracking.
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/features/real-web-pages.png" alt="A Paper frame shown in the browser as a real web page, with its heading text selected">
+<h3>Real web pages, not pictures</h3>
+Text, layout and SVG are rebuilt as HTML and CSS, so you can select the text and see exactly how a browser draws it. Paper shaders animate, and your fonts load like they do in Paper.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/features/follows-selection.png" alt="Selecting the Pricing frame in Paper switches the mirror to the Pricing page">
+<h3>Follows what you select</h3>
+Pick a frame in Paper and the mirror switches to it. Clicking a layer inside keeps the frame on screen. Select several frames and the toolbar lets you flip between them.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/features/install-once.png" alt="The npx pmirror install command in a terminal, and the mirror bookmarked in the browser">
+<h3>Install once, then open your bookmark</h3>
+<code>npx pmirror install</code> sets up a helper that starts by itself when you log in and keeps itself up to date. No terminal to keep open.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/features/fits-the-window.png" alt="A three-panel layout in a wide window, and the same panels stacked in a narrow window">
+<h3>Fits the window</h3>
+Flexible layouts shrink to narrow windows, and desktop app layouts stack their panels with the main content first. When a frame can't adapt, a tip says why.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/features/saver-and-live.png" alt="The toolbar's menu with the Saver and Live modes and Refresh now">
+<h3>Saver and Live</h3>
+Saver spends about one Paper call per update you see, so it's easy on Paper's free plan. Live follows every change within a second or two. Either way it reads Paper only while a mirror tab is open, and pauses after 5 quiet minutes.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/features/private-by-design.png" alt="Paper, the helper and the browser, all inside your computer">
+<h3>Private by design</h3>
+Your designs go from Paper to the helper to your browser, all on your own computer. No accounts, no tracking. Works in Chrome, Edge, Firefox and Safari.
+</td>
+</tr>
+</table>
 
 ## Using it
 
@@ -94,7 +119,7 @@ On Paper Pro, Saver also follows your selection while the mirror is on screen, f
 
 | | From npm | Your own copy on Vercel |
 |---|---|---|
-| Setup | One command, about a minute | Fork, deploy, paste one line. About 10 minutes. |
+| Setup | `npx pmirror install`, about a minute | Fork, deploy, paste the **Install once** line. About 10 minutes. |
 | Needs | Node.js 22 or newer | Free GitHub and Vercel accounts. No Node.js. |
 | Your mirror page | `http://localhost:47831` | Your own `https://…vercel.app` address |
 | When the helper isn't running | The browser says it can't connect | Your site shows a setup page with the line to paste |
@@ -161,7 +186,7 @@ Read more: [Security](docs/security.md) · [Privacy](docs/privacy.md)
 
 Most problems are one of these:
 
-- **The browser can't connect to `localhost:47831`.** The helper isn't running. Run `npx pmirror` again, or `npx pmirror install` to keep it running. [More](docs/troubleshooting.md#localhost47831-doesnt-open)
+- **The browser can't connect to `localhost:47831`.** The helper isn't running. Run `npx pmirror install` so it runs in the background and starts at login. [More](docs/troubleshooting.md#localhost47831-doesnt-open)
 - **It says "Select a frame in Paper".** Paper Desktop needs a file open with a frame selected. [More](docs/troubleshooting.md#the-preview-says-select-a-frame-in-paper)
 - **The preview doesn't update.** It may be paused (press <kbd>Space</kbd>), or in Saver mode, which shows some edits when you come back to the tab. [More](docs/troubleshooting.md#the-preview-doesnt-update)
 

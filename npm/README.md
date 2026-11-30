@@ -8,17 +8,15 @@ Select a frame in Paper Desktop, and Paper Mirror shows it in your browser as re
 
 ## Use it
 
-Try it (runs until you close the terminal):
-
-```bash
-npx pmirror
-```
-
-Install it to start by itself when you log in, then pin `http://localhost:47831` in your browser:
+Install it once:
 
 ```bash
 npx pmirror install
 ```
+
+Your browser opens `http://localhost:47831`. Select a frame in Paper and it appears. Bookmark that address: the helper starts by itself whenever you log in and updates itself, so you won't need the terminal again.
+
+Just want to try it first? `npx pmirror` runs it until you close the terminal.
 
 Remove it:
 
