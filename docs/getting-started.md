@@ -146,7 +146,8 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 The floating toolbar in the corner:
 
 - **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
-- **Download icon (left end):** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update; the preview stays on screen while the helper restarts. (Run from a terminal with `npx pmirror`, the tip says to run `npx pmirror@latest` instead.)
+- **Download icon (left end):** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update; the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
+- **One hint at a time (left end):** the download icon takes the spot first, then the ⓘ. Each tip opens from its icon.
 - **ⓘ (left end):** appears when the frame won't adapt to other screen sizes (a fixed layout, or layers at fixed positions), or is wider than the window. Hover it for a short tip. Hover it for a short tip on making it adapt.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
@@ -164,7 +165,7 @@ Paper counts MCP calls against a weekly allowance: about **100 a week on the fre
 | **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible. Pauses after 5 minutes without activity (below). |
 | **Best for** | Paper's free plan | Paper Pro |
 
-**Two screens on Paper Pro.** Once the mirror has made more Paper calls in a week than the free plan allows (100) without Paper refusing one, it knows you're on Paper Pro. From then on Saver also follows what you select in Paper while the mirror is visible, for example on a second monitor: within about 3 seconds, slowing to every 30 seconds while nothing changes. On the free plan, Saver keeps waiting until you come back to the mirror (and shows a one-time tip that Live follows Paper by itself).
+**Two screens on Paper Pro.** Once the mirror has made more Paper calls in a week than the free plan allows (100) without Paper refusing one, it knows you're on Paper Pro. From then on Saver also follows what you select in Paper while the mirror is visible, for example on a second monitor: within about 3 seconds, slowing to every 30 seconds while nothing changes. On the free plan, Saver keeps waiting until you come back to the mirror (when the mirror sits unfocused on another screen, the ⓘ explains that Live follows Paper by itself, until you've read it once).
 
 **The mirror pauses when you do.** After 5 minutes with no change in Paper, no frame switch and no click or key press on the mirror, it pauses by itself (in Saver and Live): the toolbar shows the play button, and nothing reads Paper at all. Click anywhere on the mirror, or press a key, to resume. So a tab left open over lunch costs nothing and doesn't use up your week.
 

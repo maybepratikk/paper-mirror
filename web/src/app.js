@@ -287,17 +287,19 @@ function post(action, params = {}) {
 
 // ---------- Popovers: each opens from its own button ----------
 
-// Centers a menu or tip on the button that opened it, shifted only as far as
-// needed to stay inside the window. It grows from the button and sits 2px
-// above (or below) the toolbar.
+// Places a menu or tip by the button that opened it: its right edge at the
+// button's center, so it opens toward the left. With no room on the left it
+// flips, its left edge at the button's center. It grows from that point and
+// sits 2px above (or below) the toolbar.
 function anchor(pop, trigger) {
   const bar = toolbar.getBoundingClientRect();
   const button = trigger.getBoundingClientRect();
   const width = pop.offsetWidth;
   const center = button.left + button.width / 2;
-  const left = Math.max(12, Math.min(innerWidth - 12 - width, center - width / 2));
+  const flip = center - width < 12;
+  const left = Math.max(12, Math.min(innerWidth - 12 - width, flip ? center : center - width));
   pop.style.left = left - bar.left + 'px';
-  pop.style.transformOrigin = `${Math.max(0, Math.min(width, center - left))}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
+  pop.style.transformOrigin = `${flip ? 'left' : 'right'} ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
 }
 
 // ---------- Options menu (opened from the mode button) ----------
@@ -343,21 +345,53 @@ function frameFit(source) {
   const width = Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]);
   return { kind, width: Number.isFinite(width) ? width : null };
 }
-// Shown when the frame doesn't adapt (the renderer marks a fixed layout or
-// pinned layers) or when it's wider than the window (the preview reports it).
+// The ⓘ at the left end explains one thing at a time, most important first
+// (the ⬇ update hint takes the slot before either):
+// 1. the frame doesn't adapt (the renderer marks a fixed layout or pinned
+//    layers) or is wider than the window (the preview reports it)
+// 2. two screens: Saver on the free plan, with the mirror on screen but not
+//    focused for a while (likely a second monitor), where Saver waits until
+//    you come back. Live follows Paper by itself. Shown until read once.
 let overflowing = false;
-function renderFit() {
+let twoScreens = false;
+const TWO_SCREENS_KEY = 'paper-mirror-two-screens-tip';
+const twoScreensRead = () => { try { return Boolean(localStorage.getItem(TWO_SCREENS_KEY)); } catch { return true; } };
+function infoMessage() {
   const fit = html ? frameFit(html) : null;
-  const show = Boolean(html) && (overflowing || Boolean(fit)) && updateHint.hidden;
-  fitHint.hidden = !show;
-  if (!show) { fitHint.classList.remove('open'); return; }
-  fitTip.textContent = (overflowing
-    ? 'This frame is wider than the window, so part of it is cut off or scrolls.'
-    : fit.kind === 'pinned'
-      ? 'Some layers sit at fixed positions, so they won’t move with the screen.'
-      : 'Fixed layout, so it stays the same size on every screen.')
-    + ' To adapt, use auto layout with fill width in Paper.';
+  if (html && (overflowing || fit)) {
+    return (overflowing
+      ? 'This frame is wider than the window, so part of it is cut off or scrolls.'
+      : fit.kind === 'pinned'
+        ? 'Some layers sit at fixed positions, so they won’t move with the screen.'
+        : 'Fixed layout, so it stays the same size on every screen.')
+      + ' To adapt, use auto layout with fill width in Paper.';
+  }
+  if (twoScreens && mode === 'saver' && !follows && !twoScreensRead()) return 'Working on two screens? Live follows Paper instantly (best on Paper Pro).';
+  return null;
 }
+function renderFit() {
+  const message = updateHint.hidden ? infoMessage() : null;
+  fitHint.hidden = !message;
+  fitHint.dataset.topic = message?.startsWith('Working on two screens') ? 'two-screens' : 'fit';
+  if (!message) { fitHint.classList.remove('open'); return; }
+  fitTip.textContent = message;
+  $('#fit-button').setAttribute('aria-label', message);
+}
+// On screen but not focused for 90 seconds: probably a second monitor.
+let unfocusedSince = 0;
+setInterval(() => {
+  const away = Boolean(events) && document.visibilityState === 'visible' && !document.hasFocus();
+  unfocusedSince = away ? unfocusedSince || Date.now() : 0;
+  const next = away && Date.now() - unfocusedSince >= 90_000;
+  if (next !== twoScreens) { twoScreens = next; renderFit(); }
+}, 5000);
+// Once the two-screens tip has been read (hover, focus or tap), don't show it again.
+const markRead = () => {
+  if (fitHint.dataset.topic !== 'two-screens' || fitHint.hidden) return;
+  try { localStorage.setItem(TWO_SCREENS_KEY, '1'); } catch {}
+};
+fitHint.addEventListener('pointerleave', () => { markRead(); renderFit(); });
+fitHint.addEventListener('focusout', () => { markRead(); renderFit(); });
 addEventListener('resize', () => { if (!fitHint.hidden) renderFit(); });
 const fitButton = $('#fit-button');
 for (const type of ['pointerenter', 'focusin']) fitHint.addEventListener(type, () => anchor(fitTip, fitButton));
@@ -484,26 +518,6 @@ for (const type of ['pointerdown', 'keydown']) addEventListener(type, noteActivi
 toolbar.addEventListener('click', (event) => {
   if (event.detail > 0) event.target.closest('button')?.blur();
 });
-
-// ---------- Two-screens tip (free plan, Saver) ----------
-
-// The mirror is on screen but hasn't had focus for a while: it's probably on
-// a second monitor, where Saver waits until you come back to it. Say once that
-// Live follows Paper by itself.
-const modeTip = $('#mode-tip');
-const TIP_KEY = 'paper-mirror-two-screens-tip';
-let unfocusedSince = 0;
-setInterval(() => {
-  const away = events && !paused && mode === 'saver' && !follows && document.visibilityState === 'visible' && !document.hasFocus();
-  if (!away) { unfocusedSince = 0; return; }
-  unfocusedSince ||= Date.now();
-  if (Date.now() - unfocusedSince < 90_000) return;
-  try { if (localStorage.getItem(TIP_KEY)) return; localStorage.setItem(TIP_KEY, '1'); } catch { return; }
-  anchor(modeTip, menuButton);
-  modeTip.classList.add('show');
-  setTimeout(() => modeTip.classList.remove('show'), 12_000);
-}, 5000);
-addEventListener('pointerdown', () => modeTip.classList.remove('show'));
 
 toggle.addEventListener('click', toggleUpdates);
 $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh'); });

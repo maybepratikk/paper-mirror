@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createBridge, PORT } from './service.mjs';
@@ -213,15 +214,38 @@ function failedRecently(update) {
   return attempt?.id === update.id && Date.now() - attempt.at < RETRY_AFTER_MS;
 }
 
-// Exit so the launcher downloads the new helper and starts it again.
+// Installed helpers exit so the launcher downloads the new helper and starts
+// it again. A helper run in a terminal has no launcher: it starts the new
+// version itself, in the same terminal, and stays as its parent so Ctrl+C and
+// closing the window still stop it.
 async function installUpdate() {
   if (pendingUpdate) store.saveSettings({ updateAttempt: { id: pendingUpdate.id, at: Date.now() } });
   say('Restarting to update.');
+  if (values.background) {
+    await bridge.close();
+    process.exit(UPDATE_EXIT_CODE);
+  }
+  let args;
+  if (local) {
+    args = [findNpmCli(), 'exec', '--yes', '--prefer-online', '--', 'pmirror@latest', '--no-open'];
+  } else {
+    // Vercel installs: the new helper comes from the site, like the start command.
+    const response = await fetch(site + '/bridge.mjs', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+    const code = await response.text();
+    if (!response.ok || !code.startsWith('#!/usr/bin/env node')) { say('Couldn’t download the new helper. Keeping this one.'); return; }
+    const file = join(await mkdtemp(join(tmpdir(), 'paper-mirror-')), 'bridge.mjs');
+    await writeFile(file, code);
+    args = [file, ...process.argv.slice(2)];
+  }
   await bridge.close();
-  process.exit(UPDATE_EXIT_CODE);
+  for (const signal of ['SIGINT', 'SIGTERM']) process.removeAllListeners(signal).on(signal, () => {}); // the new helper stops itself
+  const child = spawn(process.execPath, args, { stdio: 'inherit' });
+  child.on('exit', (code) => process.exit(code ?? 0));
+  child.on('error', () => process.exit(1));
 }
 
-const canInstall = () => values.background;
+// A terminal run from npm needs npm next to Node.js to fetch the new version.
+const canInstall = () => values.background || !local || Boolean(findNpmCli());
 function offerUpdate(installing = false) {
   bridge.setUpdate({ version: pendingUpdate.version, canInstall: canInstall(), ...(installing && { installing: true }) });
 }

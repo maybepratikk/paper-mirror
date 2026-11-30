@@ -198,7 +198,7 @@ While running, the helper checks for a new version 30 seconds after it starts, t
 - **Someone keeps watching a mirror tab:** it waits, so the preview isn't interrupted. If it still hasn't updated an hour later, the toolbar shows a download icon in place of the ⓘ; clicking it updates (the preview stays on screen meanwhile).
 - **An update didn't take** (for example the download failed, so it's still the old version after restarting): it doesn't retry by itself for an hour, and the toolbar shows the download icon straight away.
 
-Open tabs reconnect by themselves within a few seconds. A helper run from a terminal (`npx pmirror`) can't restart itself, so its toolbar just says to run `npx pmirror@latest`.
+Open tabs reconnect by themselves within a few seconds. A helper run in a terminal (`npx pmirror`, or the "just this time" command of a Vercel install) has no launcher, so it updates itself: it starts the new version in the same terminal (from npm, or downloaded from your site) and stays as its parent, so Ctrl+C and closing the window still stop it.
 
 ### Running both modes at once
 

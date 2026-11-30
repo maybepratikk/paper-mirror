@@ -238,12 +238,14 @@ a { color: inherit; text-underline-offset: 3px; }
 .update-hint .icon-button:disabled { cursor: progress; }
 .update-hint .icon-button:disabled svg { animation: update-pulse 1.2s ease-in-out infinite; }
 @keyframes update-pulse { 50% { opacity: 0.4; } }
-.hint-tip { position: absolute; z-index: 20; bottom: calc(100% + 2px); left: 0; box-sizing: border-box; width: max-content; max-width: min(220px, calc(100vw - 24px)); margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; font: 400 12px/1.5 Inter, system-ui, sans-serif; text-wrap: pretty; cursor: default; pointer-events: none; opacity: 0; translate: 0 4px; transition: opacity 150ms ease, translate 150ms ease; }
-.controls[data-menu-below="true"] .hint-tip { top: calc(100% + 2px); bottom: auto; translate: 0 -4px; }
-.hint:hover .hint-tip, .hint:focus-within .hint-tip, .hint.open .hint-tip { opacity: 1; translate: 0 0; }
+.hint-tip { position: absolute; z-index: 20; bottom: calc(100% + 2px); left: 0; box-sizing: border-box; width: max-content; max-width: min(220px, calc(100vw - 24px)); margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; font: 400 12px/1.5 Inter, system-ui, sans-serif; text-wrap: pretty; cursor: default; pointer-events: none;
+  /* Grows out of its button (anchor() puts transform-origin on the button's
+     center) and shrinks back into it; leaving is quicker than arriving. */
+  opacity: 0; scale: 0.6; transition: opacity 100ms ease-in, scale 120ms ease-in; }
+.controls[data-menu-below="true"] .hint-tip { top: calc(100% + 2px); bottom: auto; }
+.hint:hover .hint-tip, .hint:focus-within .hint-tip, .hint.open .hint-tip { opacity: 1; scale: 1; transition: opacity 160ms ease-out, scale 220ms cubic-bezier(0.32, 0.72, 0, 1); }
 .controls.dragging .hint-tip { opacity: 0; }
-#mode-tip.show { opacity: 1; translate: 0 0; }
-@media (prefers-reduced-motion: reduce) { .hint-tip { transition: none; translate: none !important; } .update-hint .icon-button:disabled svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .hint-tip, .hint:hover .hint-tip, .hint:focus-within .hint-tip, .hint.open .hint-tip { scale: none; transition: opacity 100ms ease; } .update-hint .icon-button:disabled svg { animation: none; } }
 
 /* Frame picker: the frames selected in Paper, when there are several. */
 .frame-picker { display: flex; }
