@@ -226,11 +226,11 @@ export class PaperClient {
   }
 
   // Counted: 1 call for the JSX, plus 1 per new layer the preview can't draw.
-  async render({ fileId, nodeId, width, height, tokens = [] }) {
+  async render({ fileId, nodeId, width, height, tokens = [], nested = false }) {
     const [, jsx] = await this.#tool('get_jsx', { fileId, nodeId, includeNodeIds: true, format: 'inline-styles' });
     const text = jsx?.text;
     await this.fonts?.prepare().catch(() => {});
-    const options = { runtimeHash: this.runtimeHash, shots: new Map(), localFonts: this.fonts };
+    const options = { runtimeHash: this.runtimeHash, shots: new Map(), localFonts: this.fonts, nested };
     let result;
     try {
       result = renderFrameDetailed(text, { width, height }, tokens, options);

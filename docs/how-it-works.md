@@ -113,11 +113,11 @@ Paper counts MCP tool calls against a weekly allowance (about 100 on the free pl
 
 ### Which frame is shown
 
-The preview always shows whole top-level frames (artboards), and follows the one you're working in:
+The preview shows the frame you select, and follows the one you're working in:
 
-- Select an artboard → it's shown.
-- Select anything inside it (text, a button, a card, a nested frame) → the preview stays on that artboard.
-- Select something inside a different artboard → it switches to that whole artboard, never to the layer on its own.
+- Select a top-level frame (artboard) → it's shown, and adapts to the window.
+- Select a frame inside a frame (a screen inside a section, a card, a button) → that frame is shown on its own, at its real size and centered, without responsive changes. Useful when one frame holds several screens.
+- Select text, an icon or another layer that isn't a frame → the preview stays on what it shows. If nothing is shown yet, it shows that layer's top-level frame.
 - Select several frames (Shift-click) → it shows one, and the toolbar gets a menu listing all of them. Switching to a frame already shown is free while nothing on the page has changed. Otherwise it reads that frame (1 counted call).
 - Select nothing (click empty canvas) → back to "Select a frame in Paper".
 - Switch to another file → it keeps the frame on screen and says Paper is showing another file, until you switch back or select a frame there.

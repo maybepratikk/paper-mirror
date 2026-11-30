@@ -144,7 +144,7 @@ Go back to your mirror site. Within a couple of seconds it finds the helper and 
 2. Open your mirror site.
 3. Select a frame (or artboard) in Paper.
 
-The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Click any text or layer inside the frame and the preview stays on that frame. Select a different frame, then come back to the mirror tab, and it switches. Click empty canvas in Paper (nothing selected) and the mirror goes back to "Select a frame in Paper".
+The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Select a frame inside a frame (for example one screen in a section) and the preview shows just that frame, at its real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Click empty canvas in Paper (nothing selected) and the mirror goes back to "Select a frame in Paper".
 
 The floating toolbar in the corner:
 

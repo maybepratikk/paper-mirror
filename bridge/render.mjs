@@ -424,7 +424,7 @@ function canReflow(root) {
   return style.flexWrap === 'wrap' || !children.some(fixed);
 }
 
-function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, runtimeHash = null, localFonts = null }) {
+function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, runtimeHash = null, localFonts = null, nested = false }) {
   if (!['JSXElement', 'JSXFragment'].includes(ast.type)) throw new Error('Paper export is not static JSX');
   // The shell around the frame: the file's tokens as CSS variables, plus the frame's size.
   const shellStyle = Object.create(null);
@@ -434,9 +434,13 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   if (Number.isFinite(width) && width > 0) shellStyle.width = width;
   if (Number.isFinite(height) && height > 0) shellStyle.minHeight = height;
 
-  const layout = planLayout(ast, width);
+  // A frame inside a frame (a card, a button, a screen in a section) is shown
+  // as it is: real size, centered, no responsive changes. Only top-level
+  // frames adapt to the window.
+  const layout = nested ? { root: ast, roles: new Map(), breakpoint: null } : planLayout(ast, width);
   Object.assign(layout, { shaders, source, shots, missing: [], shaderCount: 0, fonts: new Map(), vars: shellStyle });
-  const mode = layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast) ? 'frame-layout flexible' : 'frame-layout';
+  const mode = nested ? 'frame-layout nested'
+    : layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast) ? 'frame-layout flexible' : 'frame-layout';
   if (layout.breakpoint) {
     delete shellStyle.width;
     delete shellStyle.minHeight;
@@ -446,10 +450,12 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   // Let the frame's own background fill the page, so a dark frame on a wide
   // screen doesn't sit on white. Only plain color values are copied.
   const rootBackground = nodeStyle(ast).backgroundColor;
-  const pageBackground = typeof rootBackground === 'string'
+  const pageBackground = !nested && typeof rootBackground === 'string'
     && /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([\d\s.,%/-]+\)|[a-z]+)$/i.test(rootBackground) ? rootBackground : null;
   // What keeps the frame from adapting, for the toolbar's hint.
-  const fit = mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast) >= PINNED_LAYERS ? 'pinned' : null;
+  // A nested frame's fixed size is intended: no hint (unless it doesn't fit,
+  // which the preview measures).
+  const fit = nested ? null : mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast) >= PINNED_LAYERS ? 'pinned' : null;
   const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit, 'data-mirror-width': Number.isFinite(width) ? Math.round(width) : undefined }) }, element(ast, layout)));
   // The page inlines the shader runtime; the frame allows it by its hash only.
   const runtime = layout.shaderCount > 0 && /^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '');
@@ -460,7 +466,10 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
 <style>
 html,body{margin:0;padding:0}${pageBackground ? `\nhtml{background:${pageBackground}}` : ''}
 *,*::before,*::after{box-sizing:border-box}
-.frame-layout{margin-inline:auto}
+.frame-layout{margin-inline:auto}${nested ? `
+html,body{height:100%}
+body{display:grid;place-items:safe center}
+.frame-layout.nested{margin:0;flex:none}` : ''}
 .frame-layout.flexible,.flexible>[data-preview-root]{max-inline-size:100%}
 ${layout.breakpoint ? `
 .responsive-shell [data-mirror-layout="wrapper"],.responsive-shell [data-mirror-layout="columns"]{

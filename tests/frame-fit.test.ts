@@ -38,3 +38,27 @@ describe('frames that adapt, and what keeps them from adapting', () => {
     expect(fit(html)).toBeNull();
   });
 });
+
+describe('frames inside frames', () => {
+  const button = `<div style={{ display: 'flex', width: 102, height: 32, backgroundColor: '#2563eb', borderRadius: 8 }}><p>Save</p></div>`;
+
+  it('shows a nested frame at its real size, centered, with nothing responsive', () => {
+    const html = renderFrame(button, { width: 102, height: 32 }, [], { nested: true });
+    expect(root(html)[1]).toBe('frame-layout nested');
+    expect(root(html)[0]).toContain('width:102px');
+    expect(html).toContain('body{display:grid;place-items:safe center}');
+  });
+
+  it('keeps its background on the frame, not the whole page', () => {
+    const html = renderFrame(button, { width: 102, height: 32 }, [], { nested: true });
+    expect(html).not.toContain('html{background:#2563eb}');
+    expect(renderFrame(button, { width: 102, height: 32 })).toContain('html{background:#2563eb}');
+  });
+
+  it('shows no fit hint for its intended fixed size, and never turns into a responsive shell', () => {
+    const html = renderFrame(shell('<p>Canvas</p>'), { width: 1440, height: 900 }, [], { nested: true });
+    expect(fit(html)).toBeNull();
+    expect(root(html)[1]).toBe('frame-layout nested');
+    expect(html).not.toMatch(/@media \(max-width/);
+  });
+});

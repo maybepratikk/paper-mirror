@@ -398,25 +398,37 @@ describe('Live mode', () => {
 
 describe('frame from selection', () => {
   const active = { fileId: 'f', nodeId: 'main', artboardId: 'main' };
-  it('shows nothing when nothing is selected', () => {
+  const pick = (node, from = active) => frameFromSelection(from, { fileId: 'f', selectedNodes: [node] });
+
+  it('shows nothing when nothing is selected, and clears across files', () => {
     expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [] })).toBeNull();
-  });
-  it('keeps the frame for clicks inside it', () => {
-    for (const selectedNodes of [[{ id: 'title', component: 'Text', artboardId: 'main', parentId: 'x' }], [{ id: 'card', component: 'Frame', artboardId: 'main', parentId: 'main' }]]) {
-      expect(frameFromSelection(active, { fileId: 'f', selectedNodes })).toBe(active);
-    }
-  });
-  it('switches to another frame, uses the artboard for a layer elsewhere, and clears across files', () => {
-    expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [{ id: 'next', component: 'Frame', artboardId: null }] })).toMatchObject({ nodeId: 'next' });
-    expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [{ id: 't', component: 'Text', artboardId: 'other' }] })).toMatchObject({ nodeId: 'other' });
     expect(frameFromSelection(active, { fileId: 'g', selectedNodes: [] })).toBeNull();
   });
-  it('shows the whole artboard for a container inside another artboard, never the container', () => {
-    // A 102×32 button frame inside a different artboard (a real Paper selection).
-    const button = { id: '1WCH-0', name: 'Frame', component: 'Frame', width: 102, height: 32, artboardId: '1W94-0', artboardName: 'After', parentId: '1WCG-0' };
-    expect(frameFromSelection(active, { fileId: 'f', selectedNodes: [button] })).toEqual({ fileId: 'f', nodeId: '1W94-0', artboardId: '1W94-0', name: 'After' });
-    const inside = { fileId: 'f', nodeId: '1W94-0', artboardId: '1W94-0' };
-    expect(frameFromSelection(inside, { fileId: 'f', selectedNodes: [button] })).toBe(inside);
+
+  it('shows a top-level frame', () => {
+    expect(pick({ id: 'next', component: 'Frame', artboardId: null, name: 'Next', width: 1440, height: 900 }))
+      .toEqual({ fileId: 'f', nodeId: 'next', artboardId: 'next', name: 'Next', width: 1440, height: 900 });
+  });
+
+  it('shows a frame inside a frame on its own, marked nested (a screen in a section, a card, a button)', () => {
+    const screen = { id: 'screen-2', name: 'Checkout', component: 'Frame', width: 390, height: 844, artboardId: 'section', parentId: 'section' };
+    expect(pick(screen)).toEqual({ fileId: 'f', nodeId: 'screen-2', artboardId: 'section', name: 'Checkout', width: 390, height: 844, nested: true });
+    const button = { id: '1WCH-0', name: 'Frame', component: 'Frame', width: 102, height: 32, artboardId: '1W94-0', parentId: '1WCG-0' };
+    expect(pick(button)).toMatchObject({ nodeId: '1WCH-0', width: 102, height: 32, nested: true });
+  });
+
+  it('keeps the frame on screen when text or an icon is selected', () => {
+    for (const node of [{ id: 'title', component: 'Text', artboardId: 'main' }, { id: 'icon', component: 'SVG', artboardId: 'other' }]) {
+      expect(pick(node)).toBe(active);
+    }
+  });
+
+  it('shows the top-level frame of text when nothing is shown yet', () => {
+    expect(pick({ id: 't', component: 'Text', artboardId: 'other', artboardName: 'Other' }, null)).toEqual({ fileId: 'f', nodeId: 'other', artboardId: 'other', name: 'Other' });
+  });
+
+  it('keeps the frame when it is selected again', () => {
+    expect(pick({ id: 'main', component: 'Frame', artboardId: null })).toBe(active);
   });
 });
 

@@ -38,35 +38,41 @@ const PRO_CALLS = 100; // more than the free plan allows in a week
 const LIMIT_RETRY = 30 * 60_000;
 const IDLE_PAUSE = Number(process.env.PAPER_MIRROR_IDLE_PAUSE_MS) || 5 * 60_000; // pause after this long with no activity
 
-// The top-level frame (artboard) a selected layer belongs to. In Paper almost
-// every container is a "Frame", so a button or card inside an artboard counts
-// as that artboard: the preview always shows whole artboards.
-function artboardOf(fileId, node) {
-  return node.artboardId
-    ? { fileId, nodeId: node.artboardId, artboardId: node.artboardId, name: node.artboardName ?? undefined }
-    : { fileId, nodeId: node.id, artboardId: node.id, name: node.name, width: node.width, height: node.height };
+// What the mirror shows for a selected layer:
+// - a top-level frame (artboard): itself, responsive
+// - a frame inside a frame (a screen in a section, a card, a button): itself,
+//   at its real size, centered (nested: true)
+// - anything else (text, an icon, a shape): not shown on its own
+const isFrame = (node) => ['artboard', 'frame'].includes(node.component?.toLowerCase()) || !node.artboardId;
+function frameOf(fileId, node) {
+  if (!node.artboardId) return { fileId, nodeId: node.id, artboardId: node.id, name: node.name, width: node.width, height: node.height };
+  if (isFrame(node)) return { fileId, nodeId: node.id, artboardId: node.artboardId, name: node.name, width: node.width, height: node.height, nested: true };
+  return null;
 }
+const artboardOf = (fileId, node) => ({ fileId, nodeId: node.artboardId, artboardId: node.artboardId, name: node.artboardName ?? undefined });
 
-// Which artboard a Paper selection points at. Nothing selected means nothing to
-// show. Anything inside the artboard being previewed keeps it, and so does
-// selecting several layers at once.
+// Which frame a Paper selection points at. Nothing selected means nothing to
+// show. Text, icons and other layers keep the frame on screen (or show their
+// top-level frame when nothing is shown yet). Several layers at once keep it too.
 export function frameFromSelection(active, selection) {
   const { fileId, selectedNodes } = selection;
   if (active?.fileId !== fileId) active = null;
   if (!fileId || selectedNodes.length === 0) return null;
   if (selectedNodes.length > 1) return active;
-  const next = artboardOf(fileId, selectedNodes[0]);
-  return active && active.artboardId === next.artboardId ? active : next;
+  const [node] = selectedNodes;
+  const next = frameOf(fileId, node);
+  if (!next) return active ?? artboardOf(fileId, node);
+  return active && active.nodeId === next.nodeId ? active : next;
 }
 
-// Every artboard in a Paper selection, in order and without repeats. The
-// toolbar lets you switch between them.
+// Every frame in a Paper selection, in order and without repeats; text and
+// icons count as their top-level frame. The toolbar lets you switch between them.
 export function framesFromSelection(selection) {
   const { fileId, selectedNodes = [] } = selection;
   if (!fileId) return [];
   const frames = new Map();
   for (const node of selectedNodes) {
-    const frame = artboardOf(fileId, node);
+    const frame = frameOf(fileId, node) ?? artboardOf(fileId, node);
     if (!frames.has(frame.nodeId)) frames.set(frame.nodeId, frame);
   }
   return [...frames.values()];
