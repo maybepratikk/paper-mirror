@@ -82,6 +82,39 @@ describe('bridge', () => {
     expect(paper.calls).toEqual([]);
   });
 
+  it('opens its own page however you get there, but keeps the live parts to itself', async () => {
+    const assets = new Map([
+      ['/index.html', { mime: 'text/html; charset=utf-8', bytes: Buffer.from('<!doctype html><p>Mirror</p>') }],
+      ['/InterVariable.ttf', { mime: 'font/ttf', bytes: Buffer.from('font') }],
+    ]);
+    let paper;
+    bridge = createBridge({ sites: [], assets, paperFactory: (canRead) => (paper = fakePaper(canRead)) });
+    const port = await bridge.listen(0);
+    const send = (method: string, path: string, headers: Record<string, string>) => new Promise<{ status?: number, csp?: string }>((resolve) => {
+      const req = request({ host: '127.0.0.1', port, method, path, headers: { Host: `localhost:${port}`, ...headers } }, (res) => {
+        resolve({ status: res.statusCode, csp: res.headers['content-security-policy'] as string | undefined });
+        req.destroy();
+      });
+      req.on('error', () => {});
+      req.end();
+    });
+    const page = { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' };
+    // Typed or opened from the terminal (none), a link in a chat or on the setup
+    // page (cross-site), a page on another localhost port (same-site), a reload.
+    for (const site of ['none', 'cross-site', 'same-site', 'same-origin']) {
+      expect((await send('GET', '/', { ...page, 'Sec-Fetch-Site': site })).status).toBe(200);
+    }
+    // It can't be shown inside another site's page.
+    expect((await send('GET', '/', { ...page, 'Sec-Fetch-Site': 'cross-site' })).csp).toContain("frame-ancestors 'none'");
+    expect((await send('GET', '/InterVariable.ttf', { 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'font', 'Sec-Fetch-Site': 'same-origin' })).status).toBe(200);
+
+    // Another site still can't open the stream or press the controls.
+    expect((await send('GET', '/events', { ...page, 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await send('GET', '/events', { 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'image', 'Sec-Fetch-Site': 'same-site' })).status).toBe(403);
+    expect((await send('POST', '/control/pause', { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://evil.example' })).status).toBe(403);
+    expect(paper.calls).toEqual([]);
+  });
+
   it('answers malformed paths with an error instead of stopping', async () => {
     const { base, port } = await start();
     for (const path of ['//', '///', '//%']) {

@@ -96,8 +96,14 @@ if (command === 'install' && local) {
     say('');
     say('  To remove it later, run: npx pmirror uninstall');
     say('');
-    if (!values['no-open']) setTimeout(() => openBrowser(LOCAL_URL), 1500);
-    setTimeout(() => process.exit(0), 2000);
+    if (!values['no-open']) {
+      // The login item gets the newest helper from npm before it starts, so
+      // open the page once the helper answers (or after a minute regardless).
+      const answers = () => fetch(`http://127.0.0.1:${PORT}/status`, { signal: AbortSignal.timeout(1000) }).then((r) => r.ok, () => false);
+      for (let tries = 0; tries < 120 && !(await answers()); tries++) await sleep(500);
+      openBrowser(LOCAL_URL);
+    }
+    setTimeout(() => process.exit(0), 500);
   } catch (error) {
     say(`Couldn't set Paper Mirror to start at login: ${error.message}`);
     say('You can still run it for this session: npx pmirror');

@@ -49,7 +49,7 @@ The helper is a tiny local web server on **`127.0.0.1:47831`**. `127.0.0.1` mean
 | `GET /status` | Any page | Says "a Paper Mirror helper is running" and whether the asking site is allowed. Nothing else. |
 | `GET /events` | Your site only | A live stream of status updates and rendered frames |
 | `POST /control/…` | Your site only | Pause and Resume, Refresh, Saver or Live, and whether the tab is visible |
-| `GET /` | This computer | The same mirror page, for Safari |
+| `GET /` and the page's files | Anyone (they're public) | The mirror page itself, for `npx pmirror` and for Safari. Opens however you get there, including from a link. |
 
 [Security](security.md) explains how "your site only" is enforced.
 
@@ -154,7 +154,7 @@ When a frame falls in the last group or has several layers at fixed positions, o
 The npm package is the same single file, `bridge.mjs`, with no dependencies.
 
 - `npx pmirror` starts it with no site. It then answers only its own page at `localhost:47831` and opens that page in your browser.
-- `npx pmirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command.
+- `npx pmirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command. It opens the page once the new helper answers, since the login item first gets the newest version from npm.
 - `npx pmirror uninstall` runs the folder's uninstaller.
 
 ### The one-line scripts

@@ -6,6 +6,7 @@ export const LOCAL_FILES = {
   '/index.html': 'text/html; charset=utf-8',
   '/app.js': 'text/javascript; charset=utf-8',
   '/style.css': 'text/css; charset=utf-8',
+  '/InterVariable.ttf': 'font/ttf',
   '/shader-runtime.js': 'text/javascript; charset=utf-8',
   '/favicon.svg': 'image/svg+xml',
   '/favicon.ico': 'image/x-icon',

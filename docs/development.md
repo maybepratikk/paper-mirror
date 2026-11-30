@@ -130,7 +130,7 @@ npm run test:watch
 |---|---|
 | `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell |
 | `tests/watcher.test.ts` | Counted calls per action in Saver and Live, pausing after 5 idle minutes and resuming, edit settling, hidden tabs, the weekly limit, which frame stays selected |
-| `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, CORS, private-network preflight, event stream, reads stop when the tab closes |
+| `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, the page opening from links, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
 | `tests/install.test.ts` | LaunchAgent files (`plutil -lint`), quoting, Windows scripts, fake `launchctl` |

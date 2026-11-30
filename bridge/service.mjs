@@ -199,10 +199,13 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return;
     }
 
-    // Everything else is only for the allowed site(s). Requests without an Origin
-    // header must not come from another site (for example an <img> or <script> tag).
+    // The live parts, the event stream and the controls, are only for the
+    // allowed site(s) and the helper's own page. Requests without an Origin
+    // header must not come from another site either: an <img> pointing at
+    // /events would otherwise keep a stream open and make the helper read Paper.
+    const live = url.pathname === '/events' || url.pathname.startsWith('/control/');
     const fetchSite = req.headers['sec-fetch-site'];
-    if (origin ? !allowedOrigins.has(origin) : fetchSite === 'cross-site' || fetchSite === 'same-site') {
+    if (live && (origin ? !allowedOrigins.has(origin) : fetchSite === 'cross-site' || fetchSite === 'same-site')) {
       res.writeHead(403, cors).end();
       return;
     }
@@ -220,6 +223,10 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return;
     }
 
+    // The page's own files are public (the same ones npm and the site publish),
+    // so the page opens however you get there: typed, from the terminal, or from
+    // a link in a chat, a README or the setup page. It can't be framed, and the
+    // page that linked to it can't reach into it.
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
     const asset = assets.get(url.pathname === '/' ? '/index.html' : url.pathname);
     if (!asset) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found'); return; }

@@ -34,8 +34,9 @@ The helper binds to `127.0.0.1`, the loopback address. Other devices on your Wi-
 
 A web page you visit could try to talk to `127.0.0.1:47831`. The helper blocks that:
 
-- **Origin check:** browsers attach an `Origin` header to cross-site requests, and pages can't fake it. The helper only accepts your site's origin (and its own `localhost:47831` page). Run from npm, it has no site and accepts only its own page. Anything else gets `403`.
-- **No-Origin requests from other sites:** some requests (like an `<img>` or `<script>` tag) carry no `Origin`. The helper checks the browser's `Sec-Fetch-Site` header and refuses those requests when they come from another site. Without this, a hostile page could keep a connection open and make the helper read Paper in the background, even though it couldn't see the result.
+- **Origin check:** browsers attach an `Origin` header to cross-site requests, and pages can't fake it. The live connection that streams your frame, and the controls (pause, refresh, mode), only accept your site's origin (and the helper's own `localhost:47831` page). Run from npm, the helper has no site and accepts only its own page. Anything else gets `403`.
+- **No-Origin requests from other sites:** some requests (like an `<img>` tag) carry no `Origin`. The helper checks the browser's `Sec-Fetch-Site` header and refuses those requests to the live connection and the controls when they come from another site. Without this, a hostile page could keep a connection open and make the helper read Paper in the background, even though it couldn't see the result.
+- **Its own page opens from anywhere:** the files of the `localhost:47831` page are public (the same ones on npm and your site), so the helper serves them however you get there: typed, from the terminal, or from a link in a chat, a README or the setup page. A site that links to it can't show it inside its own page or reach into the tab it opens.
 - **DNS rebinding:** an attacker's domain could be made to point at `127.0.0.1`. The helper rejects any request whose `Host` isn't `127.0.0.1:47831` or `localhost:47831`.
 - **CORS:** the helper only sends `Access-Control-Allow-Origin` for your site, so no other page can read its responses.
 
