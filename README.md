@@ -28,7 +28,7 @@ Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML 
 
 ## Quick start
 
-You need [Paper Desktop](https://paper.design) and [Node.js](https://nodejs.org) 22 or newer, on a Mac or Windows.
+You need [Paper Desktop](https://paper.design) and [Node.js](https://nodejs.org) 20 or newer, on a Mac or Windows.
 
 1. Open a file in Paper Desktop.
 2. In Terminal (Mac) or PowerShell (Windows), install the helper:
@@ -120,7 +120,7 @@ On Paper Pro, Saver also follows your selection while the mirror is on screen, f
 | | From npm | Your own copy on Vercel |
 |---|---|---|
 | Setup | `npx pmirror install`, about a minute | Fork, deploy, paste the **Install once** line. About 10 minutes. |
-| Needs | Node.js 22 or newer | Free GitHub and Vercel accounts. No Node.js. |
+| Needs | Node.js 20 or newer | Free GitHub and Vercel accounts. No Node.js. |
 | Your mirror page | `http://localhost:47831` | Your own `https://…vercel.app` address |
 | When the helper isn't running | The browser says it can't connect | Your site shows a setup page with the line to paste |
 | Updates come from | npm | Your site |

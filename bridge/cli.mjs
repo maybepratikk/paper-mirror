@@ -11,6 +11,7 @@ import { loadAssets } from './assets.mjs';
 import { createStore, defaultDataDir } from './store.mjs';
 import { install, UPDATE_EXIT_CODE } from './install.mjs';
 import { downloadNpmHelper, downloadSiteHelper } from './update.mjs';
+import { diagnose, report } from './doctor.mjs';
 
 const version = typeof PAPER_MIRROR_VERSION === 'string' ? PAPER_MIRROR_VERSION : 'dev';
 const { values, positionals } = parseArgs({
@@ -23,9 +24,15 @@ const { values, positionals } = parseArgs({
   },
 });
 const command = positionals[0];
-if (command && !['install', 'uninstall'].includes(command)) {
-  console.log(`Unknown command "${command}". Run pmirror, pmirror install or pmirror uninstall.`);
+if (command && !['install', 'uninstall', 'doctor'].includes(command)) {
+  console.log(`Unknown command "${command}". Run pmirror, pmirror install, pmirror uninstall or pmirror doctor.`);
   process.exit(1);
+}
+
+if (command === 'doctor') {
+  const { text, problems } = report(await diagnose({ version, port: PORT, dataDir: defaultDataDir() }), version);
+  console.log(text);
+  process.exit(problems ? 1 : 0);
 }
 
 const say = (text = '') => console.log(values.background && text ? `${new Date().toISOString()} ${text}` : text);

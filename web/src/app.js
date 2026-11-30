@@ -37,6 +37,14 @@ let quietUpdate = false; // the helper is applying an update by itself: show not
 let autoPaused = false; // the helper paused itself after 5 minutes without activity
 let follows = false; // the helper follows the Paper selection by itself (Live, or Saver on Paper Pro)
 let target = null;
+let scrolled = [0, 0]; // where the preview is scrolled to, kept across updates
+let scrolledFrame; // the frame that position belongs to
+
+// Tells the next preview where to scroll, for its own script to restore.
+function withScroll(page, [x, y]) {
+  if (!x && !y) return page;
+  return page.replace('<meta charset="utf-8">', (head) => `${head}<meta name="mirror-scroll" content="${Math.round(x)},${Math.round(y)}">`);
+}
 const viewerId = randomId().slice(0, 24);
 let etag;
 let html;
@@ -204,8 +212,10 @@ function connect() {
     html = data.html;
     overflowing = false;
     renderFit();
+    // An update to the same frame keeps where you'd scrolled; another frame starts at the top.
+    if (target?.nodeId !== scrolledFrame) { scrolledFrame = target?.nodeId; scrolled = [0, 0]; }
     const shown = html;
-    void withRuntime(shown).then((ready) => { if (html === shown) frame.srcdoc = ready; });
+    void withRuntime(withScroll(shown, scrolled)).then((ready) => { if (html === shown) frame.srcdoc = ready; });
     frame.hidden = false;
     status.hidden = true;
     hideEmpty();
@@ -556,6 +566,8 @@ addEventListener('blur', reportView);
 addEventListener('message', (event) => {
   if (event.source !== frame.contentWindow) return;
   if (typeof event.data?.mirrorOverflow === 'boolean') { overflowing = event.data.mirrorOverflow; renderFit(); return; }
+  const position = event.data?.mirrorScroll;
+  if (Array.isArray(position) && position.length === 2 && position.every(Number.isFinite)) { scrolled = position; return; }
   if (event.data === 'mirror-activity') { noteActivity(); return; }
   if (event.data === 'mirror-toggle') void toggleUpdates();
   else if (event.data === 'mirror-refresh') post('refresh');

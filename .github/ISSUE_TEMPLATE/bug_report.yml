@@ -70,6 +70,12 @@ body:
       label: Paper Mirror version
       description: Open http://127.0.0.1:47831/status and copy the `version`. Leave it empty if the page doesn't open.
       placeholder: "0.5.8"
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Doctor
+      description: Run `npx pmirror doctor` in a terminal and paste what it prints. It checks Paper, the helper, the login item and updates, and costs no Paper calls.
+      render: text
   - type: input
     id: paper-version
     attributes:

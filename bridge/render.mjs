@@ -12,10 +12,15 @@ const tags = new Set((
 ).split(' '));
 const safeAttribute = /^(?:[a-zA-Z][a-zA-Z\d-]*|xml:space)$/;
 const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
-// The preview's only script: forwards Space and R to the page, and tells it
-// whether the frame is wider than the window (so the page can say why).
+// The preview's only script: forwards Space and R to the page, tells it
+// whether the frame is wider than the window (so the page can say why), and
+// keeps the scroll position across updates: it reports scrolling, and restores
+// the position the page passes in a <meta name="mirror-scroll"> (again once
+// fonts and images have loaded, unless the viewer has scrolled meanwhile).
 const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
   + "addEventListener('pointerdown',()=>parent.postMessage('mirror-activity','*'));"
+  + "{let t;addEventListener('scroll',()=>{t||=requestAnimationFrame(()=>{t=0;parent.postMessage({mirrorScroll:[scrollX,scrollY]},'*')})},{passive:true})}"
+  + "{const s=document.querySelector('meta[name=mirror-scroll]')?.content.split(',').map(Number);if(s){scrollTo(...s);const a=[scrollX,scrollY];addEventListener('load',()=>{if(scrollX===a[0]&&scrollY===a[1])scrollTo(...s)})}}"
   + "{let o;const f=()=>{const d=document.documentElement,v=d.scrollWidth>d.clientWidth+1;if(v!==o){o=v;parent.postMessage({mirrorOverflow:v},'*')}};addEventListener('load',f);addEventListener('resize',f);new ResizeObserver(f).observe(document.documentElement);f()}";
 export const scriptHash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
 export const frameKeyHash = scriptHash(frameKeys);

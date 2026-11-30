@@ -24,7 +24,9 @@ Remove it:
 npx pmirror uninstall
 ```
 
-Needs Node.js 22 or newer, on macOS or Windows. No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https://github.com/maybepratikk/paper-mirror#readme).
+Something not working? `npx pmirror doctor` checks everything and says what to fix.
+
+Needs Node.js 20 or newer, on macOS or Windows. No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https://github.com/maybepratikk/paper-mirror#readme).
 
 ## Safety
 

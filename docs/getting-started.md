@@ -7,7 +7,7 @@ This guide takes you from nothing to a live preview of your Paper frame in your 
 | | From npm | Your own copy on Vercel |
 |---|---|---|
 | Setup | `npx pmirror install`, about a minute | Fork, deploy, then one line, about 10 minutes |
-| Needs | Node.js 22 or newer | A GitHub and a Vercel account |
+| Needs | Node.js 20 or newer | A GitHub and a Vercel account |
 | Your mirror page | `http://localhost:47831` | Your own `https://…vercel.app` address |
 | Updates come from | npm | Your site |
 | When the helper isn't running | The browser shows "can't connect" | Your site shows a setup page with the line to run |
@@ -16,7 +16,7 @@ This guide takes you from nothing to a live preview of your Paper frame in your 
 
 ## The quick way: from npm
 
-You need [Paper Desktop](https://paper.design), [Node.js](https://nodejs.org) 22 or newer, and any browser.
+You need [Paper Desktop](https://paper.design), [Node.js](https://nodejs.org) 20 or newer, and any browser.
 
 **1. Install the helper.** In Terminal (Mac) or PowerShell (Windows):
 

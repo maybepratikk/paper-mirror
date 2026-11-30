@@ -18,12 +18,21 @@ Find what you're seeing below. Most problems come down to one of three things: t
 **Installing and running**
 - [Install problems](#installing)
 - [npx: "could not determine executable to run"](#npx-could-not-determine-executable-to-run)
+- ["Paper Mirror needs Node.js 20 or newer"](#paper-mirror-needs-nodejs-20-or-newer)
 - [The localhost page stops when I close the terminal](#the-localhost-page-stops-when-i-close-the-terminal)
 - [Port 47831 is in use](#port-47831-is-in-use)
 
 [Still stuck?](#still-stuck)
 
 ---
+
+## Start here: run the doctor
+
+```bash
+npx pmirror doctor
+```
+
+It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design file, the helper and its port, the login item, updates) and says what to do about each problem. It only reads, and costs no Paper calls. It works for Vercel installs too.
 
 ## Two quick checks
 
@@ -152,6 +161,10 @@ rm -rf ~/.npm/_npx
 
 **Used `npx paper-mirror` before?** The package is now called `pmirror`. Use `npx pmirror`. An installed helper switches over by itself.
 
+## "Paper Mirror needs Node.js 20 or newer"
+
+Your Node.js is older than Paper Mirror supports. Install the current LTS version from [nodejs.org](https://nodejs.org), open a new terminal, and run the command again. `node -v` shows which version you have. No Node.js wanted? A Vercel install downloads its own copy.
+
 ## The localhost page stops when I close the terminal
 
 That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmirror install` instead. The helper then runs in the background and starts at login.
@@ -173,6 +186,7 @@ That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmi
 
 - your operating system and browser
 - how you run it (installed from npm, `npx pmirror` in a terminal, or a Vercel site)
+- what `npx pmirror doctor` prints
 - the Paper Mirror version, from http://127.0.0.1:47831/status
 - the last 50 lines of `bridge.log` (no design content is in it)
 - what the mirror page says

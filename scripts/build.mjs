@@ -86,11 +86,14 @@ export async function buildAll({ quiet = false } = {}) {
   }
   const bridge = await build({
     entryPoints: [at('bridge/cli.mjs')], outfile: at('web/dist/bridge.mjs'),
-    bundle: true, format: 'esm', platform: 'node', target: 'node22', minify: true, legalComments: 'none',
+    bundle: true, format: 'esm', platform: 'node', target: 'node20', minify: true, legalComments: 'none',
     logLevel: quiet ? 'warning' : 'info', metafile: true,
     define: { PAPER_MIRROR_VERSION: JSON.stringify(version), PAPER_MIRROR_ASSETS: JSON.stringify(assets) },
-    // Bundled CommonJS (React) still calls require() for Node built-ins.
-    banner: { js: "import { createRequire as __pmRequire } from 'node:module'; const require = __pmRequire(import.meta.url);" },
+    // Bundled CommonJS (React) still calls require() for Node built-ins. The
+    // version check runs before anything else, so an old Node.js gets a clear
+    // message instead of a confusing error.
+    banner: { js: "import { createRequire as __pmRequire } from 'node:module'; const require = __pmRequire(import.meta.url);"
+      + "if (+process.versions.node.split('.')[0] < 20) { console.error('Paper Mirror needs Node.js 20 or newer, and this is ' + process.version + '. Get the current version at https://nodejs.org, then run this again.'); process.exit(1); }" },
   });
 
   const notices = await noticesFor(new Set([...[pages, shaderRuntime, bridge].flatMap(({ metafile }) => [...bundledPackages(metafile)])]));
@@ -114,7 +117,7 @@ export async function buildAll({ quiet = false } = {}) {
     type: 'module',
     bin: { pmirror: 'bridge.mjs' },
     files: ['bridge.mjs', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md'],
-    engines: { node: '>=22' },
+    engines: { node: '>=20' },
     repository: { type: 'git', url: 'git+https://github.com/maybepratikk/paper-mirror.git' },
     homepage: 'https://github.com/maybepratikk/paper-mirror#readme',
     keywords: ['paper', 'design', 'preview', 'mirror', 'mcp'],

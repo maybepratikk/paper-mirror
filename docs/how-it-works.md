@@ -157,12 +157,14 @@ The npm package is the same single file, `bridge.mjs`, with no dependencies.
 - `npx pmirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command. It opens the page once the new helper answers, since the login item first gets the newest version from npm.
 - `npx pmirror` runs it in the terminal instead, with no site, until the terminal closes. It answers only its own page at `localhost:47831` and opens that page in your browser.
 - `npx pmirror uninstall` runs the folder's uninstaller.
+- `npx pmirror doctor` checks Node.js, Paper Desktop (with one free call), the helper on its port, the login item and the newest version, and explains each problem. It changes nothing.
+- An older Node.js than 20 gets a clear message and exits, before anything else runs.
 
 ### The one-line scripts
 
 Both the Mac (`sh`) and Windows (PowerShell) scripts do the same thing:
 
-1. **Find Node.js.** "Just this time" uses Node.js 22 or newer if it's installed. "Install once" always uses its own copy, so a system update can't break your login item.
+1. **Find Node.js.** "Just this time" uses Node.js 20 or newer if it's installed. "Install once" always uses its own copy, so a system update can't break your login item.
 2. **If needed, download Node.js** from `nodejs.org` (the current Node 24 LTS for your processor), and check it against the SHA-256 checksum that nodejs.org publishes. A mismatch stops the install.
 3. **Download `bridge.mjs`** from your site.
 4. **Start the helper** ("Just this time") or **register it to start at login** ("Install once").

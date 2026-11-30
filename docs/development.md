@@ -4,7 +4,7 @@ How to work on Paper Mirror itself: run it locally, test it, and find your way a
 
 ## Requirements
 
-- Node.js 22 or newer
+- Node.js 20 or newer
 - Paper Desktop, for end-to-end testing (unit tests don't need it)
 
 ## Quick start

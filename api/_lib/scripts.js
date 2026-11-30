@@ -1,5 +1,5 @@
 // The one-line start commands shown on the setup page fetch these scripts.
-// Each uses Node.js 22+ if it's installed; otherwise it downloads a private copy
+// Each uses Node.js 20+ if it's installed; otherwise it downloads a private copy
 // of Node.js from nodejs.org, checks its SHA-256, and keeps it in a folder in the
 // user's home. Then it fetches this site's bridge.mjs and runs it.
 
@@ -33,7 +33,7 @@ main() {
   node_bin=""
   if [ "${install ? 1 : '\${PAPER_MIRROR_PRIVATE_NODE:-}'}" != "1" ] && command -v node >/dev/null 2>&1; then
     major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
-    if [ "$major" -ge 22 ] 2>/dev/null; then node_bin=$(command -v node); fi
+    if [ "$major" -ge 20 ] 2>/dev/null; then node_bin=$(command -v node); fi
   fi
 
   if [ -z "$node_bin" ]; then
@@ -82,7 +82,7 @@ export function windowsScript(site, { install = false } = {}) {
   $node = $null
   $system = Get-Command node -ErrorAction SilentlyContinue
   if ($system -and ${install ? '$false' : "$env:PAPER_MIRROR_PRIVATE_NODE -ne '1'"}) {
-    try { if ([int](& $system.Source -p "process.versions.node.split('.')[0]") -ge 22) { $node = $system.Source } } catch {}
+    try { if ([int](& $system.Source -p "process.versions.node.split('.')[0]") -ge 20) { $node = $system.Source } } catch {}
   }
   if (-not $node) {
     $existing = Get-ChildItem -Path $Dir -Directory -Filter "node-v*-win-$arch" -ErrorAction SilentlyContinue |
