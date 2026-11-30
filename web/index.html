@@ -84,7 +84,9 @@
       <!-- Shown when a newer helper is available. Takes the fit hint's place. -->
       <div class="hint update-hint" hidden>
         <button id="update-button" class="icon-button" type="button" aria-describedby="update-tip">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+          <svg class="download-icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg>
+          <!-- While it downloads: a faint full circle, and a white arc that fills with the download. -->
+          <svg class="progress-ring" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><circle class="ring-track" cx="12" cy="12" r="9"/><circle class="ring-fill" cx="12" cy="12" r="9" pathLength="100"/></svg>
         </button>
         <p id="update-tip" class="hint-tip" role="tooltip"></p>
       </div>

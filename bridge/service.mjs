@@ -65,8 +65,9 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     return true;
   }
 
-  // A newer helper the toolbar can offer: { version, canInstall }. canInstall
-  // means a launcher will restart it (installed helpers), so a click updates.
+  // A newer helper the toolbar can offer: { version, canInstall }, plus
+  // progress (0–1, or null when the size is unknown) while it downloads, or
+  // failed when the download didn't work.
   let update = null;
   const state = () => ({ ...watcher.status(), update });
 
@@ -231,6 +232,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     get viewers() { return viewers.size; },
     // Whether someone is looking at a preview right now (a tab in front).
     get watching() { return watcher.visible; },
+    get update() { return update; },
     setUpdate(value) {
       if (JSON.stringify(value) === JSON.stringify(update)) return;
       update = value;

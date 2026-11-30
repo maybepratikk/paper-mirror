@@ -191,11 +191,11 @@ The Mac script wraps everything in a function that runs only on its last line, s
 
 **Vercel installs:** the launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
 
-While running, the helper checks for a new version 30 seconds after it starts, then every 2 minutes. When there is one, it exits with a special code (75), and the launcher downloads the new version and starts it again:
+While running, the helper checks for a new version 30 seconds after it starts, then every 2 minutes. When there is one, it downloads the new version itself (from your site, or from npm checked against the registry's hash), then exits with a special code (75) and the launcher starts it again:
 
 - **No mirror tab on screen** (none open, or only tabs in the background, like a pinned tab): right away.
 - **A mirror tab is opened or reloaded:** right away. The page shows "Connecting…" for a few seconds and then the new version, with nothing to click.
-- **Someone keeps watching a mirror tab:** it waits, so the preview isn't interrupted. If it still hasn't updated an hour later, the toolbar shows a download icon in place of the ⓘ; clicking it updates (the preview stays on screen meanwhile).
+- **Someone keeps watching a mirror tab:** it waits, so the preview isn't interrupted. If it still hasn't updated an hour later, the toolbar shows a download icon in place of the ⓘ; clicking it updates. The icon turns into a ring that fills as the new version downloads, and the preview stays on screen meanwhile.
 - **An update didn't take** (for example the download failed, so it's still the old version after restarting): it doesn't retry by itself for an hour, and the toolbar shows the download icon straight away.
 
 Open tabs reconnect by themselves within a few seconds. A helper run in a terminal (`npx pmirror`, or the "just this time" command of a Vercel install) has no launcher, so it updates itself: it starts the new version in the same terminal (from npm, or downloaded from your site) and stays as its parent, so Ctrl+C and closing the window still stop it.

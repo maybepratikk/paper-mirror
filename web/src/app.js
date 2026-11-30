@@ -191,6 +191,8 @@ function connect() {
     // The helper is about to restart into a new version (this tab was just
     // opened or reloaded): wait for it quietly instead of showing the setup page.
     if (update?.installing) { updatingUntil = Date.now() + 60_000; quietUpdate = true; }
+    // The download didn't work: offer the update again.
+    if (update?.failed) updatingUntil = 0;
     // Keep the last good frame on screen whenever there is one.
     if (state === 'select') showEmpty();
     else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
@@ -287,19 +289,22 @@ function post(action, params = {}) {
 
 // ---------- Popovers: each opens from its own button ----------
 
-// Places a menu or tip by the button that opened it: its right edge lines up
-// with the button's right edge, so it opens toward the left. With no room on
-// the left it flips, lining up with the button's left edge. It grows out of
-// the button's center and sits 4px above (or below) the toolbar.
-function anchor(pop, trigger) {
+// Places a menu or tip by the button that opened it, 4px above (or below)
+// the toolbar, growing out of the button's center. Tips and the frame menu are
+// centered on their button; the mode menu (align "edge") lines its right edge
+// up with the button's right edge, or its left edge when there's no room.
+// Always kept inside the window.
+function anchor(pop, trigger, align = 'center') {
   const bar = toolbar.getBoundingClientRect();
   const button = trigger.getBoundingClientRect();
   const width = pop.offsetWidth;
-  const flip = button.right - width < 12;
-  const left = Math.max(12, Math.min(innerWidth - 12 - width, flip ? button.left : button.right - width));
+  const center = button.left + button.width / 2;
+  const wanted = align === 'edge'
+    ? (button.right - width < 12 ? button.left : button.right - width)
+    : center - width / 2;
+  const left = Math.max(12, Math.min(innerWidth - 12 - width, wanted));
   pop.style.left = left - bar.left + 'px';
-  const center = Math.max(0, Math.min(width, button.left + button.width / 2 - left));
-  pop.style.transformOrigin = `${center}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
+  pop.style.transformOrigin = `${Math.max(0, Math.min(width, center - left))}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
 }
 
 // ---------- Options menu (opened from the mode button) ----------
@@ -308,7 +313,7 @@ const menu = $('#mirror-menu');
 const menuButton = $('#menu-button');
 function setMenu(open, focus = false) {
   menu.hidden = !open;
-  if (open) anchor(menu, menuButton);
+  if (open) anchor(menu, menuButton, 'edge');
   menuButton.setAttribute('aria-expanded', String(open));
   if (open && focus) menu.querySelector('[aria-checked="true"]')?.focus();
 }
@@ -405,15 +410,22 @@ const updateHint = $('.update-hint');
 const updateButton = $('#update-button');
 const updateTip = $('#update-tip');
 function renderUpdate() {
-  const updating = Date.now() < updatingUntil;
+  // The helper reports progress (0–1, or null when the size is unknown) while
+  // it downloads; after that it restarts, and the ring stays full meanwhile.
+  const progress = update?.progress;
+  const updating = progress !== undefined || Date.now() < updatingUntil;
   updateHint.hidden = quietUpdate || (!update && !updating);
   updateButton.disabled = updating;
+  updateHint.dataset.state = updating ? 'updating' : 'available';
+  updateHint.dataset.progress = updating && progress === null ? 'unknown' : 'known';
+  updateButton.style.setProperty('--progress', String(progress ?? 0));
   if (!updateHint.hidden) {
     const name = update?.version ? `Version ${update.version}` : 'A new version';
-    updateTip.textContent = updating ? 'Updating…'
-      : update.canInstall ? `${name} is available. Click to update.`
-      : `${name} is available. Run npx pmirror@latest to get it.`;
-    updateButton.setAttribute('aria-label', updateTip.textContent);
+    updateTip.textContent = update?.canInstall === false
+      ? `${name} is available. Run npx pmirror@latest to get it.`
+      : `${name} is available. Click to update.`;
+    updateButton.setAttribute('aria-label', !updating ? updateTip.textContent
+      : typeof progress === 'number' ? `Updating, ${Math.round(progress * 100)}% downloaded` : 'Updating');
   } else {
     updateHint.classList.remove('open');
   }

@@ -224,4 +224,4 @@ POST bodies are sent as `text/plain` so the Safari page at `localhost:47831` can
 |---|---|
 | `0` | Normal stop. Launchers don't restart. |
 | `1` | Error (bad arguments, port used by another app). Launchers retry after 30 s. |
-| `75` | A newer `bridge.mjs` is available. The launcher downloads it and restarts right away. |
+| `75` | The helper has downloaded a newer `bridge.mjs` and put it in place. The launcher restarts right away (and refreshes it again, as on every start). |

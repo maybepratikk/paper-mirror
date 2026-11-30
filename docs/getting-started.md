@@ -146,7 +146,7 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 The floating toolbar in the corner:
 
 - **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
-- **Download icon (left end):** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update; the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
+- **Download icon (left end):** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update: it turns into a ring that fills as the new version downloads, and the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
 - **One hint at a time (left end):** the download icon takes the spot first, then the ⓘ. Each tip opens from its icon.
 - **ⓘ (left end):** appears when the frame won't adapt to other screen sizes (a fixed layout, or layers at fixed positions), or is wider than the window. Hover it for a short tip. Hover it for a short tip on making it adapt.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.

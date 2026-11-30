@@ -2,7 +2,7 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -10,6 +10,7 @@ import { createBridge, PORT } from './service.mjs';
 import { loadAssets } from './assets.mjs';
 import { createStore, defaultDataDir } from './store.mjs';
 import { install, UPDATE_EXIT_CODE } from './install.mjs';
+import { downloadNpmHelper, downloadSiteHelper } from './update.mjs';
 
 const version = typeof PAPER_MIRROR_VERSION === 'string' ? PAPER_MIRROR_VERSION : 'dev';
 const { values, positionals } = parseArgs({
@@ -176,13 +177,14 @@ for (let waiting = false; ; waiting = true) {
   }
 }
 
-// Installed helpers pick up new versions (a newer release on npm, or a newer
-// bridge.mjs on the site) by exiting so the launcher downloads it:
+// Helpers pick up new versions (a newer release on npm, or a newer bridge.mjs
+// on the site) by downloading them and restarting:
 // - checked every 2 minutes (30 seconds after start)
 // - installed at once when no preview is on screen, or when a preview tab is
 //   opened or reloaded (the page shows "Connecting…" for a few seconds)
 // - while someone keeps watching, nothing shows for an hour; then the toolbar
-//   offers it (the download icon) as a fallback
+//   offers it (the download icon); clicking it shows the download as a
+//   filling ring
 // - if an install didn't take (still the old version afterwards), it isn't
 //   retried by itself for an hour, and the toolbar offers it straight away
 const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 2 * 60_000;
@@ -214,29 +216,49 @@ function failedRecently(update) {
   return attempt?.id === update.id && Date.now() - attempt.at < RETRY_AFTER_MS;
 }
 
-// Installed helpers exit so the launcher downloads the new helper and starts
-// it again. A helper run in a terminal has no launcher: it starts the new
-// version itself, in the same terminal, and stays as its parent so Ctrl+C and
-// closing the window still stop it.
+// The helper downloads its replacement first, showing progress in the toolbar
+// (from the site, or from npm checked against the registry's hash). Installed
+// helpers then exit so the launcher restarts them on it. A helper run in a
+// terminal has no launcher: it starts the new version itself, in the same
+// terminal, and stays as its parent so Ctrl+C and closing the window still stop it.
+let downloading = false;
 async function installUpdate() {
+  if (downloading) return;
+  downloading = true;
   if (pendingUpdate) store.saveSettings({ updateAttempt: { id: pendingUpdate.id, at: Date.now() } });
+  // A tab that's just opening waits quietly (installing); a click shows the ring.
+  const shown = { version: pendingUpdate?.version ?? null, canInstall: true, ...(bridge.update?.installing && { installing: true }) };
+  let sent = 0;
+  bridge.setUpdate({ ...shown, progress: 0 });
+  const onProgress = (progress) => {
+    // About fifty updates for a whole download is plenty for the toolbar ring.
+    const step = progress === null ? null : Math.round(progress * 50) / 50;
+    if (step === sent) return;
+    sent = step;
+    bridge.setUpdate({ ...shown, progress: step });
+  };
+  let code;
+  try {
+    code = local ? await downloadNpmHelper({ onProgress }) : await downloadSiteHelper(site, { onProgress });
+  } catch (error) {
+    say(`Couldn’t download the new helper (${error.message}). Keeping this one.`);
+    downloading = false;
+    // The toolbar goes back to offering the update.
+    bridge.setUpdate({ version: shown.version, canInstall: true, failed: true });
+    return;
+  }
   say('Restarting to update.');
   if (values.background) {
+    // Put it in place for the launcher, which starts it when this one exits.
+    await writeFile(process.argv[1] + '.part', code);
+    await rename(process.argv[1] + '.part', process.argv[1]);
     await bridge.close();
     process.exit(UPDATE_EXIT_CODE);
   }
-  let args;
-  if (local) {
-    args = [findNpmCli(), 'exec', '--yes', '--prefer-online', '--', 'pmirror@latest', '--no-open'];
-  } else {
-    // Vercel installs: the new helper comes from the site, like the start command.
-    const response = await fetch(site + '/bridge.mjs', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
-    const code = await response.text();
-    if (!response.ok || !code.startsWith('#!/usr/bin/env node')) { say('Couldn’t download the new helper. Keeping this one.'); return; }
-    const file = join(await mkdtemp(join(tmpdir(), 'paper-mirror-')), 'bridge.mjs');
-    await writeFile(file, code);
-    args = [file, ...process.argv.slice(2)];
-  }
+  const file = join(await mkdtemp(join(tmpdir(), 'paper-mirror-')), 'bridge.mjs');
+  await writeFile(file, code);
+  const args = [file, ...process.argv.slice(2)];
+  if (local && !args.includes('--no-open')) args.push('--no-open'); // the page is already open
   await bridge.close();
   for (const signal of ['SIGINT', 'SIGTERM']) process.removeAllListeners(signal).on(signal, () => {}); // the new helper stops itself
   const child = spawn(process.execPath, args, { stdio: 'inherit' });
@@ -244,15 +266,13 @@ async function installUpdate() {
   child.on('error', () => process.exit(1));
 }
 
-// A terminal run from npm needs npm next to Node.js to fetch the new version.
-const canInstall = () => values.background || !local || Boolean(findNpmCli());
 function offerUpdate(installing = false) {
-  bridge.setUpdate({ version: pendingUpdate.version, canInstall: canInstall(), ...(installing && { installing: true }) });
+  bridge.setUpdate({ version: pendingUpdate.version, canInstall: true, ...(installing && { installing: true }) });
 }
 
 // A preview tab opened or reloaded: apply a waiting update now.
 function onViewer() {
-  if (!pendingUpdate || !canInstall() || failedRecently(pendingUpdate)) return;
+  if (!pendingUpdate || failedRecently(pendingUpdate)) return;
   offerUpdate(true); // tells the page to wait for the restart
   setTimeout(() => { void installUpdate(); }, 300);
 }
@@ -265,7 +285,7 @@ function scheduleUpdateCheck(delay = UPDATE_CHECK_MS) {
       else {
         if (pendingUpdate?.id !== found.id) pendingUpdate = { ...found, foundAt: Date.now() };
         const failed = failedRecently(found);
-        if (canInstall() && !failed && !bridge.watching) { await installUpdate(); return; }
+        if (!failed && !bridge.watching) { await installUpdate(); return; }
         // Someone is watching (or it can't install itself): offer it after an
         // hour, or now if an install didn't work.
         if (failed || Date.now() - pendingUpdate.foundAt >= OFFER_AFTER_MS) offerUpdate();
