@@ -311,6 +311,7 @@ function element(node, layout) {
     }
     props['data-preview-root'] = '';
   }
+  if (props.style && layout.fluid && node !== layout.root) fluid(props, node, tag, layout);
   if (props.style) {
     const stack = noteFont(layout.fonts, props.style, layout.vars);
     if (stack) props.style.fontFamily = stack;
@@ -319,6 +320,50 @@ function element(node, layout) {
   if (role) props['data-mirror-layout'] = role;
   if (['img', 'br', 'hr', 'input', 'textarea'].includes(tag)) return createElement(tag, props);
   return createElement(tag, props, ...children);
+}
+
+// Frames with auto layout at the top are built to adapt, but Paper exports
+// some things at the exact sizes they have at the design width. Narrower than
+// that, the preview lets them give way the way a developer would build it.
+// At the design width nothing changes.
+const FLUID_PADDING = 48; // side padding from this size scales with the window
+const FLUID_WIDTH = 160; // fixed widths from this size may shrink to fit
+function fluid(props, node, tag, layout) {
+  const frameWidth = layout.fluid.width;
+  const style = props.style;
+  // 1. Big side padding scales with the window: exact at the design width.
+  const scaled = (value) => {
+    const px = pixels(value);
+    return px !== undefined && px >= FLUID_PADDING ? `clamp(16px, ${(px / frameWidth * 100).toFixed(3)}vw, ${px}px)` : value;
+  };
+  for (const key of ['paddingLeft', 'paddingRight', 'paddingInline', 'paddingInlineStart', 'paddingInlineEnd']) {
+    if (style[key] !== undefined) style[key] = scaled(style[key]);
+  }
+  if (typeof style.padding === 'string') {
+    const parts = style.padding.trim().split(/\s+/);
+    if (parts.length === 1 && pixels(parts[0]) >= FLUID_PADDING) parts.push(parts[0]);
+    for (const index of parts.length === 4 ? [1, 3] : [1]) if (parts[index]) parts[index] = scaled(parts[index]);
+    style.padding = parts.join(' ');
+  }
+  const width = pixels(style.width);
+  // 2. A full-width bar pinned at the left edge (or centered) follows the window.
+  const pinnedBar = style.position === 'absolute' && width !== undefined && width >= frameWidth * 0.9
+    && ((pixels(style.left) ?? 0) <= 1 || (String(style.left).startsWith('calc(50%') && style.translate === '-50%'));
+  if (pinnedBar) style.width = '100%';
+  // 3. Other fixed widths keep their size when there's room and shrink when not.
+  else if (width !== undefined && width >= FLUID_WIDTH && tag !== 'svg' && style.maxWidth === undefined) style.maxWidth = '100%';
+  // 4. A layer that hugs its content (no width, doesn't fill) never shrinks,
+  //    as in Paper: its filling neighbours give way instead, so a button's
+  //    label isn't clipped.
+  const hugs = style.width === undefined && style.flexBasis === undefined && !(Number(style.flexGrow) > 0) && style.flex === undefined;
+  if (hugs && style.flexShrink === undefined) style.flexShrink = 0;
+  // 5. A row of three or more filling children wraps instead of squeezing them.
+  const kids = directElements(node);
+  const row = style.display === 'flex' && (!style.flexDirection || style.flexDirection === 'row');
+  if (row && kids.length >= 3 && kids.every((kid) => Number(nodeStyle(kid).flexGrow) > 0)) {
+    props['data-mirror-layout'] ??= 'wrap-fluid';
+    layout.wraps = true;
+  }
 }
 
 function nodeStyle(node) {
@@ -441,6 +486,7 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   Object.assign(layout, { shaders, source, shots, missing: [], shaderCount: 0, fonts: new Map(), vars: shellStyle });
   const mode = nested ? 'frame-layout nested'
     : layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast) ? 'frame-layout flexible' : 'frame-layout';
+  if (mode !== 'frame-layout' && !nested && Number.isFinite(width) && width > 0) layout.fluid = { width };
   if (layout.breakpoint) {
     delete shellStyle.width;
     delete shellStyle.minHeight;
@@ -470,7 +516,9 @@ html,body{margin:0;padding:0}${pageBackground ? `\nhtml{background:${pageBackgro
 html,body{height:100%}
 body{display:grid;place-items:safe center}
 .frame-layout.nested{margin:0;flex:none}` : ''}
-.frame-layout.flexible,.flexible>[data-preview-root]{max-inline-size:100%}
+.frame-layout.flexible,.flexible>[data-preview-root]{max-inline-size:100%}${layout.wraps ? `
+[data-mirror-layout="wrap-fluid"]{flex-wrap:wrap}
+[data-mirror-layout="wrap-fluid"]>*{flex-basis:12rem!important;min-width:min(12rem,100%)}` : ''}
 ${layout.breakpoint ? `
 .responsive-shell [data-mirror-layout="wrapper"],.responsive-shell [data-mirror-layout="columns"]{
   width:100%!important;min-width:0!important;

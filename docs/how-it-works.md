@@ -142,6 +142,7 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 Paper frames have a fixed width. To make them useful in narrower windows, the renderer looks at the layout:
 
 - A frame built from flexible rows and columns keeps the authored width but may shrink to fit a narrow screen.
+- Inside such frames (and app shells), Paper exports some things at their exact size at the design width. Narrower than that, they give way the way a developer would build them: side padding of 48px or more scales with the window (`clamp`, exact at the design width), fixed-width blocks of 160px or more can shrink (`max-width: 100%`), full-width bars pinned at the left edge or centered follow the window, rows of three or more filling items wrap instead of squeezing, and layers that hug their content (like a button) never shrink, so labels aren't clipped. At the design width the preview is unchanged.
 - A desktop "shell" layout (a main column with fixed-width sidebars, 2 to 4 panels, also under a title bar) gets a breakpoint. Below it, the panels stack vertically with the main content first. The main area clips what doesn't fit, like an app's canvas.
 - Anything else is shown at its authored size and centered.
 

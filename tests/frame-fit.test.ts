@@ -62,3 +62,55 @@ describe('frames inside frames', () => {
     expect(html).not.toMatch(/@media \(max-width/);
   });
 });
+
+describe('auto-layout frames give way when narrower than designed', () => {
+  // An auto-layout page at 1440 with the patterns Paper exports at exact sizes.
+  const page = `<div style={{ display: 'flex', flexDirection: 'column', backgroundColor: '#F2F2F4' }}>
+    <div style={{ position: 'relative', height: 100, alignSelf: 'stretch' }}>
+      <div id="bar" style={{ position: 'absolute', left: 0, top: 0, width: 1440, display: 'flex', paddingInline: 200 }}><p>Logo</p></div>
+    </div>
+    <div id="content" style={{ display: 'flex', flexDirection: 'column', padding: '30px 120px' }}>
+      <div id="block" style={{ width: 1184 }}><p>Fixed-width block</p></div>
+      <div id="cards" style={{ display: 'flex', gap: 8 }}>
+        <div style={{ flexGrow: 1 }}><p>A</p></div><div style={{ flexGrow: 1 }}><p>B</p></div><div style={{ flexGrow: 1 }}><p>C</p></div>
+      </div>
+      <div style={{ display: 'flex' }}>
+        <div style={{ flexGrow: 1, flexBasis: '970px' }}><p>Issue</p></div>
+        <div id="button" style={{ display: 'flex', paddingInline: 12 }}><p>Open mapping review</p></div>
+      </div>
+    </div>
+  </div>`;
+  const html = renderFrame(page, { width: 1440, height: 900 });
+  const styleOf = (id: string) => new RegExp(`id="${id}" style="([^"]*)"`).exec(html)?.[1] ?? '';
+
+  it('scales big side padding with the window, exact at the design width', () => {
+    expect(styleOf('bar')).toContain('padding-inline:clamp(16px, 13.889vw, 200px)');
+    expect(styleOf('content')).toContain('padding:30px clamp(16px, 8.333vw, 120px)');
+  });
+
+  it('lets a full-width pinned bar follow the window', () => {
+    expect(styleOf('bar')).toContain('width:100%');
+  });
+
+  it('lets fixed-width blocks shrink when there is no room', () => {
+    expect(styleOf('block')).toContain('width:1184px');
+    expect(styleOf('block')).toContain('max-width:100%');
+  });
+
+  it('wraps a row of filling cards instead of squeezing them', () => {
+    expect(html).toMatch(/id="cards" style="[^"]*" data-mirror-layout="wrap-fluid"/);
+    expect(html).toContain('[data-mirror-layout="wrap-fluid"]{flex-wrap:wrap}');
+  });
+
+  it('keeps a button that hugs its label from shrinking and clipping it', () => {
+    expect(styleOf('button')).toContain('flex-shrink:0');
+  });
+
+  it('leaves fixed layouts and nested frames exactly as designed', () => {
+    const fixed = renderFrame(`<div style={{ width: 1440, height: 600 }}><div id="x" style={{ paddingInline: 200, width: 1184 }}><p>Hi</p></div></div>`, { width: 1440, height: 600 });
+    expect(fixed).toContain('padding-inline:200px');
+    expect(fixed).not.toContain('max-width:100%');
+    const nested = renderFrame(page, { width: 1440, height: 900 }, [], { nested: true });
+    expect(nested).not.toContain('clamp(');
+  });
+});
