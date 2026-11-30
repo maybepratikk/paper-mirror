@@ -13,6 +13,12 @@ import { ClosedError, LimitError, PaperError } from './paper.mjs';
 //   - follows the Paper selection every second while a tab is visible
 //   - get_jsx soon after an edit, then less often while nothing changes
 //
+// On Paper Pro, saver also follows the selection while a mirror tab is on
+// screen (for two-screen setups): every 3 s, slowing to 10 s and 30 s while it
+// doesn't change. Pro is assumed once the mirror's own count passes 100 calls
+// in 7 days without Paper refusing one (the free plan stops at 100 a week),
+// and dropped as soon as Paper reports the limit.
+//
 // Both modes pause by themselves after 5 minutes with no activity (no change
 // in Paper, no frame switch, no click or key press on the mirror). Paused
 // means no Paper reads at all; a click or key press on the mirror resumes.
@@ -27,6 +33,8 @@ const FOCUS_STALE = 3000; // returning to the tab re-checks Paper if older than 
 const LIVE_SELECTION = { visible: 1000, hidden: 6000 };
 const LIVE_BACKOFF = [2000, 4000, 8000, 15_000, 30_000];
 const LIVE_HIDDEN = 30_000;
+const SAVER_FOLLOW = [3000, 10_000, 30_000]; // Paper Pro: saver's selection checks while on screen
+const PRO_CALLS = 100; // more than the free plan allows in a week
 const LIMIT_RETRY = 30 * 60_000;
 const IDLE_PAUSE = Number(process.env.PAPER_MIRROR_IDLE_PAUSE_MS) || 5 * 60_000; // pause after this long with no activity
 
@@ -87,6 +95,7 @@ export class Watcher {
     this.lastSelection = 0;
     this.lastFetch = 0;
     this.liveStep = 0;
+    this.followStep = 0;
     this.activeAt = Date.now(); // last edit, frame change or action on the mirror
     this.followPending = false; // read Paper's selection on the next tick
     this.frames = []; // the frames selected in Paper, when there are several
@@ -100,6 +109,9 @@ export class Watcher {
   get active() { return this.viewers.size > 0 && !this.paused; }
   get visible() { return [...this.viewers.values()].some((viewer) => viewer.visible); }
   #touch() { this.activeAt = Date.now(); }
+  // Paper Pro (assumed from the call count): saver follows the selection too.
+  get pro() { return this.store?.settings().pro === true; }
+  get followsSelection() { return this.mode === 'live' || this.pro; }
   // A click or key press on the mirror (the page reports them).
   activity() { this.#touch(); }
 
@@ -108,6 +120,7 @@ export class Watcher {
       state: this.state,
       paused: this.paused,
       autoPaused: this.autoPaused,
+      follows: this.followsSelection,
       mode: this.mode,
       notice: this.notice,
       target: this.target ? { nodeId: this.target.nodeId, name: this.target.name ?? null } : null,
@@ -191,6 +204,9 @@ export class Watcher {
   refresh() { this.limitUntil = 0; this.#touch(); this.followPending = true; this.#kick(); }
 
 
+  // What the selection points at, to tell whether it changed.
+  #selectionKey() { return JSON.stringify([this.target?.nodeId ?? null, this.frames.map((frame) => frame.nodeId)]); }
+
   #stop() {
     clearTimeout(this.timer);
     this.timer = undefined;
@@ -243,13 +259,27 @@ export class Watcher {
 
     const probeEvery = !visible ? PROBE.hidden : now - this.changedAt < EDITING ? PROBE.editing : PROBE.visible;
     if (now - this.lastProbe >= probeEvery) { await this.#probe(); return; }
-    if (!this.target || this.#limited() || this.state === 'other-file') return;
 
+    // More than the free plan allows, and Paper hasn't refused: Paper Pro.
+    if (!this.pro && !this.#limited() && (this.store?.usage().week ?? 0) > PRO_CALLS) {
+      this.store.saveSettings({ pro: true });
+      this.log('Paper Pro detected: Saver now follows your selection while the mirror is on screen.');
+      this.#emit();
+    }
+
+    // Follow the selection: Live always, Saver on Paper Pro while on screen.
+    // Also while no frame is shown, so selecting one in Paper shows it.
     const live = this.mode === 'live';
-    if (live && now - this.lastSelection >= (visible ? LIVE_SELECTION.visible : LIVE_SELECTION.hidden)) {
+    const follows = live || (this.pro && visible);
+    const followEvery = live ? (visible ? LIVE_SELECTION.visible : LIVE_SELECTION.hidden) : SAVER_FOLLOW[this.followStep];
+    if (follows && !this.#limited() && this.state !== 'other-file' && now - this.lastSelection >= followEvery) {
+      const before = this.#selectionKey();
       await this.#follow({ quiet: true });
+      this.followStep = before === this.#selectionKey() ? Math.min(this.followStep + 1, SAVER_FOLLOW.length - 1) : 0;
       return;
     }
+    if (!this.target || this.#limited() || this.state === 'other-file') return;
+
 
     // An edit was seen and has settled: one counted call shows it.
     // "Settled" means a later free check saw no further change.
@@ -283,6 +313,7 @@ export class Watcher {
     }
     if (error instanceof LimitError) {
       this.limitUntil = Date.now() + LIMIT_RETRY;
+      if (this.pro) this.store?.saveSettings({ pro: false }); // the free plan after all
       this.mode = 'saver';
       this.#set(this.frame ? 'ready' : 'limit', error.message);
       this.log(error.message);

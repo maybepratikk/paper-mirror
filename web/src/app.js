@@ -35,6 +35,7 @@ let update = null; // a newer helper: { version, canInstall }
 let updatingUntil = 0; // while the helper restarts to update, keep the preview up
 let quietUpdate = false; // the helper is applying an update by itself: show nothing
 let autoPaused = false; // the helper paused itself after 5 minutes without activity
+let follows = false; // the helper follows the Paper selection by itself (Live, or Saver on Paper Pro)
 let target = null;
 const viewerId = randomId().slice(0, 24);
 let etag;
@@ -186,7 +187,7 @@ function connect() {
   events.addEventListener('state', (event) => {
     if (updated) { updated = false; updatingUntil = 0; quietUpdate = false; }
     let state;
-    ({ state, paused, mode, usage, notice, frames = [], target = null, update = null, autoPaused = false } = JSON.parse(event.data));
+    ({ state, paused, mode, usage, notice, frames = [], target = null, update = null, autoPaused = false, follows = false } = JSON.parse(event.data));
     // The helper is about to restart into a new version (this tab was just
     // opened or reloaded): wait for it quietly instead of showing the setup page.
     if (update?.installing) { updatingUntil = Date.now() + 60_000; quietUpdate = true; }
@@ -483,6 +484,26 @@ for (const type of ['pointerdown', 'keydown']) addEventListener(type, noteActivi
 toolbar.addEventListener('click', (event) => {
   if (event.detail > 0) event.target.closest('button')?.blur();
 });
+
+// ---------- Two-screens tip (free plan, Saver) ----------
+
+// The mirror is on screen but hasn't had focus for a while: it's probably on
+// a second monitor, where Saver waits until you come back to it. Say once that
+// Live follows Paper by itself.
+const modeTip = $('#mode-tip');
+const TIP_KEY = 'paper-mirror-two-screens-tip';
+let unfocusedSince = 0;
+setInterval(() => {
+  const away = events && !paused && mode === 'saver' && !follows && document.visibilityState === 'visible' && !document.hasFocus();
+  if (!away) { unfocusedSince = 0; return; }
+  unfocusedSince ||= Date.now();
+  if (Date.now() - unfocusedSince < 90_000) return;
+  try { if (localStorage.getItem(TIP_KEY)) return; localStorage.setItem(TIP_KEY, '1'); } catch { return; }
+  anchor(modeTip, menuButton);
+  modeTip.classList.add('show');
+  setTimeout(() => modeTip.classList.remove('show'), 12_000);
+}, 5000);
+addEventListener('pointerdown', () => modeTip.classList.remove('show'));
 
 toggle.addEventListener('click', toggleUpdates);
 $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh'); });

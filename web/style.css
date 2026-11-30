@@ -242,6 +242,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .controls[data-menu-below="true"] .hint-tip { top: calc(100% + 2px); bottom: auto; translate: 0 -4px; }
 .hint:hover .hint-tip, .hint:focus-within .hint-tip, .hint.open .hint-tip { opacity: 1; translate: 0 0; }
 .controls.dragging .hint-tip { opacity: 0; }
+#mode-tip.show { opacity: 1; translate: 0 0; }
 @media (prefers-reduced-motion: reduce) { .hint-tip { transition: none; translate: none !important; } .update-hint .icon-button:disabled svg { animation: none; } }
 
 /* Frame picker: the frames selected in Paper, when there are several. */

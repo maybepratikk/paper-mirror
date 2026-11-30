@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Watcher, frameFromSelection } from '../bridge/watcher.mjs';
 import { ClosedError, LimitError } from '../bridge/paper.mjs';
+import { createStore } from '../bridge/store.mjs';
 
 afterEach(() => vi.useRealTimers());
 
@@ -44,13 +45,21 @@ function fakePaper() {
   return paper;
 }
 
-function setup(mode = 'saver') {
+function setup(mode = 'saver', store = undefined) {
   vi.useFakeTimers();
   const paper = fakePaper();
   const frames: string[] = [];
   const statuses: any[] = [];
-  const watcher = new Watcher({ paper, mode, onFrame: ({ html }) => frames.push(html), onStatus: (s) => statuses.push(s) });
+  const watcher = new Watcher({ paper, mode, store, onFrame: ({ html }) => frames.push(html), onStatus: (s) => statuses.push(s) });
   return { paper, watcher, frames, statuses };
+}
+
+// A store that has already counted this many of the mirror's calls this week.
+function storeWith(calls: number, settings = {}) {
+  const store = createStore();
+  for (let i = 0; i < calls; i++) store.recordCall();
+  store.saveSettings(settings);
+  return store;
 }
 
 const minutes = (n: number) => n * 60_000;
@@ -276,6 +285,71 @@ describe('Pausing after 5 minutes without activity', () => {
     await vi.advanceTimersByTimeAsync(100);
     watcher.pause();
     expect(statuses.at(-1)).toMatchObject({ paused: true, autoPaused: false });
+  });
+});
+
+describe('Saver on Paper Pro follows the selection', () => {
+  it('on the free plan, Saver waits for you to come back to the tab', async () => {
+    const { paper, watcher, frames } = setup('saver', storeWith(10));
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(frames.at(-1)).toBe('<p>home v1</p>');
+  });
+
+  it('on Pro, a frame selected in Paper shows within a few seconds, and the frame menu too', async () => {
+    const { paper, watcher, frames, statuses } = setup('saver', storeWith(0, { pro: true }));
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+    paper.state.selected = ['home', 'about'];
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(statuses.at(-1).frames).toHaveLength(2);
+  });
+
+  it('slows down to every 30 seconds while the selection stays the same', async () => {
+    const { paper, watcher } = setup('saver', storeWith(0, { pro: true }));
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    const before = paper.calls.filter((c) => c === 'selection').length;
+    await vi.advanceTimersByTimeAsync(minutes(2));
+    expect(paper.calls.filter((c) => c === 'selection').length - before).toBeLessThanOrEqual(5);
+  });
+
+  it('only while the mirror is on screen', async () => {
+    const { paper, watcher } = setup('saver', storeWith(0, { pro: true }));
+    watcher.addViewer('a', false);
+    await vi.advanceTimersByTimeAsync(1000);
+    const before = paper.metered();
+    await vi.advanceTimersByTimeAsync(minutes(2));
+    expect(paper.metered()).toBe(before);
+  });
+
+  it('detects Pro past 100 calls without a limit, and drops it when Paper reports the limit', async () => {
+    const store = storeWith(101);
+    const { paper, watcher, statuses } = setup('saver', store);
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(store.settings().pro).toBe(true);
+    expect(statuses.at(-1).follows).toBe(true);
+    paper.state.limit = true;
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(store.settings().pro).toBe(false);
+  });
+
+  it('Live picks up a frame selected while the "Select a frame" page shows', async () => {
+    const { paper, watcher, frames, statuses } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.selected = null;
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(statuses.at(-1).state).toBe('select');
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
   });
 });
 
