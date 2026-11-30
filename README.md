@@ -209,15 +209,15 @@ Paper Mirror is new. Here's what has been tested so far:
 |---|---|
 | Desktop preview with real Paper | ✅ Tested |
 | `npx pmirror` on macOS | ✅ Tested |
-| `npx pmirror install` across a restart, and updates from npm | ⏳ Not yet tested |
+| `npx pmirror install` across a restart, and updates from npm | ✅ Tested |
 | "Just this time" on macOS, including the private Node.js download | ✅ Tested |
 | Helper self-update and launcher restart on macOS | ✅ Tested |
 | macOS login item across a real restart | ✅ Tested |
-| Windows install, scheduled task and Startup fallback | ⏳ Not yet tested |
+| Windows install, scheduled task and Startup fallback | ✅ Tested |
 | Deployed on Vercel | ✅ Tested |
 | Chrome, Firefox and Safari | ✅ Tested |
 
-Tried it somewhere new? A [setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) helps fill in this table.
+Tried it on another setup? A [setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) helps.
 
 ## Uninstall
 
