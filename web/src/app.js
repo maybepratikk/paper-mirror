@@ -287,19 +287,19 @@ function post(action, params = {}) {
 
 // ---------- Popovers: each opens from its own button ----------
 
-// Places a menu or tip by the button that opened it: its right edge at the
-// button's center, so it opens toward the left. With no room on the left it
-// flips, its left edge at the button's center. It grows from that point and
-// sits 2px above (or below) the toolbar.
+// Places a menu or tip by the button that opened it: its right edge lines up
+// with the button's right edge, so it opens toward the left. With no room on
+// the left it flips, lining up with the button's left edge. It grows out of
+// the button's center and sits 4px above (or below) the toolbar.
 function anchor(pop, trigger) {
   const bar = toolbar.getBoundingClientRect();
   const button = trigger.getBoundingClientRect();
   const width = pop.offsetWidth;
-  const center = button.left + button.width / 2;
-  const flip = center - width < 12;
-  const left = Math.max(12, Math.min(innerWidth - 12 - width, flip ? center : center - width));
+  const flip = button.right - width < 12;
+  const left = Math.max(12, Math.min(innerWidth - 12 - width, flip ? button.left : button.right - width));
   pop.style.left = left - bar.left + 'px';
-  pop.style.transformOrigin = `${flip ? 'left' : 'right'} ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
+  const center = Math.max(0, Math.min(width, button.left + button.width / 2 - left));
+  pop.style.transformOrigin = `${center}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
 }
 
 // ---------- Options menu (opened from the mode button) ----------
