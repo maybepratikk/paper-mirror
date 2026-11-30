@@ -49,36 +49,36 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/features/real-web-pages.png" alt="A Paper frame shown in the browser as a real web page, with its heading text selected">
-<h3>Real web pages, not pictures</h3>
-Text, layout and SVG are rebuilt as HTML and CSS, so you can select the text and see exactly how a browser draws it. Paper shaders animate, and your fonts load like they do in Paper.
+<img src="docs/images/features/real-web-pages.png" alt="A frame in Paper with a moving shader and a line of serif type, and the same frame in a browser">
+<h3>Real web pages, with shaders and fonts</h3>
+Frames are rebuilt as real HTML and CSS, so text is text. Paper shaders run just as they do on the canvas, and fonts load too: the ones installed on your computer, the rest from Google Fonts.
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/features/follows-selection.png" alt="Selecting the Pricing frame in Paper switches the mirror to the Pricing page">
+<img src="docs/images/features/follows-selection.png" alt="Two frames selected in Paper, and the frame menu in the browser switching between them">
 <h3>Follows what you select</h3>
-Pick a frame in Paper and the mirror switches to it. Clicking a layer inside keeps the frame on screen. Select several frames and the toolbar lets you flip between them.
+Pick a frame in Paper and the mirror switches to it. Shift-click several frames and it shows one, with a menu in the toolbar to switch between them.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/features/install-once.png" alt="The npx pmirror install command in a terminal, and the mirror bookmarked in the browser">
+<img src="docs/images/features/install-once.png" alt="npx pmirror install in a terminal, and the mirror bookmarked in the browser">
 <h3>Install once, then open your bookmark</h3>
 <code>npx pmirror install</code> sets up a helper that starts by itself when you log in and keeps itself up to date. No terminal to keep open.
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/features/fits-the-window.png" alt="A three-panel layout in a wide window, and the same panels stacked in a narrow window">
+<img src="docs/images/features/fits-the-window.png" alt="A browser window narrowed until its sidebar stacks below the main content">
 <h3>Fits the window</h3>
-Flexible layouts shrink to narrow windows, and desktop app layouts stack their panels with the main content first. When a frame can't adapt, a tip says why.
+Frames built with auto layout shrink to fit a narrower window, and layouts with sidebars stack below a set width, main content first. When a frame can't adapt, a tip says why.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/features/saver-and-live.png" alt="The toolbar's menu with the Saver and Live modes and Refresh now">
-<h3>Saver and Live</h3>
-Saver spends about one Paper call per update you see, so it's easy on Paper's free plan. Live follows every change within a second or two. Either way it reads Paper only while a mirror tab is open, and pauses after 5 quiet minutes.
+<img src="docs/images/features/pause.png" alt="A bar changed in Paper while the paused browser keeps showing the old one">
+<h3>Pause any time</h3>
+Press Space and the preview stays as it is, and Paper isn't read until you press it again. It also pauses by itself after 5 quiet minutes. Saver, the default, is easy on Paper's free plan, and Live follows every change.
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/features/private-by-design.png" alt="Paper, the helper and the browser, all inside your computer">
+<img src="docs/images/features/private-by-design.png" alt="A browser address bar, close up, showing localhost:47831">
 <h3>Private by design</h3>
 Your designs go from Paper to the helper to your browser, all on your own computer. No accounts, no tracking. Works in Chrome, Edge, Firefox and Safari.
 </td>
