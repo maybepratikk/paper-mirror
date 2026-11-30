@@ -365,6 +365,8 @@ export class Watcher {
   async #follow({ quiet = false } = {}) {
     if (this.#limited()) return;
     const selection = await this.paper.selection();
+    // The last tab may have closed while Paper answered: keep nothing.
+    if (!this.active) return;
     this.lastSelection = Date.now();
     const frames = framesFromSelection(selection);
     for (const frame of frames) {
@@ -403,6 +405,7 @@ export class Watcher {
     next = { ...next, pageId: this.info?.fileId === next.fileId ? this.info.pageId : undefined };
     this.#setTarget(next);
     await this.#probe();
+    if (!this.active || this.target !== next) return;
     const cached = this.renders.get(next.nodeId);
     if (cached && cached.fingerprint === this.fingerprint && this.target === next) {
       this.frame = { html: cached.html, at: Date.now() };

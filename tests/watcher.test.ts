@@ -419,3 +419,29 @@ describe('frame from selection', () => {
     expect(frameFromSelection(inside, { fileId: 'f', selectedNodes: [button] })).toBe(inside);
   });
 });
+
+describe('closing the last tab mid-read', () => {
+  it('keeps nothing when Paper answers after the tab closed, so the next tab starts fresh', async () => {
+    const { paper, watcher, frames } = setup();
+    let answer: () => void = () => {};
+    const selection = paper.selection.bind(paper);
+    paper.selection = () => new Promise((done) => { answer = () => done(selection()); });
+
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(10); // asks Paper for the selection
+    watcher.removeViewer('a'); // the tab closes before Paper answers
+    answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(watcher.target).toBeNull();
+    expect(frames).toEqual([]);
+
+    // Later, nothing is selected in Paper and a new tab opens: it must not show the old frame.
+    paper.state.selected = null;
+    paper.selection = selection;
+    watcher.addViewer('b');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(frames).toEqual([]);
+    expect(watcher.status().state).toBe('select');
+    watcher.removeViewer('b');
+  });
+});
