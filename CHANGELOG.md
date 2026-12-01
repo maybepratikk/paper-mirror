@@ -2,6 +2,13 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.6.5 · 1 December 2026
+
+- Frames adapt to any window: on a wider screen they fill it, with text, images and buttons at their real size. Press F to see the frame at its exact design width instead.
+- More frames adapt: frames built from full-width blocks, stretched backdrops and centered dialogs. Shapes inside icons no longer stop a frame from adapting.
+- The F row in the options menu says what it does ("Show at 1440 px" or "Fit to window"), sits above Refresh, and is hidden for frames that can't adapt.
+- Menus and tips use Vercel's UI SDK: they stay attached to the toolbar, flip when there's no room, and animate out.
+
 ## 0.6.4 · 1 December 2026
 
 - Fit any frame to the window with F, or from the options menu.
