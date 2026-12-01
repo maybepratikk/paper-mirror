@@ -58,6 +58,13 @@ describe('install at login', () => {
     expect(startCommand('windows', site, false)).toBe(`powershell -c "irm ${site}/start.ps1 | iex"`);
   });
 
+  it("shows npm commands on the helper's own page, never a localhost script URL", () => {
+    for (const os of ["mac", "windows"]) {
+      expect(startCommand(os, null, true)).toBe("npx pmirror install");
+      expect(startCommand(os, null, false)).toBe("npx pmirror");
+    }
+  });
+
   it("updates npm installs from npm, with no site", () => {
     const mac = macFiles({ site: null, dir: "/Users/a/.paper-mirror", node: "/x/node", home: "/Users/a", npmCli: "/x/npm-cli.js" }).launcherScript;
     expect(mac).toContain("pack pmirror@latest");

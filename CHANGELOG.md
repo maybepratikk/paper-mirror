@@ -1,0 +1,85 @@
+# Changelog
+
+What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
+
+## 0.6.3 · 1 December 2026
+
+- The setup screen on `localhost:47831` showed a Vercel-style install command (`irm http://localhost:47831/install.ps1`) that could never work. It now shows `npx pmirror install`, and still shows your own site's command for Vercel installs.
+- The setup screen's Node.js note says 20 or newer, the real minimum.
+
+## 0.6.2 · 30 November 2026
+
+- Updates keep your scroll position. Switching to another frame starts at the top.
+- Node.js 20 is enough (it was 22). Older versions get a clear message instead of a confusing error.
+- New: `npx pmirror doctor` checks Node.js, Paper Desktop, the helper, the login item and updates, and says what to fix. It costs no Paper calls.
+
+## 0.6.1 · 30 November 2026
+
+- Frames with auto layout adapt better when the window is narrower than the design: big side padding scales, wide blocks shrink, full-width bars follow the window, rows of cards wrap, and buttons keep their labels. At the design width nothing changes.
+
+## 0.6.0 · 30 November 2026
+
+- Any frame you select is shown, including frames inside frames (one screen in a section, a card, a button). Nested frames appear at their real size, centered. Selecting text or an icon keeps the current preview.
+
+## 0.5.9 · 30 November 2026
+
+- Nothing is kept when Paper answers after the last mirror tab closed.
+- Clearer README and docs, illustrations, and issue forms for bug reports and setup reports.
+
+## 0.5.8 · 30 November 2026
+
+- Links to `localhost:47831` open the mirror page directly, the page uses Inter, and installing waits for the helper before opening the browser.
+
+## 0.5.7 · 30 November 2026
+
+- Update downloads show as a filling ring on the download icon. Tips are centered on their icon.
+
+## 0.5.6 · 30 November 2026
+
+- Menus line up with the button that opened them, with a 4px gap from the toolbar.
+
+## 0.5.5 · 30 November 2026
+
+- One hint at a time at the toolbar's left end: the download icon first, then ⓘ. Tips grow out of their icon.
+- A helper run in a terminal (`npx pmirror`) updates itself too.
+
+## 0.5.4 · 30 November 2026
+
+- On Paper Pro, Saver follows your Paper selection while the mirror is on screen, so two-screen setups work without clicking back. On the free plan, a tip points to Live.
+
+## 0.5.3 · 29 November 2026
+
+- Designs are never stored: nothing on disk, and nothing in memory once the last tab closes. A new tab shows only what Paper shows now.
+- Space keeps pausing and resuming after you click a toolbar button.
+
+## 0.5.1 · 29 November 2026
+
+- The mirror pauses itself after 5 minutes without activity, and any click or key resumes it. Closing Paper clears the preview.
+- Updates install by themselves within about 2 minutes, or when you reload the mirror. The download icon appears only as a fallback.
+
+## 0.4.9 · 29 November 2026
+
+- The preview always shows whole artboards, so selecting a button no longer looks blank.
+
+## 0.4.8 · 29 November 2026
+
+- Fonts like Paper: fonts installed on your computer come from the helper, Google fonts from Bunny, and anything missing shows in Inter.
+
+## 0.4.5 to 0.4.7 · 29 November 2026
+
+- A download icon offers updates. Installed helpers check for them regularly.
+- Focus rings are blue.
+
+## 0.4.1 to 0.4.4 · 29 November 2026
+
+- Several selected frames can be switched from a menu in the toolbar.
+- An ⓘ explains when a frame won't adapt to the window. App layouts with a title bar adapt.
+
+## 0.4.0 · 29 November 2026
+
+- The npm package is now `pmirror` (it was `paper-mirror`). Installed helpers switch over by themselves.
+- Connects to Paper through its documented `paper mcp` command.
+
+## 0.3.x · 28 November 2026
+
+- First release on npm (as `paper-mirror`), with `install` and `uninstall`, a favicon, and auto-updating installed helpers.

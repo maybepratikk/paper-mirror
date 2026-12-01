@@ -19,6 +19,7 @@ Find what you're seeing below. Most problems come down to one of three things: t
 - [Install problems](#installing)
 - [npx: "could not determine executable to run"](#npx-could-not-determine-executable-to-run)
 - ["Paper Mirror needs Node.js 20 or newer"](#paper-mirror-needs-nodejs-20-or-newer)
+- [`irm http://localhost:47831/install.ps1`: "Unable to connect"](#irm-httplocalhost47831installps1-unable-to-connect)
 - [The localhost page stops when I close the terminal](#the-localhost-page-stops-when-i-close-the-terminal)
 - [Port 47831 is in use](#port-47831-is-in-use)
 
@@ -160,6 +161,16 @@ rm -rf ~/.npm/_npx
 ```
 
 **Used `npx paper-mirror` before?** The package is now called `pmirror`. Use `npx pmirror`. An installed helper switches over by itself.
+
+## `irm http://localhost:47831/install.ps1`: "Unable to connect"
+
+Install scripts come from a Vercel mirror site, never from `localhost:47831` (the helper, which isn't running yet). Older versions showed this command on the localhost page by mistake. Install from npm instead, in PowerShell, Terminal or Command Prompt:
+
+```bash
+npx pmirror install
+```
+
+It needs [Node.js](https://nodejs.org) 20 or newer. With your own Vercel site, use the command your site shows instead.
 
 ## "Paper Mirror needs Node.js 20 or newer"
 

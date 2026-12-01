@@ -200,6 +200,7 @@ Most problems are one of these:
 | [Security](docs/security.md) | What you're trusting, every protection, remaining risks, a hardening checklist |
 | [Privacy](docs/privacy.md) | Where your designs go, what's stored and for how long, deleting everything |
 | [Development](docs/development.md) | Running it locally, repository layout, build, tests, endpoint reference, releasing |
+| [Changelog](CHANGELOG.md) | What each version changes |
 
 ## Project status
 

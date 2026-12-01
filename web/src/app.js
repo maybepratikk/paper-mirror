@@ -2,7 +2,7 @@ import QRCode from 'qrcode';
 import './toolbar.js';
 import { gzipBase64, randomId } from './relay-codec.js';
 import { withRuntime } from './frame-runtime.js';
-import { MAC_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
+import { MAC_UNINSTALL, NPM_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
 
 const PORT = 47831;
 const servedByBridge = location.port === String(PORT) && ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -49,7 +49,12 @@ const viewerId = randomId().slice(0, 24);
 let etag;
 let html;
 let controlling = false;
-let site = servedByBridge ? null : location.origin;
+// The site whose commands the setup page shows. On the helper's own page
+// (localhost) it's the site the helper was installed for, remembered from the
+// last time it answered (Safari users of a Vercel install), or none for npm.
+const SITE_KEY = 'paper-mirror-site';
+let site = location.origin;
+if (servedByBridge) try { site = localStorage.getItem(SITE_KEY); } catch { site = null; }
 
 // ---------- Setup page (shown whenever the helper isn't reachable) ----------
 
@@ -57,27 +62,27 @@ let setupOs = /Windows/i.test(navigator.userAgent) ? 'windows' : 'mac';
 let setupMode = 'install';
 
 function renderSetup() {
-  const origin = site ?? location.origin;
   const install = setupMode === 'install';
   for (const os of ['mac', 'windows']) {
     const tab = $(`#tab-${os}`);
     tab.setAttribute('aria-selected', String(os === setupOs));
     tab.tabIndex = os === setupOs ? 0 : -1;
   }
-  $('#command').textContent = startCommand(setupOs, origin, install);
+  $('#command').textContent = startCommand(setupOs, site, install);
   const ghosts = $('#command-ghosts');
   ghosts.replaceChildren(...['mac', 'windows'].flatMap((os) => [true, false].map((isInstall) => {
     const ghost = document.createElement('code');
-    ghost.textContent = startCommand(os, origin, isInstall);
+    ghost.textContent = startCommand(os, site, isInstall);
     return ghost;
   })));
   $('#command-manual').textContent = setupOs === 'windows' ? 'Ctrl+C' : '⌘C';
   $('.os-switch').dataset.os = setupOs;
   $('#mode-toggle-label').textContent = install ? 'Run it just this time instead' : 'Install it once instead';
-  $('#note-node').textContent = install
-    ? 'It downloads its own copy of Node.js from nodejs.org (about 30–50 MB) into a folder in your home, so system updates can’t break it. Nothing else is installed.'
-    : 'The first time, it downloads a private copy of Node.js from nodejs.org (about 30–50 MB). If Node.js 22 or newer is already installed, it uses that.';
-  $('#uninstall-command').textContent = setupOs === 'windows' ? WINDOWS_UNINSTALL : MAC_UNINSTALL;
+  $('#note-node').textContent = !site ? 'Needs Node.js 20 or newer, from nodejs.org.'
+    : install
+      ? 'It downloads its own copy of Node.js from nodejs.org (about 30–50 MB) into a folder in your home, so system updates can’t break it. Nothing else is installed.'
+      : 'The first time, it downloads a private copy of Node.js from nodejs.org (about 30–50 MB). If Node.js 20 or newer is already installed, it uses that.';
+  $('#uninstall-command').textContent = !site ? NPM_UNINSTALL : setupOs === 'windows' ? WINDOWS_UNINSTALL : MAC_UNINSTALL;
 }
 
 for (const os of ['mac', 'windows']) {
@@ -167,7 +172,10 @@ async function check() {
     const helper = await response.json();
     if (helper.app !== 'paper-mirror') throw new Error('Not Paper Mirror');
     if (!helper.allowed) { showSetup(); return; }
-    if (servedByBridge) site = helper.site ?? null;
+    if (servedByBridge) {
+      site = helper.site ?? null;
+      try { if (site) localStorage.setItem(SITE_KEY, site); else localStorage.removeItem(SITE_KEY); } catch {}
+    }
     connect();
   } catch {
     // Restarting to update: keep the preview on screen and try again shortly.

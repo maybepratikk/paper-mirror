@@ -108,7 +108,7 @@ vercel.json             build settings, rewrites, headers
 
 ## Publishing to npm
 
-1. Raise `"version"` in the root `package.json`. npm never accepts the same version twice.
+1. Raise `"version"` in the root `package.json` (npm never accepts the same version twice), and add a short entry at the top of `CHANGELOG.md`.
 2. Commit and push.
 3. Run `npm run build`, then `npm publish web/dist/npm`. Check first with `--dry-run`: it should list 5 files.
 4. npm may take a few minutes to process a release. `npm view pmirror version` shows when it's live.
