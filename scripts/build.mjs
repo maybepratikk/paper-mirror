@@ -42,6 +42,17 @@ ${sections.join('\n\n')}
 `;
 }
 
+// The first line of a version's CHANGELOG.md entry, as plain text, for the
+// update tip ("0.6.4: Keeps your scroll position."). Null without an entry.
+export function whatsNew(changelog, version) {
+  const section = changelog.split(/^## /m).find((part) => part.startsWith(`${version} `));
+  const line = section?.split('\n').find((text) => text.startsWith('- '));
+  if (!line) return null;
+  const text = line.slice(2).replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*]/g, '').trim();
+  const sentence = text.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text;
+  return sentence.length > 100 ? `${sentence.slice(0, 99).trimEnd()}…` : sentence;
+}
+
 export async function buildAll({ quiet = false } = {}) {
   const { version } = JSON.parse(await readFile(at('package.json'), 'utf8'));
   await rm(at('web/dist'), { recursive: true, force: true });
@@ -109,6 +120,7 @@ export async function buildAll({ quiet = false } = {}) {
   await copyFile(at('LICENSE'), npm + 'LICENSE');
   await copyFile(at('web/dist/THIRD-PARTY-NOTICES.txt'), npm + 'THIRD-PARTY-NOTICES.txt');
   await copyFile(at('npm/README.md'), npm + 'README.md');
+  const note = whatsNew(await readFile(at('CHANGELOG.md'), 'utf8'), version);
   const npmPackage = {
     name: 'pmirror',
     version,
@@ -121,6 +133,8 @@ export async function buildAll({ quiet = false } = {}) {
     repository: { type: 'git', url: 'git+https://github.com/maybepratikk/paper-mirror.git' },
     homepage: 'https://github.com/maybepratikk/paper-mirror#readme',
     keywords: ['paper', 'design', 'preview', 'mirror', 'mcp'],
+    // Read by installed helpers for the update tip.
+    ...(note && { whatsNew: note }),
   };
   await writeFile(npm + 'package.json', JSON.stringify(npmPackage, null, 2) + '\n');
 

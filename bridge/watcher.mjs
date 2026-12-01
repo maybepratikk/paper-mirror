@@ -39,15 +39,19 @@ const LIMIT_RETRY = 30 * 60_000;
 const IDLE_PAUSE = Number(process.env.PAPER_MIRROR_IDLE_PAUSE_MS) || 5 * 60_000; // pause after this long with no activity
 
 // What the mirror shows for a selected layer:
-// - a top-level frame (artboard): itself, responsive
-// - a frame inside a frame (a screen in a section, a card, a button): itself,
-//   at its real size, centered (nested: true)
+// - a top-level frame (artboard), or a screen inside one (a frame of at least
+//   SCREEN_MIN by SCREEN_MIN, like a phone or desktop screen in a section):
+//   itself, responsive
+// - a smaller frame inside a frame (a card, a button): itself, at its real
+//   size, centered (nested: true)
 // - anything else (text, an icon, a shape): not shown on its own
+const SCREEN_MIN = 320;
 const isFrame = (node) => ['artboard', 'frame'].includes(node.component?.toLowerCase()) || !node.artboardId;
+const isScreen = (node) => node.width >= SCREEN_MIN && node.height >= SCREEN_MIN;
 function frameOf(fileId, node) {
-  if (!node.artboardId) return { fileId, nodeId: node.id, artboardId: node.id, name: node.name, width: node.width, height: node.height };
-  if (isFrame(node)) return { fileId, nodeId: node.id, artboardId: node.artboardId, name: node.name, width: node.width, height: node.height, nested: true };
-  return null;
+  if (!isFrame(node)) return null;
+  const frame = { fileId, nodeId: node.id, artboardId: node.artboardId ?? node.id, name: node.name, width: node.width, height: node.height };
+  return node.artboardId && !isScreen(node) ? { ...frame, nested: true } : frame;
 }
 const artboardOf = (fileId, node) => ({ fileId, nodeId: node.artboardId, artboardId: node.artboardId, name: node.artboardName ?? undefined });
 

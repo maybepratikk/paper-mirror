@@ -40,10 +40,22 @@ let target = null;
 let scrolled = [0, 0]; // where the preview is scrolled to, kept across updates
 let scrolledFrame; // the frame that position belongs to
 
-// Tells the next preview where to scroll, for its own script to restore.
-function withScroll(page, [x, y]) {
-  if (!x && !y) return page;
-  return page.replace('<meta charset="utf-8">', (head) => `${head}<meta name="mirror-scroll" content="${Math.round(x)},${Math.round(y)}">`);
+const FIT_KEY = 'paper-mirror-fit';
+let fitted = false; // Fit to window: scale the frame to the window instead of reflowing it
+try { fitted = localStorage.getItem(FIT_KEY) === '1'; } catch {}
+
+// Tells the next preview, for its own script: where to scroll, and whether to
+// fit the frame to the window.
+function framePage(page) {
+  const [x, y] = scrolled;
+  const meta = (fitted ? '<meta name="mirror-fit" content="1">' : '')
+    + (x || y ? `<meta name="mirror-scroll" content="${Math.round(x)},${Math.round(y)}">` : '');
+  return meta ? page.replace('<meta charset="utf-8">', (head) => head + meta) : page;
+}
+
+function showFrame() {
+  const shown = html;
+  void withRuntime(framePage(shown)).then((ready) => { if (html === shown) frame.srcdoc = ready; });
 }
 const viewerId = randomId().slice(0, 24);
 let etag;
@@ -222,8 +234,7 @@ function connect() {
     renderFit();
     // An update to the same frame keeps where you'd scrolled; another frame starts at the top.
     if (target?.nodeId !== scrolledFrame) { scrolledFrame = target?.nodeId; scrolled = [0, 0]; }
-    const shown = html;
-    void withRuntime(withScroll(shown, scrolled)).then((ready) => { if (html === shown) frame.srcdoc = ready; });
+    showFrame();
     frame.hidden = false;
     status.hidden = true;
     hideEmpty();
@@ -381,7 +392,7 @@ const TWO_SCREENS_KEY = 'paper-mirror-two-screens-tip';
 const twoScreensRead = () => { try { return Boolean(localStorage.getItem(TWO_SCREENS_KEY)); } catch { return true; } };
 function infoMessage() {
   const fit = html ? frameFit(html) : null;
-  if (html && (overflowing || fit)) {
+  if (html && !fitted && (overflowing || fit)) {
     return (overflowing
       ? 'This frame is wider than the window, so part of it is cut off or scrolls.'
       : fit.kind === 'pinned'
@@ -439,9 +450,11 @@ function renderUpdate() {
   updateButton.style.setProperty('--progress', String(progress ?? 0));
   if (!updateHint.hidden) {
     const name = update?.version ? `Version ${update.version}` : 'A new version';
+    // "Version 0.6.4: Keeps your scroll position. Click to update."
+    const news = update?.note ? `${name}: ${update.note}` : `${name} is available.`;
     updateTip.textContent = update?.canInstall === false
-      ? `${name} is available. Run npx pmirror@latest to get it.`
-      : `${name} is available. Click to update.`;
+      ? `${news} Run npx pmirror@latest to get it.`
+      : `${news} Click to update.`;
     updateButton.setAttribute('aria-label', !updating ? updateTip.textContent
       : typeof progress === 'number' ? `Updating, ${Math.round(progress * 100)}% downloaded` : 'Updating');
   } else {
@@ -551,11 +564,29 @@ toolbar.addEventListener('click', (event) => {
 
 toggle.addEventListener('click', toggleUpdates);
 $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh'); });
+
+// ---------- Fit to window ----------
+
+const fitToggle = $('#fit-toggle');
+function renderFitToggle() { fitToggle.setAttribute('aria-pressed', String(fitted)); }
+function toggleFit() {
+  fitted = !fitted;
+  try { localStorage.setItem(FIT_KEY, fitted ? '1' : '0'); } catch {}
+  renderFitToggle();
+  overflowing = false;
+  renderFit();
+  // Scroll positions differ at another scale: start the refit frame at the top.
+  scrolled = [0, 0];
+  if (html) showFrame();
+}
+fitToggle.addEventListener('click', () => { setMenu(false); toggleFit(); });
+renderFitToggle();
 addEventListener('keydown', (event) => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
     || event.target.closest('button,input,textarea,select,dialog,[contenteditable=true]')) return;
   if (event.code === 'Space') { event.preventDefault(); void toggleUpdates(); }
   else if (event.code === 'KeyR') { event.preventDefault(); post('refresh'); }
+  else if (event.code === 'KeyF') { event.preventDefault(); toggleFit(); }
 });
 
 // The helper reads Paper less while this tab is hidden, and refreshes when you
@@ -579,6 +610,7 @@ addEventListener('message', (event) => {
   if (event.data === 'mirror-activity') { noteActivity(); return; }
   if (event.data === 'mirror-toggle') void toggleUpdates();
   else if (event.data === 'mirror-refresh') post('refresh');
+  else if (event.data === 'mirror-fit') toggleFit();
 });
 
 // ---------- Phone preview (frames go through this site's /api/relay) ----------

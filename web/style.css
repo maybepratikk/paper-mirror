@@ -220,9 +220,10 @@ a { color: inherit; text-underline-offset: 3px; }
 .option-text { display: grid; gap: 2px; }
 .option-title { color: #fafafa; font-weight: 500; }
 .option-detail { color: #a3a3a3; font-weight: 400; line-height: 140%; text-wrap: balance; }
-.menu-option[aria-checked="true"] { background: #ffffff0d; }
+.menu-option[aria-checked="true"], #fit-toggle[aria-pressed="true"] { background: #ffffff0d; }
+#fit-toggle[aria-pressed="true"] .note-icon { color: #d4d4d4; }
 .menu-option[aria-checked="true"] .note-icon { color: #d4d4d4; }
-.mirror-menu .info-actions { border-top-color: rgb(255 255 255 / 8%); }
+.mirror-menu .info-actions { gap: 2px; border-top-color: rgb(255 255 255 / 8%); }
 .mirror-menu kbd { display: grid; place-items: center; min-width: 16px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%); color: #a3a3a3; font: 500 11px/1 Inter, system-ui, sans-serif; }
 .menu-usage { margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid rgb(255 255 255 / 8%); color: #a3a3a3; font-size: 12px; line-height: 1.5; }
 .menu-usage:empty { display: none; }

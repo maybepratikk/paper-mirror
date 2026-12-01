@@ -12,13 +12,16 @@ const tags = new Set((
 ).split(' '));
 const safeAttribute = /^(?:[a-zA-Z][a-zA-Z\d-]*|xml:space)$/;
 const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
-// The preview's only script: forwards Space and R to the page, tells it
+// The preview's only script: forwards Space, R and F to the page, tells it
 // whether the frame is wider than the window (so the page can say why), and
-// keeps the scroll position across updates: it reports scrolling, and restores
-// the position the page passes in a <meta name="mirror-scroll"> (again once
-// fonts and images have loaded, unless the viewer has scrolled meanwhile).
-const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
+// follows two settings the page passes in <meta> tags:
+// - mirror-fit: lays the page out at the frame's design width and zooms it to
+//   the window's width (top-level frames only)
+// - mirror-scroll: restores the scroll position (again once fonts and images
+//   have loaded, unless the viewer has scrolled meanwhile); it reports scrolling
+const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh',KeyF:'mirror-fit'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
   + "addEventListener('pointerdown',()=>parent.postMessage('mirror-activity','*'));"
+  + "{const r=document.querySelector('meta[name=mirror-fit]')&&document.querySelector('.frame-layout:not(.nested)[data-mirror-width]'),w=r&&+r.dataset.mirrorWidth;if(w){const d=document.documentElement,z=()=>{d.style.zoom=(visualViewport?.width??innerWidth)/w};d.style.width=w+'px';z();addEventListener('resize',z)}}"
   + "{let t;addEventListener('scroll',()=>{t||=requestAnimationFrame(()=>{t=0;parent.postMessage({mirrorScroll:[scrollX,scrollY]},'*')})},{passive:true})}"
   + "{const s=document.querySelector('meta[name=mirror-scroll]')?.content.split(',').map(Number);if(s){scrollTo(...s);const a=[scrollX,scrollY];addEventListener('load',()=>{if(scrollX===a[0]&&scrollY===a[1])scrollTo(...s)})}}"
   + "{let o;const f=()=>{const d=document.documentElement,v=d.scrollWidth>d.clientWidth+1;if(v!==o){o=v;parent.postMessage({mirrorOverflow:v},'*')}};addEventListener('load',f);addEventListener('resize',f);new ResizeObserver(f).observe(document.documentElement);f()}";
@@ -507,7 +510,7 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   // A nested frame's fixed size is intended: no hint (unless it doesn't fit,
   // which the preview measures).
   const fit = nested ? null : mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast) >= PINNED_LAYERS ? 'pinned' : null;
-  const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit, 'data-mirror-width': Number.isFinite(width) ? Math.round(width) : undefined }) }, element(ast, layout)));
+  const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit }), ...(!nested && Number.isFinite(width) && width > 0 && { 'data-mirror-width': Math.round(width) }) }, element(ast, layout)));
   // The page inlines the shader runtime; the frame allows it by its hash only.
   const runtime = layout.shaderCount > 0 && /^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '');
   const fonts = fontLink(layout.fonts, localFonts);

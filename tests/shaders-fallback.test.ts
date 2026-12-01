@@ -88,7 +88,7 @@ describe('screenshot fallback', () => {
     expect(second.missing).toEqual([]);
     expect(second.html).toContain('src="data:image/jpeg;base64,AAAA"');
     expect(second.html).toContain('width:120px');
-    expect(second.html).not.toContain('inner');
+    expect(second.html).not.toContain('<p>inner</p>');
   });
 });
 

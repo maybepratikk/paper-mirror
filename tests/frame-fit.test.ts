@@ -114,3 +114,22 @@ describe('auto-layout frames give way when narrower than designed', () => {
     expect(nested).not.toContain('clamp(');
   });
 });
+
+describe('fit to window', () => {
+  it('marks the design width on top-level frames, for the preview to scale to', () => {
+    const flexible = renderFrame(`<div style={{ display: 'flex', flexDirection: 'column' }}><p>Hi</p></div>`, { width: 1440, height: 900 });
+    expect(root(flexible)[0]).toContain('data-mirror-width="1440"');
+    expect(fit(flexible)).toBeNull();
+    const fixed = renderFrame(`<div style={{ width: 1440, height: 600 }}><p>Hi</p></div>`, { width: 1440, height: 600 });
+    expect(root(fixed)[0]).toContain('data-mirror-width="1440"');
+  });
+
+  it('never scales a nested frame', () => {
+    const nested = renderFrame(`<div style={{ width: 102, height: 32 }}><p>Save</p></div>`, { width: 102, height: 32 }, [], { nested: true });
+    expect(root(nested)[0]).not.toContain('data-mirror-width');
+  });
+
+  it('forwards F from inside the preview', () => {
+    expect(renderFrame(`<div><p>Hi</p></div>`, { width: 390, height: 300 })).toContain("KeyF:'mirror-fit'");
+  });
+});

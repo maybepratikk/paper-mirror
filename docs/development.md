@@ -108,10 +108,15 @@ vercel.json             build settings, rewrites, headers
 
 ## Publishing to npm
 
-1. Raise `"version"` in the root `package.json` (npm never accepts the same version twice), and add a short entry at the top of `CHANGELOG.md`.
-2. Commit and push.
-3. Run `npm run build`, then `npm publish web/dist/npm`. Check first with `--dry-run`: it should list 5 files.
-4. npm may take a few minutes to process a release. `npm view pmirror version` shows when it's live.
+Releases publish themselves from GitHub Actions (`.github/workflows/publish.yml`), with [provenance](https://docs.npmjs.com/generating-provenance-statements):
+
+1. Raise `"version"` in the root `package.json` (npm never accepts the same version twice) and `package-lock.json`.
+2. Add an entry at the top of `CHANGELOG.md`: `## 0.6.4 · 1 December 2026`, then bullets. Keep the **first** bullet short: its first sentence is the "What's new" line in installed helpers' update tip. A test fails if the current version has no entry.
+3. Push to `main`. The workflow runs the tests, builds, and publishes `web/dist/npm` if npm doesn't have that version yet. `npm view pmirror version` shows when it's live.
+
+npm trusts the workflow directly (trusted publishing), so no token is stored. Set it up once on npmjs.com: **pmirror → Settings → Trusted Publisher → GitHub Actions**, repository `maybepratikk/paper-mirror`, workflow `publish.yml`.
+
+To publish by hand instead: `npm run build`, then `npm publish web/dist/npm` (check first with `--dry-run`: 5 files).
 
 Installed npm helpers pick up the new version within about 2 minutes, or as soon as a mirror tab is opened or reloaded. To update yours at once: `launchctl kickstart -k gui/$(id -u)/app.papermirror.helper`.
 

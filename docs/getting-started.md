@@ -144,11 +144,11 @@ Go back to your mirror site. Within a couple of seconds it finds the helper and 
 2. Open your mirror site.
 3. Select a frame (or artboard) in Paper.
 
-The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Select a frame inside a frame (for example one screen in a section) and the preview shows just that frame, at its real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Click empty canvas in Paper (nothing selected) and the mirror goes back to "Select a frame in Paper".
+The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Select one screen inside a section and the preview shows just that screen, adapting to the window like any other. Smaller frames inside a frame (a card, a button) show at their real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Click empty canvas in Paper (nothing selected) and the mirror goes back to "Select a frame in Paper".
 
 The floating toolbar in the corner:
 
-- **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), and **Refresh now** (or press <kbd>R</kbd>).
+- **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), **Refresh now** (or press <kbd>R</kbd>), and **Fit to window** (or press <kbd>F</kbd>): scales the frame to the window, like zooming out in Paper, instead of adapting its layout. Handy for fixed layouts and presentation artboards. It stays on until you turn it off.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - **At the left end, one hint at a time** (the download icon first, then the ⓘ). Each tip opens from its icon.

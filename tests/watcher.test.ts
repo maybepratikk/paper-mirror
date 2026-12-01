@@ -410,9 +410,13 @@ describe('frame from selection', () => {
       .toEqual({ fileId: 'f', nodeId: 'next', artboardId: 'next', name: 'Next', width: 1440, height: 900 });
   });
 
-  it('shows a frame inside a frame on its own, marked nested (a screen in a section, a card, a button)', () => {
-    const screen = { id: 'screen-2', name: 'Checkout', component: 'Frame', width: 390, height: 844, artboardId: 'section', parentId: 'section' };
-    expect(pick(screen)).toEqual({ fileId: 'f', nodeId: 'screen-2', artboardId: 'section', name: 'Checkout', width: 390, height: 844, nested: true });
+  it('treats a screen-sized frame inside a section as a screen, and a smaller one (a card, a button) as nested', () => {
+    const phone = { id: 'screen-2', name: 'Checkout', component: 'Frame', width: 390, height: 844, artboardId: 'section', parentId: 'section' };
+    expect(pick(phone)).toEqual({ fileId: 'f', nodeId: 'screen-2', artboardId: 'section', name: 'Checkout', width: 390, height: 844 });
+    const desktop = { id: 'd', name: 'Desktop', component: 'Frame', width: 1440, height: 1047, artboardId: 'section' };
+    expect(pick(desktop)).not.toHaveProperty('nested');
+    const card = { id: 'card', name: 'Card', component: 'Frame', width: 360, height: 200, artboardId: 'section' };
+    expect(pick(card)).toMatchObject({ nodeId: 'card', nested: true });
     const button = { id: '1WCH-0', name: 'Frame', component: 'Frame', width: 102, height: 32, artboardId: '1W94-0', parentId: '1WCG-0' };
     expect(pick(button)).toMatchObject({ nodeId: '1WCH-0', width: 102, height: 32, nested: true });
   });

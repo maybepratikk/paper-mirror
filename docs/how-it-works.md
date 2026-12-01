@@ -116,7 +116,8 @@ Paper counts MCP tool calls against a weekly allowance (about 100 on the free pl
 The preview shows the frame you select, and follows the one you're working in:
 
 - Select a top-level frame (artboard) → it's shown, and adapts to the window.
-- Select a frame inside a frame (a screen inside a section, a card, a button) → that frame is shown on its own, at its real size and centered, without responsive changes. Useful when one frame holds several screens.
+- Select a screen inside a section (a frame inside a frame that's at least 320 × 320, like a phone or desktop screen) → it's shown as a screen: it adapts to the window, and Fit to window works on it. Useful when one frame holds several screens.
+- Select a smaller frame inside a frame (a card, a button) → it's shown on its own, at its real size and centered, without responsive changes.
 - Select text, an icon or another layer that isn't a frame → the preview stays on what it shows. If nothing is shown yet, it shows that layer's top-level frame.
 - Select several frames (Shift-click) → it shows one, and the toolbar gets a menu listing all of them. Switching to a frame already shown is free while nothing on the page has changed. Otherwise it reads that frame (1 counted call).
 - Select nothing (click empty canvas) → back to "Select a frame in Paper".
@@ -136,6 +137,10 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 7. Fonts the frame uses are loaded the way Paper finds them: fonts installed on your computer come from the helper, and the rest from [Bunny Fonts](https://fonts.bunny.net) (the Google Fonts catalogue, without visitor logging).
 8. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images and fonts, and no scripts except a tiny known key script and, for frames with shaders, the shader runtime (allowed by its exact hash).
 9. The page is shown in a **sandboxed iframe**, which can't reach the mirror page, your cookies, or the helper.
+
+### Fit to window
+
+**Fit to window** (options menu, or <kbd>F</kbd>) lays a top-level frame out at its design width and zooms it to the window's width, up or down. Nothing reflows and nothing is cut off; long frames scroll. Smaller frames inside a frame (cards, buttons) are never scaled; screens inside a section are. While it's on, the ⓘ hint about fitting stays hidden. The setting is remembered per browser.
 
 ### Responsive previews
 

@@ -212,14 +212,17 @@ async function findUpdate() {
   if (local) {
     const response = await fetch('https://registry.npmjs.org/pmirror/latest', { signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error('npm unavailable');
-    const { version: latest } = await response.json();
-    return latest && latest !== version && version !== 'dev' ? { id: latest, version: latest } : null;
+    const { version: latest, whatsNew } = await response.json();
+    if (!latest || latest === version || version === 'dev') return null;
+    // The release's changelog line, shown in the update tip.
+    const note = typeof whatsNew === 'string' ? whatsNew.slice(0, 120) : null;
+    return { id: latest, version: latest, note };
   }
   const response = await fetch(site + '/bridge.mjs', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error('Site unavailable');
   const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
   const latest = hash(Buffer.from(await response.arrayBuffer()));
-  return latest !== hash(await readFile(process.argv[1])) ? { id: latest, version: null } : null;
+  return latest !== hash(await readFile(process.argv[1])) ? { id: latest, version: null, note: null } : null;
 }
 
 // An install of this update was tried recently and we're still on the old
@@ -240,7 +243,7 @@ async function installUpdate() {
   downloading = true;
   if (pendingUpdate) store.saveSettings({ updateAttempt: { id: pendingUpdate.id, at: Date.now() } });
   // A tab that's just opening waits quietly (installing); a click shows the ring.
-  const shown = { version: pendingUpdate?.version ?? null, canInstall: true, ...(bridge.update?.installing && { installing: true }) };
+  const shown = { version: pendingUpdate?.version ?? null, note: pendingUpdate?.note ?? null, canInstall: true, ...(bridge.update?.installing && { installing: true }) };
   let sent = 0;
   bridge.setUpdate({ ...shown, progress: 0 });
   const onProgress = (progress) => {
@@ -257,7 +260,7 @@ async function installUpdate() {
     say(`Couldn’t download the new helper (${error.message}). Keeping this one.`);
     downloading = false;
     // The toolbar goes back to offering the update.
-    bridge.setUpdate({ version: shown.version, canInstall: true, failed: true });
+    bridge.setUpdate({ version: shown.version, note: shown.note, canInstall: true, failed: true });
     return;
   }
   say('Restarting to update.');
@@ -280,7 +283,7 @@ async function installUpdate() {
 }
 
 function offerUpdate(installing = false) {
-  bridge.setUpdate({ version: pendingUpdate.version, canInstall: true, ...(installing && { installing: true }) });
+  bridge.setUpdate({ version: pendingUpdate.version, note: pendingUpdate.note, canInstall: true, ...(installing && { installing: true }) });
 }
 
 // A preview tab opened or reloaded: apply a waiting update now.

@@ -2,6 +2,13 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.6.4 · 1 December 2026
+
+- Fit any frame to the window with F, or from the options menu.
+- Screens inside a section (a frame inside a frame of at least 320 × 320) are treated as screens: they adapt to the window and fit with F. Smaller frames inside a frame (cards, buttons) still show at their real size.
+- The update tip says what's new in the version it offers.
+- Releases are published from GitHub Actions with npm provenance, so each version links to the commit it was built from.
+
 ## 0.6.3 · 1 December 2026
 
 - The setup screen on `localhost:47831` showed a Vercel-style install command (`irm http://localhost:47831/install.ps1`) that could never work. It now shows `npx pmirror install`, and still shows your own site's command for Vercel installs.
