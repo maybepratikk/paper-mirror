@@ -148,7 +148,7 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 
 The floating toolbar in the corner:
 
-- **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), **Refresh now** (or press <kbd>R</kbd>), and **Fit to window** (or press <kbd>F</kbd>): scales the frame to the window, like zooming out in Paper, instead of adapting its layout. Handy for fixed layouts and presentation artboards. It stays on until you turn it off.
+- **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), **Refresh now** (or press <kbd>R</kbd>), and **Show at 1440 px** (or press <kbd>F</kbd>, with your frame's own width): shows a frame that adapts at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** turns adapting back on. Frames that can't adapt are always at their real size, so the option is hidden for them. It stays on until you turn it off.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - **At the left end, one hint at a time** (the download icon first, then the ⓘ). Each tip opens from its icon.

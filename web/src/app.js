@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import './toolbar.js';
+import { createPopover, place } from './popover.js';
 import { gzipBase64, randomId } from './relay-codec.js';
 import { withRuntime } from './frame-runtime.js';
 import { MAC_UNINSTALL, NPM_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
@@ -41,7 +42,7 @@ let scrolled = [0, 0]; // where the preview is scrolled to, kept across updates
 let scrolledFrame; // the frame that position belongs to
 
 const FIT_KEY = 'paper-mirror-fit';
-let fitted = false; // Fit to window: scale the frame to the window instead of reflowing it
+let fitted = false; // F: show the frame at its exact design width instead of adapting it
 try { fitted = localStorage.getItem(FIT_KEY) === '1'; } catch {}
 
 // Tells the next preview, for its own script: where to scroll, and whether to
@@ -316,42 +317,38 @@ function post(action, params = {}) {
   fetch(`${bridge}/control/${action}${query ? '?' + query : ''}`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => {});
 }
 
-// ---------- Popovers: each opens from its own button ----------
+// ---------- Tips: each shows by its own button ----------
 
-// Places a menu or tip by the button that opened it, 4px above (or below)
-// the toolbar, growing out of the button's center. Tips and the frame menu are
-// centered on their button; the mode menu (align "edge") lines its right edge
-// up with the button's right edge, or its left edge when there's no room.
-// Always kept inside the window.
-function anchor(pop, trigger, align = 'center') {
-  const bar = toolbar.getBoundingClientRect();
-  const button = trigger.getBoundingClientRect();
-  const width = pop.offsetWidth;
-  const center = button.left + button.width / 2;
-  const wanted = align === 'edge'
-    ? (button.right - width < 12 ? button.left : button.right - width)
-    : center - width / 2;
-  const left = Math.max(12, Math.min(innerWidth - 12 - width, wanted));
-  pop.style.left = left - bar.left + 'px';
-  pop.style.transformOrigin = `${Math.max(0, Math.min(width, center - left))}px ${toolbar.dataset.menuBelow === 'true' ? 'top' : 'bottom'}`;
+// A tip is placed (see popover.js) while it shows, and a little longer, so
+// it shrinks back into its button where it is.
+function bindTip(hint, tip, button) {
+  let stop;
+  let timer;
+  const start = () => { clearTimeout(timer); stop ??= place(tip, button); };
+  const end = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (hint.matches(':hover, :focus-within') || hint.classList.contains('open')) return;
+      stop?.();
+      stop = undefined;
+    }, 200);
+  };
+  for (const type of ['pointerenter', 'focusin']) hint.addEventListener(type, start);
+  for (const type of ['pointerleave', 'focusout']) hint.addEventListener(type, end);
+  return { start, end };
 }
 
 // ---------- Options menu (opened from the mode button) ----------
 
 const menu = $('#mirror-menu');
 const menuButton = $('#menu-button');
+const menuPopover = createPopover(menu, menuButton, { align: 'end' });
 function setMenu(open, focus = false) {
-  menu.hidden = !open;
-  if (open) anchor(menu, menuButton, 'edge');
-  menuButton.setAttribute('aria-expanded', String(open));
+  if (open) { setFrameMenu(false); menuPopover.show(); } else menuPopover.hide();
   if (open && focus) menu.querySelector('[aria-checked="true"]')?.focus();
 }
-menuButton.addEventListener('click', (event) => setMenu(menu.hidden, event.detail === 0));
-document.addEventListener('pointerdown', (event) => { if (!menu.hidden && !event.target.closest('.control-info')) setMenu(false); });
-// Clicking into the previewed frame moves focus to it; close the menu then too.
-addEventListener('blur', () => setMenu(false));
+menuButton.addEventListener('click', (event) => setMenu(!menuPopover.open, event.detail === 0));
 menu.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { setMenu(false); menuButton.focus(); }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   event.preventDefault();
   const items = [...menu.querySelectorAll('button')];
@@ -392,8 +389,10 @@ const TWO_SCREENS_KEY = 'paper-mirror-two-screens-tip';
 const twoScreensRead = () => { try { return Boolean(localStorage.getItem(TWO_SCREENS_KEY)); } catch { return true; } };
 function infoMessage() {
   const fit = html ? frameFit(html) : null;
-  if (html && !fitted && (overflowing || fit)) {
-    return (overflowing
+  // At its design width (F), a frame wider than the window scrolls on purpose.
+  const overflows = overflowing && !fitted;
+  if (html && (overflows || fit)) {
+    return (overflows
       ? 'This frame is wider than the window, so part of it is cut off or scrolls.'
       : fit.kind === 'pinned'
         ? 'Some layers sit at fixed positions, so they won’t move with the screen.'
@@ -404,6 +403,7 @@ function infoMessage() {
   return null;
 }
 function renderFit() {
+  renderFitToggle();
   const message = updateHint.hidden ? infoMessage() : null;
   fitHint.hidden = !message;
   fitHint.dataset.topic = message?.startsWith('Working on two screens') ? 'two-screens' : 'fit';
@@ -428,10 +428,10 @@ fitHint.addEventListener('pointerleave', () => { markRead(); renderFit(); });
 fitHint.addEventListener('focusout', () => { markRead(); renderFit(); });
 addEventListener('resize', () => { if (!fitHint.hidden) renderFit(); });
 const fitButton = $('#fit-button');
-for (const type of ['pointerenter', 'focusin']) fitHint.addEventListener(type, () => anchor(fitTip, fitButton));
+const fitTipPlace = bindTip(fitHint, fitTip, fitButton);
 // Touch screens have no hover: a tap toggles the hint.
-fitButton.addEventListener('click', () => { anchor(fitTip, fitButton); fitHint.classList.toggle('open'); });
-document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.fit-hint')) fitHint.classList.remove('open'); });
+fitButton.addEventListener('click', () => { fitTipPlace.start(); fitHint.classList.toggle('open'); });
+document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.fit-hint')) { fitHint.classList.remove('open'); fitTipPlace.end(); } });
 
 // ---------- Update hint (a newer helper is available) ----------
 
@@ -462,15 +462,15 @@ function renderUpdate() {
   }
   renderFit();
 }
-for (const type of ['pointerenter', 'focusin']) updateHint.addEventListener(type, () => anchor(updateTip, updateButton));
+const updateTipPlace = bindTip(updateHint, updateTip, updateButton);
 updateButton.addEventListener('click', () => {
-  anchor(updateTip, updateButton);
+  updateTipPlace.start();
   if (!update?.canInstall) { updateHint.classList.toggle('open'); return; }
   updatingUntil = Date.now() + 60_000;
   renderUpdate();
   post('update');
 });
-document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.update-hint')) updateHint.classList.remove('open'); });
+document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.update-hint')) { updateHint.classList.remove('open'); updateTipPlace.end(); } });
 
 // ---------- Frame picker (several frames selected in Paper) ----------
 
@@ -507,17 +507,13 @@ function renderFrames() {
   for (const option of frameMenu.children) option.setAttribute('aria-checked', String(option.dataset.id === current.nodeId));
 }
 
+let framePopover;
 function setFrameMenu(open, focus = false) {
-  if (open) setMenu(false);
-  frameMenu.hidden = !open;
-  if (open) anchor(frameMenu, frameButton);
-  frameButton.setAttribute('aria-expanded', String(open));
+  framePopover ??= createPopover(frameMenu, frameButton);
+  if (open) { setMenu(false); framePopover.show(); } else framePopover.hide();
   if (open && focus) frameMenu.querySelector('[aria-checked="true"]')?.focus();
 }
-frameButton.addEventListener('click', (event) => setFrameMenu(frameMenu.hidden, event.detail === 0));
-menuButton.addEventListener('click', () => setFrameMenu(false));
-document.addEventListener('pointerdown', (event) => { if (!frameMenu.hidden && !event.target.closest('.frame-picker')) setFrameMenu(false); });
-addEventListener('blur', () => setFrameMenu(false));
+frameButton.addEventListener('click', (event) => setFrameMenu(!framePopover?.open, event.detail === 0));
 frameMenu.addEventListener('click', (event) => {
   const option = event.target.closest('.frame-option');
   if (!option) return;
@@ -528,7 +524,6 @@ frameMenu.addEventListener('click', (event) => {
   post('frame', { id: option.dataset.id });
 });
 frameMenu.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { setFrameMenu(false); frameButton.focus(); }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   event.preventDefault();
   const items = [...frameMenu.children];
@@ -567,9 +562,23 @@ $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh');
 
 // ---------- Fit to window ----------
 
-const fitToggle = $('#fit-toggle');
-function renderFitToggle() { fitToggle.setAttribute('aria-pressed', String(fitted)); }
+// The row says what it will do, for the frame on screen: show a frame that
+// adapts at its design width, or fit it back to the window. Frames that can't
+// adapt (and frames inside frames) are always at their real size: no row.
+function designWidth() {
+  const root = /<div class="frame-layout[^"]*"[^>]*>/.exec(html ?? '')?.[0];
+  if (!root || frameFit(html)) return null;
+  return Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]) || null;
+}
+function renderFitToggle() {
+  const fitToggle = $('#fit-toggle');
+  const width = designWidth();
+  fitToggle.hidden = !width;
+  fitToggle.classList.toggle('at-design', fitted);
+  if (width) $('#fit-label').textContent = fitted ? 'Fit to window' : `Show at ${width} px`;
+}
 function toggleFit() {
+  if (!designWidth()) return;
   fitted = !fitted;
   try { localStorage.setItem(FIT_KEY, fitted ? '1' : '0'); } catch {}
   renderFitToggle();
@@ -579,7 +588,7 @@ function toggleFit() {
   scrolled = [0, 0];
   if (html) showFrame();
 }
-fitToggle.addEventListener('click', () => { setMenu(false); toggleFit(); });
+$('#fit-toggle').addEventListener('click', () => { setMenu(false); toggleFit(); });
 renderFitToggle();
 addEventListener('keydown', (event) => {
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey

@@ -18,7 +18,7 @@ describe('frames that adapt, and what keeps them from adapting', () => {
   it('finds the app shell under a title bar and stacks its panels on narrow screens', () => {
     const html = renderFrame(shell('<p>Canvas</p>'), { width: 1440, height: 900 });
     expect(root(html)[1]).toBe('frame-layout responsive-shell');
-    expect(html).toMatch(/@media \(max-width:\d+px\)/);
+    expect(html).toMatch(/@container \(max-width:\d+px\)/);
     expect(fit(html)).toBeNull();
   });
 
@@ -59,7 +59,7 @@ describe('frames inside frames', () => {
     const html = renderFrame(shell('<p>Canvas</p>'), { width: 1440, height: 900 }, [], { nested: true });
     expect(fit(html)).toBeNull();
     expect(root(html)[1]).toBe('frame-layout nested');
-    expect(html).not.toMatch(/@media \(max-width/);
+    expect(html).not.toMatch(/@container \(max-width/);
   });
 });
 
@@ -84,8 +84,8 @@ describe('auto-layout frames give way when narrower than designed', () => {
   const styleOf = (id: string) => new RegExp(`id="${id}" style="([^"]*)"`).exec(html)?.[1] ?? '';
 
   it('scales big side padding with the window, exact at the design width', () => {
-    expect(styleOf('bar')).toContain('padding-inline:clamp(16px, 13.889vw, 200px)');
-    expect(styleOf('content')).toContain('padding:30px clamp(16px, 8.333vw, 120px)');
+    expect(styleOf('bar')).toContain('padding-inline:clamp(16px, 13.889cqw, 200px)');
+    expect(styleOf('content')).toContain('padding:30px clamp(16px, 8.333cqw, 120px)');
   });
 
   it('lets a full-width pinned bar follow the window', () => {
@@ -122,6 +122,57 @@ describe('fit to window', () => {
     expect(fit(flexible)).toBeNull();
     const fixed = renderFrame(`<div style={{ width: 1440, height: 600 }}><p>Hi</p></div>`, { width: 1440, height: 600 });
     expect(root(fixed)[0]).toContain('data-mirror-width="1440"');
+  });
+
+  it('lets a frame that adapts fill a window wider than its design, and keeps fixed ones at their size', () => {
+    const flexible = renderFrame(`<div style={{ display: 'flex', flexDirection: 'column' }}><p>Hi</p></div>`, { width: 1440, height: 900 });
+    expect(root(flexible)[0]).not.toMatch(/style="[^"]*(?<![-\w])width:/);
+    expect(root(flexible)[0]).toContain('min-height:900px');
+    const fixed = renderFrame(`<div style={{ width: 1440, height: 600 }}><p>Hi</p></div>`, { width: 1440, height: 600 });
+    expect(root(fixed)[0]).toMatch(/style="[^"]*(?<![-\w])width:1440px/);
+  });
+
+  it('lets a frame of full-width bands (a header, a centered body) adapt, ignoring shapes inside icons', () => {
+    const icon = `<div style={{ position: 'relative', width: 16, height: 16 }}><div style={{ position: 'absolute', left: 2, top: 2, width: 12, height: 12 }} /></div>`;
+    const page = `<div style={{ position: 'relative', width: 1440, height: 980 }}>
+      <div style={{ position: 'absolute', left: 'calc(50% + 0px)', translate: '-50%', top: 140, width: 1440, display: 'flex' }}>${icon}${icon}${icon}</div>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 1440, display: 'flex' }}><p>Header</p></div>
+    </div>`;
+    const html = renderFrame(page, { width: 1440, height: 980 });
+    expect(root(html)[1]).toBe('frame-layout flexible');
+    expect(fit(html)).toBeNull();
+    expect(html).toMatch(/data-preview-root[^>]*|style="[^"]*width:100%/);
+  });
+
+  it('lets an auto layout frame with a backdrop and a centered dialog adapt, keeping the dialog centered', () => {
+    const page = `<div style={{ display: 'flex', flexDirection: 'column', width: 1440 }}>
+      <div style={{ display: 'flex', flexDirection: 'column' }}><p>Page</p></div>
+      <div style={{ position: 'absolute', left: 0, top: 0, width: 1440, height: 1313 }} />
+      <div id="dialog" style={{ position: 'absolute', left: 456, top: '50%', translate: '0 -50%', width: 528, display: 'flex' }}><p>Dialog</p></div>
+    </div>`;
+    const html = renderFrame(page, { width: 1440, height: 1313 });
+    expect(root(html)[1]).toBe('frame-layout flexible');
+    expect(fit(html)).toBeNull();
+    const dialog = /id="dialog" style="([^"]*)"/.exec(html)![1];
+    expect(dialog).toContain('left:50%');
+    expect(dialog).toContain('translate:-50% -50%');
+  });
+
+  it('accepts a stretched backdrop and a dialog left nearly centered after the frame was resized', () => {
+    const page = `<div style={{ display: 'flex', flexDirection: 'column', width: 1480 }}>
+      <div style={{ display: 'flex' }}><p>Page</p></div>
+      <div style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 1313 }} />
+      <div style={{ position: 'absolute', left: 456, top: '50%', translate: '0 -50%', width: 528 }}><p>Dialog</p></div>
+    </div>`;
+    expect(root(renderFrame(page, { width: 1480, height: 1313 }))[1]).toBe('frame-layout flexible');
+  });
+
+  it('still treats an off-center pinned layer as fixed', () => {
+    const page = `<div style={{ display: 'flex', flexDirection: 'column', width: 1440 }}>
+      <div style={{ display: 'flex' }}><p>Page</p></div>
+      <div style={{ position: 'absolute', left: 1200, top: 40, width: 200 }}><p>Badge</p></div>
+    </div>`;
+    expect(root(renderFrame(page, { width: 1440, height: 900 }))[1]).toBe('frame-layout');
   });
 
   it('never scales a nested frame', () => {

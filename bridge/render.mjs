@@ -15,13 +15,13 @@ const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
 // The preview's only script: forwards Space, R and F to the page, tells it
 // whether the frame is wider than the window (so the page can say why), and
 // follows two settings the page passes in <meta> tags:
-// - mirror-fit: lays the page out at the frame's design width and zooms it to
-//   the window's width (top-level frames only)
+// - mirror-fit: shows the frame at its exact design width, unscaled: centered
+//   on wider windows, scrolling sideways on narrower ones (top-level frames only)
 // - mirror-scroll: restores the scroll position (again once fonts and images
 //   have loaded, unless the viewer has scrolled meanwhile); it reports scrolling
 const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh',KeyF:'mirror-fit'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
   + "addEventListener('pointerdown',()=>parent.postMessage('mirror-activity','*'));"
-  + "{const r=document.querySelector('meta[name=mirror-fit]')&&document.querySelector('.frame-layout:not(.nested)[data-mirror-width]'),w=r&&+r.dataset.mirrorWidth;if(w){const d=document.documentElement,z=()=>{d.style.zoom=(visualViewport?.width??innerWidth)/w};d.style.width=w+'px';z();addEventListener('resize',z)}}"
+  + "{const r=document.querySelector('meta[name=mirror-fit]')&&document.querySelector('.frame-layout:not(.nested)[data-mirror-width]'),w=r&&r.dataset.mirrorWidth+'px';if(w)Object.assign(r.style,{width:w,minWidth:w,maxWidth:'none'})}"
   + "{let t;addEventListener('scroll',()=>{t||=requestAnimationFrame(()=>{t=0;parent.postMessage({mirrorScroll:[scrollX,scrollY]},'*')})},{passive:true})}"
   + "{const s=document.querySelector('meta[name=mirror-scroll]')?.content.split(',').map(Number);if(s){scrollTo(...s);const a=[scrollX,scrollY];addEventListener('load',()=>{if(scrollX===a[0]&&scrollY===a[1])scrollTo(...s)})}}"
   + "{let o;const f=()=>{const d=document.documentElement,v=d.scrollWidth>d.clientWidth+1;if(v!==o){o=v;parent.postMessage({mirrorOverflow:v},'*')}};addEventListener('load',f);addEventListener('resize',f);new ResizeObserver(f).observe(document.documentElement);f()}";
@@ -317,6 +317,8 @@ function element(node, layout) {
       if (props.style.width === undefined) props.style.width = '100%';
       if (props.style.height === undefined && props.style.minHeight === undefined) props.style.minHeight = layout.fill.height;
     }
+    // A frame that adapts follows the window instead of its design width.
+    if (layout.fluid && pixels(props.style.width) === layout.fluid.width) props.style.width = '100%';
     props['data-preview-root'] = '';
   }
   if (props.style && layout.fluid && node !== layout.root) fluid(props, node, tag, layout);
@@ -342,7 +344,7 @@ function fluid(props, node, tag, layout) {
   // 1. Big side padding scales with the window: exact at the design width.
   const scaled = (value) => {
     const px = pixels(value);
-    return px !== undefined && px >= FLUID_PADDING ? `clamp(16px, ${(px / frameWidth * 100).toFixed(3)}vw, ${px}px)` : value;
+    return px !== undefined && px >= FLUID_PADDING ? `clamp(16px, ${(px / frameWidth * 100).toFixed(3)}cqw, ${px}px)` : value;
   };
   for (const key of ['paddingLeft', 'paddingRight', 'paddingInline', 'paddingInlineStart', 'paddingInlineEnd']) {
     if (style[key] !== undefined) style[key] = scaled(style[key]);
@@ -355,9 +357,8 @@ function fluid(props, node, tag, layout) {
   }
   const width = pixels(style.width);
   // 2. A full-width bar pinned at the left edge (or centered) follows the window.
-  const pinnedBar = style.position === 'absolute' && width !== undefined && width >= frameWidth * 0.9
-    && ((pixels(style.left) ?? 0) <= 1 || (String(style.left).startsWith('calc(50%') && style.translate === '-50%'));
-  if (pinnedBar) style.width = '100%';
+  if (fullWidthBar(style, frameWidth)) style.width = '100%';
+  else if (layout.top.has(node) && centeredLayer(style, frameWidth)) centerLayer(style);
   // 3. Other fixed widths keep their size when there's room and shrink when not.
   else if (width !== undefined && width >= FLUID_WIDTH && tag !== 'svg' && style.maxWidth === undefined) style.maxWidth = '100%';
   // 4. A layer that hugs its content (no width, doesn't fill) never shrinks,
@@ -372,6 +373,32 @@ function fluid(props, node, tag, layout) {
     props['data-mirror-layout'] ??= 'wrap-fluid';
     layout.wraps = true;
   }
+}
+
+// A layer as wide as the frame, pinned at its left edge or centered, or
+// stretched between both edges (a backdrop).
+function fullWidthBar(style, frameWidth) {
+  if (style.position !== 'absolute') return false;
+  if (pixels(style.left) === 0 && pixels(style.right) === 0) return true;
+  const width = pixels(style.width);
+  return width !== undefined && width >= frameWidth * 0.9
+    && ((pixels(style.left) ?? 0) <= 1 || (String(style.left).startsWith('calc(50%') && style.translate === '-50%'));
+}
+
+// A layer centered horizontally (a dialog), give or take 2% of the frame
+// (it stays put when the frame is resized): Paper exports its left as a
+// number, though it's meant to stay in the middle.
+function centeredLayer(style, frameWidth) {
+  const width = pixels(style.width);
+  const left = pixels(style.left);
+  return style.position === 'absolute' && width !== undefined && left !== undefined && width < frameWidth
+    && Math.abs(left - (frameWidth - width) / 2) <= Math.max(1, frameWidth * 0.02) && /^(0(px)?)?$/.test(String(style.translate ?? '').trim().split(/\s+/)[0]);
+}
+// Keeps it in the middle at any width (with any vertical translate it had).
+function centerLayer(style) {
+  const y = String(style.translate ?? '').trim().split(/\s+/)[1];
+  style.left = '50%';
+  style.translate = y ? `-50% ${y}` : '-50%';
 }
 
 function nodeStyle(node) {
@@ -393,12 +420,14 @@ function directElements(node) {
 // put when the screen narrows. A few are normal (badges, overlays); several
 // mean part of the frame won't adapt.
 const PINNED_LAYERS = 3;
-function pinnedLayers(node) {
+function pinnedLayers(node, frameWidth, top = true) {
   let count = 0;
   for (const child of directElements(node)) {
     const style = nodeStyle(child);
-    if (['absolute', 'fixed'].includes(style.position) && (pixels(style.left) !== undefined || pixels(style.top) !== undefined)) count++;
-    count += pinnedLayers(child);
+    if (['absolute', 'fixed'].includes(style.position) && (pixels(style.left) !== undefined || pixels(style.top) !== undefined)
+      && !(top && (fullWidthBar(style, frameWidth) || centeredLayer(style, frameWidth)))) count++;
+    // Inside a small fixed box (an icon, a logo) positions can't affect the layout.
+    if (!(pixels(style.width) < FLUID_WIDTH)) count += pinnedLayers(child, frameWidth, false);
   }
   return count;
 }
@@ -467,10 +496,16 @@ function planLayout(root, authoredWidth) {
   return layout;
 }
 
-function canReflow(root) {
+function canReflow(root, width) {
   const style = nodeStyle(root);
+  // A frame without auto layout whose layers are full-width bands stacked
+  // top to bottom (a header, a body) adapts through the bands.
+  const layers = directElements(root).map(nodeStyle);
+  if (style.display !== 'flex' && layers.length && layers.every((layer) => fullWidthBar(layer, width))) return true;
   if (style.display !== 'flex' || style.minWidth || style.flexWrap === 'nowrap' && style.flexDirection !== 'column') return false;
-  const children = directElements(root).map(nodeStyle);
+  // Full-width layers (a backdrop) and centered ones (a dialog) adapt too.
+  const children = directElements(root).map(nodeStyle)
+    .filter((child) => !fullWidthBar(child, width) && !centeredLayer(child, width));
   if (children.some((child) => ['absolute', 'fixed'].includes(child.position))) return false;
   const fixed = (child) => pixels(child.width) !== undefined;
   if (style.flexDirection === 'column') return !children.some(fixed);
@@ -491,12 +526,19 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   // as it is: real size, centered, no responsive changes. Only top-level
   // frames adapt to the window.
   const layout = nested ? { root: ast, roles: new Map(), breakpoint: null } : planLayout(ast, width);
-  Object.assign(layout, { shaders, source, shots, missing: [], shaderCount: 0, fonts: new Map(), vars: shellStyle });
+  Object.assign(layout, { shaders, source, shots, missing: [], shaderCount: 0, fonts: new Map(), vars: shellStyle,
+    top: new Set(ast.type === 'JSXElement' ? directElements(ast) : []) });
   const mode = nested ? 'frame-layout nested'
-    : layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast) ? 'frame-layout flexible' : 'frame-layout';
+    : layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast, width) ? 'frame-layout flexible' : 'frame-layout';
   if (mode !== 'frame-layout' && !nested && Number.isFinite(width) && width > 0) layout.fluid = { width };
+  // What keeps the frame from adapting, for the toolbar's hint.
+  // A nested frame's fixed size is intended: no hint (unless it doesn't fit,
+  // which the preview measures).
+  const fit = nested ? null : mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast, width) >= PINNED_LAYERS ? 'pinned' : null;
+  // A frame that adapts fills the window, wider than its design too: fills
+  // stretch, while text, images and fixed-width layers keep their real size.
+  if (layout.breakpoint || (mode === 'frame-layout flexible' && !fit)) delete shellStyle.width;
   if (layout.breakpoint) {
-    delete shellStyle.width;
     delete shellStyle.minHeight;
   } else if (shellStyle.minHeight) {
     layout.fill = { height: `${shellStyle.minHeight}px` };
@@ -506,10 +548,6 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   const rootBackground = nodeStyle(ast).backgroundColor;
   const pageBackground = !nested && typeof rootBackground === 'string'
     && /^(#[\da-f]{3,8}|(rgb|hsl|oklch|oklab)a?\([\d\s.,%/-]+\)|[a-z]+)$/i.test(rootBackground) ? rootBackground : null;
-  // What keeps the frame from adapting, for the toolbar's hint.
-  // A nested frame's fixed size is intended: no hint (unless it doesn't fit,
-  // which the preview measures).
-  const fit = nested ? null : mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast) >= PINNED_LAYERS ? 'pinned' : null;
   const body = renderToStaticMarkup(createElement('div', { className: mode, style: shellStyle, ...(fit && { 'data-mirror-fit': fit }), ...(!nested && Number.isFinite(width) && width > 0 && { 'data-mirror-width': Math.round(width) }) }, element(ast, layout)));
   // The page inlines the shader runtime; the frame allows it by its hash only.
   const runtime = layout.shaderCount > 0 && /^'sha256-[\w+/=]+'$/.test(runtimeHash ?? '');
@@ -520,7 +558,8 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
 <style>
 html,body{margin:0;padding:0}${pageBackground ? `\nhtml{background:${pageBackground}}` : ''}
 *,*::before,*::after{box-sizing:border-box}
-.frame-layout{margin-inline:auto}${nested ? `
+.frame-layout{margin-inline:auto}
+.frame-layout:not(.nested){container-type:inline-size}${nested ? `
 html,body{height:100%}
 body{display:grid;place-items:safe center}
 .frame-layout.nested{margin:0;flex:none}` : ''}
@@ -532,7 +571,7 @@ ${layout.breakpoint ? `
   width:100%!important;min-width:0!important;
 }
 .responsive-shell [data-mirror-layout="main"]{min-width:0!important;overflow:hidden}
-@media (max-width:${layout.breakpoint}px){
+@container (max-width:${layout.breakpoint}px){
   .responsive-shell [data-mirror-layout="wrapper"]{height:auto!important}
   .responsive-shell [data-mirror-layout="columns"]{flex-direction:column!important;height:auto!important;align-items:stretch!important}
   .responsive-shell [data-mirror-layout="main"],.responsive-shell [data-mirror-layout="sidebar"]{

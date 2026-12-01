@@ -62,7 +62,7 @@ describe('Paper frame rendering', () => {
         <div style={{display:'flex', flexDirection:'column'}}>Footer</div>
       </div>`, { width: 1280, height: 900 });
     expect(html).toContain('class="frame-layout responsive-shell"');
-    expect(html).toContain('@media (max-width:920px)');
+    expect(html).toContain('@container (max-width:920px)');
     expect(html).toContain('data-mirror-layout="main">Main');
     expect(html.match(/data-mirror-layout="sidebar">/g)).toHaveLength(2);
   });

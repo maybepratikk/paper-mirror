@@ -205,11 +205,14 @@ a { color: inherit; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { .icon-button, .mode-icon, .toggle-icon, .mode-icons, .info-button, dialog, dialog::backdrop { transition: none !important; } .icon-button:active, .info-button:active { scale: none; } }
 
 /* ---------- Options menu ---------- */
-/* Menus and the fit tip open from their own button (positioned by anchor() in
-   app.js), 2px from the toolbar. */
-.mirror-menu { position: absolute; z-index: 20; bottom: calc(100% + 4px); left: 0; box-sizing: border-box; width: min(310px, calc(100vw - 24px)); padding: 2px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; cursor: default; transform-origin: bottom left; animation: menu-in 200ms cubic-bezier(0.32, 0.72, 0, 1); }
-.controls[data-menu-below="true"] .mirror-menu { top: calc(100% + 4px); bottom: auto; }
-@keyframes menu-in { from { opacity: 0; scale: 0.97; } }
+/* Menus open from their own button, 4px from the toolbar, placed and
+   dismissed by popover.js (UI SDK). They sit in the browser's top layer, so
+   the popover defaults are reset here. */
+.mirror-menu { inset: auto; margin: 0; border: 0; overflow: visible; box-sizing: border-box; width: min(310px, calc(100vw - 24px)); padding: 2px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; cursor: default;
+  /* Grows out of its button and leaves faster than it arrives. */
+  transform-origin: var(--transform-origin); transition: opacity 200ms cubic-bezier(0.32, 0.72, 0, 1), scale 200ms cubic-bezier(0.32, 0.72, 0, 1); }
+.mirror-menu[data-starting-style] { opacity: 0; scale: 0.97; }
+.mirror-menu[data-ending-style] { opacity: 0; scale: 0.97; transition-duration: 120ms; transition-timing-function: ease-in; }
 .menu-section { display: grid; gap: 2px; }
 .mirror-menu .card-row { border-radius: 6px; transition: none; }
 @media (hover: hover) and (pointer: fine) { .mirror-menu .card-row:hover { background: #ffffff0d; } }
@@ -220,14 +223,15 @@ a { color: inherit; text-underline-offset: 3px; }
 .option-text { display: grid; gap: 2px; }
 .option-title { color: #fafafa; font-weight: 500; }
 .option-detail { color: #a3a3a3; font-weight: 400; line-height: 140%; text-wrap: balance; }
-.menu-option[aria-checked="true"], #fit-toggle[aria-pressed="true"] { background: #ffffff0d; }
-#fit-toggle[aria-pressed="true"] .note-icon { color: #d4d4d4; }
+.menu-option[aria-checked="true"] { background: #ffffff0d; }
+#fit-toggle[hidden] { display: none; }
+#fit-toggle:not(.at-design) .fit-icon-window, #fit-toggle.at-design .fit-icon-design { display: none; }
 .menu-option[aria-checked="true"] .note-icon { color: #d4d4d4; }
 .mirror-menu .info-actions { gap: 2px; border-top-color: rgb(255 255 255 / 8%); }
 .mirror-menu kbd { display: grid; place-items: center; min-width: 16px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%); color: #a3a3a3; font: 500 11px/1 Inter, system-ui, sans-serif; }
 .menu-usage { margin: 4px 0 0; padding: 8px 10px; border-top: 1px solid rgb(255 255 255 / 8%); color: #a3a3a3; font-size: 12px; line-height: 1.5; }
 .menu-usage:empty { display: none; }
-@media (prefers-reduced-motion: reduce) { .mirror-menu { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .mirror-menu, .mirror-menu[data-starting-style], .mirror-menu[data-ending-style] { scale: none; transition: opacity 100ms ease; } }
 
 /* Toolbar hints at the left end: an update is available, or the frame won't
    adapt. Each shows a small tip on hover, focus or tap. */
@@ -249,11 +253,10 @@ a { color: inherit; text-underline-offset: 3px; }
 .update-hint[data-progress="unknown"] .ring-fill { stroke-dashoffset: 75; transition: none; }
 .update-hint[data-progress="unknown"] .progress-ring { animation: ring-spin 1s linear infinite; }
 @keyframes ring-spin { to { rotate: 270deg; } }
-.hint-tip { position: absolute; z-index: 20; bottom: calc(100% + 4px); left: 0; box-sizing: border-box; width: max-content; max-width: min(220px, calc(100vw - 24px)); margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; font: 400 12px/1.5 Inter, system-ui, sans-serif; text-wrap: pretty; cursor: default; pointer-events: none;
-  /* Grows out of its button (anchor() puts transform-origin on the button's
-     center) and shrinks back into it; leaving is quicker than arriving. */
-  opacity: 0; scale: 0.6; transition: opacity 100ms ease-in, scale 120ms ease-in; }
-.controls[data-menu-below="true"] .hint-tip { top: calc(100% + 4px); bottom: auto; }
+.hint-tip { position: absolute; z-index: 20; box-sizing: border-box; width: max-content; max-width: min(220px, calc(100vw - 24px)); margin: 0; padding: 6px 8px; border-radius: 8px; background: var(--glass); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); color: #e5e5e5; font: 400 12px/1.5 Inter, system-ui, sans-serif; text-wrap: pretty; cursor: default; pointer-events: none;
+  /* Placed by popover.js. Grows out of its button and shrinks back into
+     it; leaving is quicker than arriving. */
+  transform-origin: var(--transform-origin); opacity: 0; scale: 0.6; transition: opacity 100ms ease-in, scale 120ms ease-in; }
 .hint:hover .hint-tip, .hint:focus-within .hint-tip, .hint.open .hint-tip { opacity: 1; scale: 1; transition: opacity 160ms ease-out, scale 220ms cubic-bezier(0.32, 0.72, 0, 1); }
 .controls.dragging .hint-tip { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .hint-tip, .hint:hover .hint-tip, .hint:focus-within .hint-tip, .hint.open .hint-tip { scale: none; transition: opacity 100ms ease; } .progress-ring { animation: none !important; } .ring-fill { transition: none; } }
