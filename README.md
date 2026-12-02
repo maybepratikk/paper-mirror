@@ -114,8 +114,6 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 
 ### Comments for your agent
 
-> **New.** Comments, the Agents menu and Autopilot are on `main` and come to npm with the next release, after 0.6.5.
-
 Comment on the preview, press Send, and your own agent makes the changes in Paper. The mirror then shows the result.
 
 1. Press <kbd>C</kbd>, click anything in the preview, and write. <kbd>↵</kbd> posts it as a numbered pin.
@@ -251,7 +249,9 @@ Paper Mirror is new. Here's what has been tested so far:
 | macOS login item across a real restart | ✅ Tested |
 | Windows install, scheduled task and Startup fallback | ✅ Tested |
 | Deployed on Vercel | ✅ Tested |
-| Chrome, Firefox and Safari | ✅ Tested |
+| Chrome, Firefox and Safari | ✅ Tested (comments: Chrome only so far) |
+| Comments and Autopilot with Claude Code on macOS | ✅ Tested |
+| Comments with Codex or Cursor, and anything with agents on Windows | Not tested yet. [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) |
 
 Tried it on another setup? A [setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) helps.
 

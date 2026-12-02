@@ -2,7 +2,7 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
-## Unreleased
+## 0.7.0 · 2 December 2026
 
 - Comment on the preview, and your own agent makes the changes in Paper. Press C, click anything and write, then press Send to agent (Shift+S). Each comment carries the exact Paper layer it's on. Resolved comments disappear from the mirror.
 - Autopilot: Send runs Claude Code in the background, with no chat or terminal open. It's off until you turn it on, and can only use Paper and Paper Mirror.

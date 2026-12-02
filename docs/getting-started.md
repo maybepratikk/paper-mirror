@@ -174,8 +174,6 @@ Drag the toolbar anywhere. It remembers its position.
 
 ### Comments for your agent
 
-> **New.** Comments, the Agents menu and Autopilot are on `main` and come to npm with the next release, after 0.6.5.
-
 Comment on the preview, and your own AI agent makes the changes in Paper.
 
 #### Writing comments
