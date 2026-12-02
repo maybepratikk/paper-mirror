@@ -19,7 +19,8 @@ function bounds() {
   const top = viewport.offsetTop + safe('top') + 12;
   return {
     left, top,
-    width: Math.max(0, viewport.width - toolbar.offsetWidth - safe('left') - safe('right') - 24),
+    // Exact, not rounded: the right edge must hold still while a button resizes.
+    width: Math.max(0, viewport.width - toolbar.getBoundingClientRect().width - safe('left') - safe('right') - 24),
     height: Math.max(0, viewport.height - toolbar.offsetHeight - safe('top') - safe('bottom') - 24),
   };
 }

@@ -99,6 +99,40 @@
       <button id="phone" class="icon-button" type="button" hidden aria-label="Preview on your phone" title="Preview on your phone">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>
       </button>
+      <!-- The key features, up front: agents (and Autopilot), comments, and how the frame fits. -->
+      <div class="hint tool-hint agents-hint">
+        <button id="agents-button" class="icon-button tool-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="agents-menu" aria-describedby="agents-tip">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+          <span class="agent-dot" id="agent-dot" data-state="none" aria-hidden="true"></span>
+        </button>
+        <p id="agents-tip" class="hint-tip" role="tooltip"><span id="agents-label">No agent connected</span></p>
+      </div>
+      <div class="mirror-menu agents-menu" id="agents-menu" role="group" aria-label="Agents" hidden>
+        <p class="agents-heading">Agents for your comments</p>
+        <div id="agents-list"></div>
+        <div class="agents-other">
+          <span>Another agent? Add this MCP server:</span>
+          <div class="agents-command">
+            <code id="agents-mcp-command">npx pmirror mcp</code>
+            <button type="button" class="agents-copy" data-copy="agents-mcp-command" data-copy-label="agents-copy-state" aria-label="Copy the command">
+              <span class="stack row-trailing" id="agents-copy-state" data-state="idle"><span data-for="idle"><svg class="row-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></span><span data-for="done"><svg class="row-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span data-for="manual"><svg class="row-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="hint tool-hint">
+        <button id="comment-toggle" class="icon-button tool-button" type="button" aria-pressed="false" aria-keyshortcuts="C" aria-describedby="comment-tip">
+          <svg  width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+        </button>
+        <p id="comment-tip" class="hint-tip" role="tooltip"><span id="comment-label">Add comments</span><kbd>C</kbd></p>
+      </div>
+      <div class="hint tool-hint" id="fit-hint" hidden>
+        <button id="fit-toggle" class="icon-button tool-button" type="button" aria-keyshortcuts="F" aria-describedby="fit-toggle-tip">
+          <svg class="fit-icon-design" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/></svg>
+          <svg class="fit-icon-window" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>
+        </button>
+        <p id="fit-toggle-tip" class="hint-tip" role="tooltip"><span id="fit-label">Show at design width</span><kbd>F</kbd></p>
+      </div>
       <div class="control-info">
         <!-- The icon shows the current mode (leaf = Saver, bolt = Live) and opens the options menu. -->
         <button id="menu-button" class="icon-button menu-button" type="button" aria-label="Mirror options" aria-haspopup="true" aria-expanded="false" aria-controls="mirror-menu" aria-describedby="activity">
@@ -117,12 +151,6 @@
             </button>
           </div>
           <div class="info-actions">
-            <button type="button" class="card-row" id="fit-toggle" hidden>
-              <svg class="note-icon fit-icon-design" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/></svg>
-              <svg class="note-icon fit-icon-window" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></svg>
-              <span id="fit-label">Show at design width</span>
-              <kbd class="row-trailing">F</kbd>
-            </button>
             <button type="button" class="card-row" id="refresh">
               <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
               <span>Refresh now</span>
@@ -132,6 +160,14 @@
           <p class="menu-usage" id="menu-usage"></p>
         </div>
       </div>
+      <!-- Shown while there are draft comments: hands them all to the agent. -->
+      <button id="send-comments" class="send-button" type="button" aria-keyshortcuts="Shift+S" hidden>
+        <svg class="send-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
+        <!-- While the agent works: the Paper Mirror mark, its dots shimmering. Drawn
+             for 14px: two 6.5px halves of the same height, on whole (half) pixels. -->
+        <svg class="working-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="currentColor"><rect width="6.5" height="14" rx="1"/><circle style="--i:0" cx="8.25" cy="0.75" r="0.75"/><circle style="--i:1" cx="10.75" cy="0.75" r="0.75"/><circle style="--i:2" cx="13.25" cy="0.75" r="0.75"/><circle style="--i:1" cx="8.25" cy="3.25" r="0.75"/><circle style="--i:2" cx="10.75" cy="3.25" r="0.75"/><circle style="--i:3" cx="13.25" cy="3.25" r="0.75"/><circle style="--i:2" cx="8.25" cy="5.75" r="0.75"/><circle style="--i:3" cx="10.75" cy="5.75" r="0.75"/><circle style="--i:4" cx="13.25" cy="5.75" r="0.75"/><circle style="--i:3" cx="8.25" cy="8.25" r="0.75"/><circle style="--i:4" cx="10.75" cy="8.25" r="0.75"/><circle style="--i:5" cx="13.25" cy="8.25" r="0.75"/><circle style="--i:4" cx="8.25" cy="10.75" r="0.75"/><circle style="--i:5" cx="10.75" cy="10.75" r="0.75"/><circle style="--i:6" cx="13.25" cy="10.75" r="0.75"/><circle style="--i:5" cx="8.25" cy="13.25" r="0.75"/><circle style="--i:6" cx="10.75" cy="13.25" r="0.75"/><circle style="--i:7" cx="13.25" cy="13.25" r="0.75"/></svg>
+        <span id="send-label">Send to agent</span>
+      </button>
       <!-- Shown when several frames are selected in Paper: switch between them. -->
       <div class="frame-picker" hidden>
         <button id="frame-button" class="frame-button" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="frame-menu" aria-label="Choose a selected frame">
@@ -143,6 +179,15 @@
       <button id="toggle" class="icon-button" type="button" aria-label="Pause updates">
         <!-- Icons are stacked so play/pause can cross-fade. -->
         <span class="toggle-icons" aria-hidden="true"><svg class="toggle-icon play-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg><svg class="toggle-icon pause-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></span>
+      </button>
+    </div>
+
+    <!-- Writes or edits one comment, by the layer it's on. -->
+    <div class="comment-composer" id="comment-composer" role="dialog" aria-label="Comment" hidden>
+      <div class="composer-surface" aria-hidden="true"><span class="composer-pin-label"></span></div>
+      <textarea id="comment-text" rows="1" placeholder="Add a comment" aria-label="Comment"></textarea>
+      <button type="button" id="comment-delete" class="composer-delete" aria-label="Delete comment" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
       </button>
     </div>
 

@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,8 +12,9 @@ export function defaultDataDir() {
 }
 
 // Keeps a count of the mirror's own counted Paper calls (per day, for the last
-// week) and the chosen settings. Never a design: frames only live in memory
-// while a mirror tab is open.
+// week), the chosen settings, and comments for the user's agent (per Paper
+// file, until resolved). Never a design: frames only live in memory while a
+// mirror tab is open.
 // With no dir it keeps everything in memory (tests, dev).
 export function createStore(dir = null) {
   const read = (name, fallback) => {
@@ -37,6 +38,8 @@ export function createStore(dir = null) {
   let days = read('usage.json', {});
   let settings = read('settings.json', {});
   let pending;
+  const notes = new Map(); // without a dir: comments per file, in memory
+  const commentFile = (fileId) => `comments-${String(fileId).replace(/[^\w-]/g, '_').slice(0, 80)}.json`;
 
   const today = () => new Date().toISOString().slice(0, 10);
   const prune = () => {
@@ -58,5 +61,19 @@ export function createStore(dir = null) {
     settings: () => settings,
     saveSettings(value) { settings = { ...settings, ...value }; write('settings.json', settings); },
     flush() { clearTimeout(pending); prune(); write('usage.json', days); },
+    comments: (fileId) => (dir ? read(commentFile(fileId), []) : notes.get(fileId) ?? []),
+    // Every file's comments (each comment names its file).
+    allComments() {
+      if (!dir) return [...notes.values()].flat();
+      let names = [];
+      try { names = readdirSync(dir).filter((name) => /^comments-[\w-]+\.json$/.test(name)); } catch { /* No folder yet. */ }
+      return names.flatMap((name) => read(name, []));
+    },
+    saveComments(fileId, list) {
+      if (!dir) { notes.set(fileId, list); return; }
+      // Nothing left for this file: no file either.
+      if (list.length === 0) { rmSync(join(dir, commentFile(fileId)), { force: true }); return; }
+      write(commentFile(fileId), list);
+    },
   };
 }

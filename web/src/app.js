@@ -1,6 +1,8 @@
 import QRCode from 'qrcode';
 import './toolbar.js';
+import { animateIn, animateOut, bindLayer } from '@ui-sdk/core';
 import { createPopover, place } from './popover.js';
+import { corners, fleshMorph } from './morph.js';
 import { gzipBase64, randomId } from './relay-codec.js';
 import { withRuntime } from './frame-runtime.js';
 import { MAC_UNINSTALL, NPM_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
@@ -226,7 +228,13 @@ function connect() {
     if (state === 'select') showEmpty();
     else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
     renderToolbar();
+    receiveAutopilot(JSON.parse(event.data).autopilot);
+    receiveAgents(JSON.parse(event.data).agents);
+    if ((target?.fileId ?? null) !== commentFile) void loadComments(target?.fileId ?? null);
   });
+  events.addEventListener('comments', (event) => receiveComments(JSON.parse(event.data)));
+  events.addEventListener('autopilot', (event) => receiveAutopilot(JSON.parse(event.data)));
+  events.addEventListener('agents', (event) => receiveAgents(JSON.parse(event.data)));
   events.addEventListener('frame', (event) => {
     const data = JSON.parse(event.data);
     etag = data.etag;
@@ -344,7 +352,7 @@ const menu = $('#mirror-menu');
 const menuButton = $('#menu-button');
 const menuPopover = createPopover(menu, menuButton, { align: 'end' });
 function setMenu(open, focus = false) {
-  if (open) { setFrameMenu(false); menuPopover.show(); } else menuPopover.hide();
+  if (open) { setFrameMenu(false); agentsPopover.hide(); menuPopover.show(); } else menuPopover.hide();
   if (open && focus) menu.querySelector('[aria-checked="true"]')?.focus();
 }
 menuButton.addEventListener('click', (event) => setMenu(!menuPopover.open, event.detail === 0));
@@ -573,7 +581,7 @@ function designWidth() {
 function renderFitToggle() {
   const fitToggle = $('#fit-toggle');
   const width = designWidth();
-  fitToggle.hidden = !width;
+  $('#fit-hint').hidden = !width;
   fitToggle.classList.toggle('at-design', fitted);
   if (width) $('#fit-label').textContent = fitted ? 'Fit to window' : `Show at ${width} px`;
 }
@@ -588,15 +596,635 @@ function toggleFit() {
   scrolled = [0, 0];
   if (html) showFrame();
 }
-$('#fit-toggle').addEventListener('click', () => { setMenu(false); toggleFit(); });
+$('#fit-toggle').addEventListener('click', toggleFit);
 renderFitToggle();
 addEventListener('keydown', (event) => {
+  // ⇧S sends the drafts to the agent.
+  if (event.shiftKey && event.code === 'KeyS' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
+    && !event.target.closest('input,textarea,select,[contenteditable=true]')) { event.preventDefault(); void sendComments(); return; }
   if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey
-    || event.target.closest('button,input,textarea,select,dialog,[contenteditable=true]')) return;
+    || event.target.closest('input,textarea,select,dialog,[contenteditable=true]')) return;
+  // A button you just clicked keeps focus: Space is its own, letters aren't.
+  if (event.code === 'Space' && event.target.closest('button')) return;
   if (event.code === 'Space') { event.preventDefault(); void toggleUpdates(); }
   else if (event.code === 'KeyR') { event.preventDefault(); post('refresh'); }
   else if (event.code === 'KeyF') { event.preventDefault(); toggleFit(); }
+  else if (event.code === 'KeyC') { event.preventDefault(); setCommenting(!commenting); }
+  // Esc or V (Paper's and Figma's move tool) leaves comment mode.
+  else if ((event.code === 'Escape' || event.code === 'KeyV') && commenting) { event.preventDefault(); setCommenting(false); }
 });
+
+// ---------- Comments ----------
+
+// Press C (or use the options menu) to comment: click a layer in the preview
+// and write. Each comment keeps the Paper layer it's on (and where on it you
+// clicked), the frame, and that layer's HTML, for the agent that picks it up.
+// Drafts until sent.
+//
+// A pin and its comment are one thing: clicking a pin morphs it open into
+// the box, and closing morphs the box back into the pin (UI SDK has no morph,
+// so that's a Web Animation). A new comment grows out of the point you clicked
+// and shrinks back into it (UI SDK's animateIn and animateOut). UI SDK's bindLayer
+// dismisses the box: Escape cancels, a click elsewhere or into the preview
+// keeps what was written.
+let commenting = false;
+let comments = []; // { id, frame, frameName, node, at: [x, y] share of the layer, n, text, state, html, label, createdAt, sentAt }
+let commentFile = null; // the Paper file they belong to; the helper keeps them per file
+
+// The helper keeps the comments (per Paper file, until resolved), so they
+// survive reloads and the agent can pick them up.
+async function loadComments(fileId) {
+  commentFile = fileId;
+  comments = [];
+  if (composing) closeComposer();
+  syncComments();
+  if (!fileId) return;
+  try {
+    const response = await fetch(`${bridge}/comments?file=${encodeURIComponent(fileId)}`, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok || commentFile !== fileId) return;
+    comments = (await response.json()).comments ?? [];
+    syncComments();
+  } catch { /* The helper is restarting; the next state event loads them. */ }
+}
+// One comment at a time, so two tabs never overwrite each other; the helper
+// sends every tab the file's new list.
+const commentsUrl = (fileId, query = '') => `${bridge}/comments?file=${encodeURIComponent(fileId)}${query}`;
+function persist(comment) {
+  if (!commentFile) return Promise.resolve();
+  return fetch(commentsUrl(commentFile), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comment }), signal: AbortSignal.timeout(5000),
+  }).catch(() => {});
+}
+function forget(comment) {
+  if (!commentFile) return;
+  fetch(commentsUrl(commentFile, `&id=${encodeURIComponent(comment.id)}`), { method: 'DELETE', signal: AbortSignal.timeout(5000) }).catch(() => {});
+}
+// Another tab (or this one) changed them: take the helper's list, keeping the
+// comment being written here as it is.
+function receiveComments({ fileId, comments: list }) {
+  if (fileId !== commentFile || !Array.isArray(list)) return;
+  const open = composing?.comment;
+  comments = list.map((comment) => (open && comment.id === open.id ? Object.assign(open, comment, { text: open.text }) : comment));
+  syncComments();
+}
+let composing = null; // { comment | pick, pin: the pin's box in the page }
+let closing = null; // the comment whose pin the box is morphing back into
+const composer = $('#comment-composer');
+const commentText = $('#comment-text');
+const PIN = 28;
+// A pin is wider from 10 up (9px either side of its number, as in render.mjs).
+const ruler = document.createElement('canvas').getContext('2d');
+const pinWidthOf = (n) => { ruler.font = '600 12px system-ui, sans-serif'; return Math.max(PIN, ruler.measureText('0'.repeat(String(n).length)).width + 18); };
+const frameComments = () => comments.filter((comment) => comment.frame === target?.nodeId);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+let glow = null; // a pin that just took its comment in
+// Runs done as the preview paints its pins: when a pin takes over from a morph,
+// the two must not overlap (glass on glass is darker) or leave a gap.
+let pinsSeq = 0;
+let pinsDrawn = null; // { seq, done }
+function handOver(done) {
+  const waiting = pinsDrawn = { seq: pinsSeq + 1, done: () => { if (pinsDrawn === waiting) pinsDrawn = null; clearTimeout(timer); done(); } };
+  const timer = setTimeout(() => waiting.done(), 100);
+  syncComments();
+}
+function syncComments() {
+  // The box stands in for its pin while open, except a card beside its pin.
+  const hidden = composing?.card ? composing.splitting ?? closing : composing?.comment?.id ?? closing;
+  frame.contentWindow?.postMessage({ mirrorComments: {
+    on: commenting,
+    seq: ++pinsSeq,
+    pins: frameComments().map(({ id, node, at, n, state }) => ({ id, node, at, n, state, active: id === hidden, glow: id === glow })),
+  } }, '*');
+  glow = null;
+  $('#comment-label').textContent = commenting ? 'Stop commenting' : 'Add comments';
+  $('#comment-toggle').setAttribute('aria-pressed', String(commenting));
+  renderSend();
+}
+
+// ---------- Send to agent (the button, or ⇧S) ----------
+
+// Hands every draft in the file to the agent at once; their pins turn grey.
+// Then the button says the agent is working, until it has resolved them.
+const FLUID = 'cubic-bezier(0.32, 0.72, 0, 1)';
+const sendButton = $('#send-comments');
+let agentsInfo = null; // who can take the comments (see Agents below)
+// Where Send goes: a waiting agent first, then Autopilot, then any connected
+// agent (it picks them up when it next waits), else nobody yet.
+function sendTarget() {
+  const live = agentsInfo ? [...agentsInfo.agents.flatMap((agent) => agent.live), ...agentsInfo.others] : [];
+  if (agentsInfo?.waiting) return 'agent';
+  if (autopilot?.enabled && autopilot.available) return 'autopilot';
+  if (live.length || !agentsInfo) return 'agent';
+  return 'none';
+}
+let autopilot = null; // the helper's Autopilot status (see below)
+let sending = false;
+let sendState = null; // 'send' or 'working', to morph between them
+function renderSend() {
+  const drafts = comments.filter((comment) => comment.state === 'draft').length;
+  const working = !drafts && (sending || comments.some((comment) => comment.state === 'sent'));
+  const next = drafts ? 'send' : working ? 'working' : null;
+  const target = sendTarget();
+  // One steady word while the agent works, so the toolbar never changes width.
+  const label = working ? 'Iterating'
+    : target === 'none' ? 'Connect an agent'
+    : target === 'autopilot' ? `Send ${drafts} to Autopilot`
+    : drafts === 1 ? 'Send 1 to agent' : `Send ${drafts} to agent`;
+  const shown = !sendButton.hidden;
+  if (!next) {
+    // Gone: it folds away as it is, and the toolbar closes up with it.
+    if (shown && sendState) resizeSend(SEND_GONE, 180, () => { sendButton.hidden = true; });
+    sendState = null;
+    return;
+  }
+  const animates = !reduced.matches;
+  const before = !animates ? null : shown ? sendSize() : SEND_GONE;
+  const changes = animates && shown && sendState && sendState !== next;
+  const ghosts = changes ? [sendButton.querySelector(sendState === 'working' ? '.working-icon' : '.send-icon'), $('#send-label')].map((part) => ghost(part)) : [];
+  const resizes = !shown || !sendState || sendState !== next || $('#send-label').textContent !== label;
+  sendState = next;
+  sendButton.hidden = false;
+  sendButton.toggleAttribute('data-working', working);
+  sendButton.setAttribute('aria-disabled', String(working));
+  $('#send-label').textContent = label;
+  sendButton.title = !working && autopilot?.error ? autopilot.error : '';
+  sendButton.setAttribute('aria-label', working ? 'Your agent is iterating on the comments' : target === 'none' ? 'Connect an agent to send your comments to' : `Send ${drafts} comment${drafts === 1 ? '' : 's'} to your agent (Shift+S)`);
+  // The pill flows to its new width, whatever changed it.
+  if (before && resizes) resizeSend(before, shown ? 340 : 240);
+  if (!changes) return;
+  // Its glass changes colour (CSS); the old icon and words lift away,
+  // blurring, as the new ones rise in.
+  const up = working ? -1 : 1;
+  for (const ghostPart of ghosts) {
+    ghostPart.animate([{ opacity: 1, filter: 'blur(0)', translate: '0 0' }, { opacity: 0, filter: 'blur(4px)', translate: `0 ${up * 8}px` }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
+      .finished.then(() => ghostPart.remove(), () => ghostPart.remove());
+  }
+  const icon = sendButton.querySelector(working ? '.working-icon' : '.send-icon');
+  for (const part of [icon, $('#send-label')]) {
+    part.animate([{ opacity: 0, filter: 'blur(4px)', translate: `0 ${-up * 8}px` }, { opacity: 1, filter: 'blur(0)', translate: '0 0' }], { duration: 300, delay: 80, easing: FLUID, fill: 'backwards' });
+  }
+}
+// The send button's size, and changing it: from a size to its own, or to
+// nothing (then done). Picks up from wherever a change under way has got to.
+// The margin takes back the toolbar's 2px gap while there's no button.
+const SEND_GONE = { width: '0px', paddingLeft: '0px', paddingRight: '0px', marginLeft: '-2px', opacity: 0 };
+let sendMotion = null;
+function sendSize() {
+  const { width, paddingLeft, paddingRight, marginLeft, opacity } = getComputedStyle(sendButton);
+  return { width, paddingLeft, paddingRight, marginLeft, opacity };
+}
+function resizeSend(size, duration, done) {
+  if (reduced.matches) { done?.(); return; }
+  const now = sendSize();
+  sendMotion?.cancel();
+  const frames = done ? [now, size] : [size, sendSize()];
+  const motion = sendMotion = sendButton.animate(frames, { duration, easing: FLUID });
+  motion.onfinish = () => { if (sendMotion === motion) { sendMotion = null; done?.(); } };
+}
+// Autopilot: the helper runs Claude Code itself when you send, so no chat
+// or terminal has to wait. It's switched in the Agents popover.
+function receiveAutopilot(status) {
+  if (!status) return;
+  autopilot = status;
+  renderAgents();
+  renderSend();
+}
+// A copy of a part where it is now, to fade away while the real one changes.
+function ghost(part) {
+  const copy = part.cloneNode(true);
+  copy.removeAttribute('id');
+  copy.classList.add('send-ghost');
+  const box = part.getBoundingClientRect();
+  const button = sendButton.getBoundingClientRect();
+  const pressed = button.height / sendButton.offsetHeight || 1; // it's scaled down while pressed
+  Object.assign(copy.style, { left: (box.left - button.left) / pressed + 'px', top: (box.top - button.top) / pressed + 'px', width: box.width / pressed + 'px', display: 'block' });
+  sendButton.append(copy);
+  return copy;
+}
+async function sendComments() {
+  // Nobody to take them yet: show who could, and how to connect them.
+  if (sendTarget() === 'none') { setAgentsMenu(true); return; }
+  const fileId = commentFile;
+  if (!fileId || sending || !comments.some((comment) => comment.state === 'draft')) return;
+  if (composing) saveComment();
+  sending = true;
+  renderSend();
+  try {
+    // Any draft still on its way to the helper gets there first.
+    await Promise.all(comments.filter((comment) => comment.state === 'draft').map(persist));
+    const response = await fetch(`${bridge}/comments/send?file=${encodeURIComponent(fileId)}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error('Send failed');
+    const result = await response.json();
+    if (commentFile === fileId) comments = result.comments ?? comments;
+  } catch {
+    activity.textContent = 'Couldn’t send the comments. Try again.';
+  } finally {
+    sending = false;
+    syncComments();
+  }
+}
+sendButton.addEventListener('click', () => void sendComments());
+frame.addEventListener('load', syncComments);
+
+function setCommenting(on) {
+  commenting = on;
+  if (!on) closeComposer();
+  syncComments();
+}
+
+// The box's pointed corner sits exactly on the point you clicked (the same
+// corner the pin marks it with), and stays there as it grows with your text.
+// Usually that's the bottom left; near the right edge the box is on the point's
+// left, and near the top below it (flip, from the preview).
+function placeComposer() {
+  if (!composing || composing.card) return;
+  const { pin, flip: [fx, fy] } = composing;
+  const { width, height } = boxOf(composer);
+  const x = fx ? pin.left + pin.width : pin.left;
+  const y = fy ? pin.top : pin.top + pin.height;
+  const left = fx ? Math.max(12, x - width) : Math.max(0, Math.min(innerWidth - 12 - width, x));
+  const top = fy ? Math.min(innerHeight - 12 - height, y) : Math.max(12, y - height);
+  Object.assign(composer.style, fy ? { left: left + 'px', top: top + 'px', bottom: 'auto' } : { left: left + 'px', top: 'auto', bottom: innerHeight - top - height + 'px' });
+  // Where it grows from: that point.
+  composer.style.setProperty('--origin', `${x - left}px ${y - top}px`);
+}
+// Its layout box, exact, whatever scale or slide is running.
+function boxOf(el) {
+  const { left, top, width, height } = getComputedStyle(el);
+  return { left: parseFloat(left), top: parseFloat(top), width: parseFloat(width), height: parseFloat(height) };
+}
+new ResizeObserver(placeComposer).observe(composer);
+
+// The morph resizes only the glass surface behind the content, from the pin's
+// box (relative to the comment box) to the whole box; the content fades in on
+// top once there's room. Nothing is laid out again while it runs.
+const surface = composer.querySelector('.composer-surface');
+const content = () => [...composer.children].filter((part) => part !== surface);
+const label = surface.querySelector('.composer-pin-label');
+// A pin's box relative to the comment box, which the surface is placed in.
+const within = (pin, box) => ({ left: pin.left - box.left, top: pin.top - box.top, width: pin.width, height: pin.height });
+const whole = (box) => ({ left: 0, top: 0, width: box.width, height: box.height });
+let morph = null; // the morph's Web Animation, or a stop function from UI SDK
+let layer = null;
+const stopMotion = () => {
+  if (typeof morph === 'function') morph();
+  composer.removeAttribute('data-fades');
+  morph = null;
+};
+let openedAt = 0;
+function openComposer(pin, state) {
+  openedAt = Date.now();
+  stopMotion();
+  for (const animation of composer.getAnimations()) animation.cancel(); // a card still sliding
+  closing = null;
+  composing = { flip: [false, false], ...state, pin };
+  composer.removeAttribute('data-preview');
+  commentText.readOnly = false;
+  commentText.value = state.comment?.text ?? '';
+  $('#comment-delete').hidden = !state.comment;
+  composer.hidden = false;
+  composer.style.cssText = '';
+  composer.style.setProperty('--corners', corners(16, composing.flip).map((r) => r + 'px').join(' '));
+  layer ??= bindLayer(composer, {
+    topLayer: true,
+    closeOnBlur: true,
+    onDismiss: (reason) => {
+      if (reason === 'escape-key') closeComposer();
+      else {
+        if (holdsComment()) deadClick = Date.now();
+        saveComment();
+      }
+    },
+  });
+  placeComposer();
+  if (state.comment && !reduced.matches) {
+    label.textContent = state.comment.n;
+    const box = boxOf(composer);
+    morph = fleshMorph(surface, {
+      pin: within(pin, box), card: whole(box), direction: 'out', kind: 'grow', flip: composing.flip, label, parts: content(), duration: 200,
+      onDone: () => stopMotion(),
+    });
+  } else {
+    composer.toggleAttribute('data-fades', true);
+    morph = animateIn(composer);
+  }
+  commentText.focus();
+  syncComments();
+}
+// Back into its pin (or, for a comment that was dropped, away at that spot).
+function closeComposer(kept = Boolean(composing?.comment)) {
+  if (!composing) return;
+  const { pin, comment, saved, card, flip } = composing;
+  // A kept comment morphs into its pin (a new one into the pin it just got),
+  // which shows again once the morph lands; a dropped one shrinks back into
+  // the point it came from.
+  const id = comment?.id ?? saved;
+  const morphs = kept && Boolean(id) && !reduced.matches;
+  // While a box morphs into its pin, the pin stays hidden; the box shows its
+  // number instead.
+  closing = morphs ? id : null;
+  composing = null;
+  // Keys go back to the mirror (V, C, Esc) while the box is still leaving.
+  if (composer.contains(document.activeElement)) document.activeElement.blur();
+  const from = morph?.pinness ?? 0; // closed while still opening: back from there
+  const now = morph?.now ?? null; // or while its pin was still coming out
+  if (morphs) stopMotion();
+  else if (typeof morph === 'function') morph();
+  const box = boxOf(composer);
+  const done = () => {
+    stopMotion();
+    layer?.();
+    layer = null;
+    composer.hidden = true;
+    closing = null;
+    syncComments();
+  };
+  if (morphs) {
+    // Into its pin (a card beside its pin merges into it), with the pin's
+    // number arriving on the way. Once it has settled it looks exactly like
+    // the pin, so the real pin takes over, then the box goes.
+    label.textContent = (comment ?? comments.find((other) => other.id === id))?.n ?? '';
+    morph = fleshMorph(surface, {
+      pin: within(pin, box), card: whole(box), direction: 'in', kind: card ? 'merge' : 'grow', flip, label, parts: content(), duration: card ? 380 : 180, from, now,
+      onDone: () => {
+        // The real pin takes over, with a soft white glow inside as it
+        // receives the comment.
+        closing = null;
+        glow = id;
+        const merged = morph;
+        handOver(() => { if (morph === merged && !composing) done(); });
+      },
+    });
+  } else {
+    composer.toggleAttribute('data-fades', true);
+    morph = animateOut(composer, () => { morph = null; done(); });
+  }
+  syncComments();
+}
+
+// ↵ on a new comment shows it (a preview, read-only, in place of its pin)
+// until the next click. That click is a dead click: it only closes the
+// preview, back into the pin, and doesn't start another comment. The same goes
+// for clicking away from an open pin or a comment you've written.
+let deadClick = 0;
+const holdsComment = () => Boolean(composing && (composing.comment || commentText.value.trim()));
+// The pin comes out of the box: the box's corner end stays on the point and
+// becomes the pin, and the rest draws back from it, 8px clear. Its other end
+// and its bottom stay where they were, so nothing seems to move over. (With no
+// room there, the card goes to the pin's left.)
+function showPreview() {
+  const box = boxOf(composer);
+  composing.preview = true;
+  composing.card = true;
+  composer.toggleAttribute('data-preview', true);
+  commentText.readOnly = true;
+  $('#comment-delete').hidden = true;
+  commentText.blur();
+  stopMotion();
+  const { pin, comment, flip: [fx, fy] } = composing;
+  const { width, height } = boxOf(composer);
+  const right = pin.left + pin.width + 8;
+  const left = !fx && right + width <= innerWidth - 12 ? right : Math.max(12, pin.left - 8 - width);
+  const top = Math.max(0, Math.min(innerHeight - height, fy ? pin.top : pin.top + pin.height - height));
+  Object.assign(composer.style, { left: left + 'px', top: top + 'px', bottom: 'auto' });
+  if (!reduced.matches) {
+    const card = { left, top, width, height };
+    composing.splitting = comment.id; // the morph draws its pin until it's out
+    label.textContent = comment.n;
+    const splitting = morph = fleshMorph(surface, {
+      kind: 'split', direction: 'in', flip: composing.flip, start: within(box, card), pin: within(pin, card), card: whole(card), label, parts: content(), duration: 400,
+      onDone: () => {
+        if (composing) composing.splitting = null;
+        handOver(() => { if (morph === splitting) stopMotion(); });
+      },
+    });
+  }
+  syncComments();
+}
+function editPreview() {
+  if (!composing?.preview) return;
+  const before = boxOf(composer);
+  composing.preview = false;
+  composing.splitting = null;
+  composer.removeAttribute('data-preview');
+  stopMotion();
+  commentText.readOnly = false;
+  $('#comment-delete').hidden = false;
+  // The glass makes room for the trash icon, away from the pin: to the right
+  // (the words stay put), or to the left when the pin is on its right.
+  const grows = boxOf(composer).width - before.width;
+  const leftward = before.left < composing.pin.left ? grows : 0;
+  if (leftward) composer.style.left = before.left - leftward + 'px';
+  if (!reduced.matches) {
+    const timing = { duration: 180, easing: FLUID };
+    surface.animate([{ left: leftward + 'px', width: before.width + 'px' }, { left: 0, width: before.width + grows + 'px' }], timing);
+    if (leftward) commentText.animate([{ translate: leftward + 'px' }, { translate: 0 }], timing);
+    $('#comment-delete').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: 60, fill: 'backwards' });
+  }
+  syncComments();
+  commentText.focus();
+}
+composer.addEventListener('click', editPreview);
+
+function saveComment(viaEnter = false) {
+  if (!composing) return;
+  if (composing.preview) { closeComposer(); return; }
+  const text = commentText.value.trim();
+  const { comment, pick } = composing;
+  if (comment) {
+    // An edited comment the agent already has goes back to being a draft.
+    if (text && text !== comment.text) { Object.assign(comment, { text, state: 'draft', sentAt: null }); void persist(comment); }
+    if (!text) { comments = comments.filter((other) => other !== comment); forget(comment); }
+    closeComposer(Boolean(text));
+    return;
+  }
+  if (pick && text) {
+    const n = Math.max(0, ...frameComments().map((other) => other.n)) + 1;
+    const [x, y, width, height] = pick.rect;
+    const [px, py] = pick.point;
+    const at = [width ? (px - x) / width : 0, height ? (py - y) / height : 0];
+    const id = randomId().slice(0, 12);
+    const comment = { id, frame: target?.nodeId, frameName: target?.name ?? '', node: pick.node, at, n, text, state: 'draft', html: pick.html, label: pick.text, createdAt: Date.now() };
+    comments.push(comment);
+    void persist(comment);
+    composing.saved = id;
+    // Its pin, now that its number (and so its width) is known.
+    const pinWidth = pinWidthOf(n);
+    if (composing.flip[0]) composing.pin.left += composing.pin.width - pinWidth;
+    composing.pin.width = pinWidth;
+    if (viaEnter) {
+      composing.comment = comment;
+      delete composing.pick;
+      showPreview();
+      return;
+    }
+  }
+  closeComposer(Boolean(pick && text));
+}
+
+commentText.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || commentText.readOnly) return;
+  event.preventDefault();
+  // Nothing to post: a short shake says so (deleting is the trash icon's job).
+  if (!commentText.value.trim()) {
+    if (!reduced.matches) composer.animate({ translate: ['0', '-6px', '5px', '-4px', '3px', '-1px', '0'] }, { duration: 360, easing: 'cubic-bezier(0.36, 0.07, 0.19, 0.97)', composite: 'add' });
+    return;
+  }
+  saveComment(true);
+});
+// Opened leftward, the trash lands under the pointer that clicked the pin: the
+// second click of a double-click must not delete the comment.
+$('#comment-delete').addEventListener('click', () => {
+  if (Date.now() - openedAt < 500) return;
+  commentText.value = '';
+  saveComment();
+});
+$('#comment-toggle').addEventListener('click', () => setCommenting(!commenting));
+// Each tool's tip, placed by its button like the other hints. The first one
+// waits a second; once one is showing, moving to a neighbour swaps the tips
+// at once, with no fade.
+// ---------- Agents: who's connected, and connecting one ----------
+
+const agentsMenu = $('#agents-menu');
+const agentsButton = $('#agents-button');
+const agentsPopover = createPopover(agentsMenu, agentsButton);
+function setAgentsMenu(open) {
+  if (open) { setMenu(false); agentsPopover.show(); } else agentsPopover.hide();
+}
+agentsButton.addEventListener('click', () => setAgentsMenu(agentsButton.getAttribute('aria-expanded') !== 'true'));
+function agentRow({ state, name, status, action, onAction }) {
+  const row = document.createElement('div');
+  row.className = 'agent-row';
+  row.dataset.state = state;
+  const dot = document.createElement('span');
+  dot.className = 'status-dot';
+  const text = document.createElement('span');
+  const title = document.createElement('span');
+  title.className = 'agent-name';
+  title.textContent = name;
+  const detail = document.createElement('span');
+  detail.className = 'agent-status';
+  detail.textContent = status;
+  text.append(title, detail);
+  row.append(dot, text);
+  if (action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'agent-action';
+    button.textContent = action;
+    button.addEventListener('click', async () => { button.disabled = true; try { await onAction(); } finally { button.disabled = false; } });
+    row.append(button);
+  } else row.append(document.createElement('span'));
+  return row;
+}
+async function connectAgent(key, connect = true) {
+  try {
+    const response = await fetch(`${bridge}/agents/${connect ? 'connect' : 'disconnect'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), signal: AbortSignal.timeout(5000) });
+    if (response.ok) receiveAgents(await response.json());
+  } catch {}
+}
+const setAutopilot = (enabled) => fetch(`${bridge}/autopilot`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }), signal: AbortSignal.timeout(5000) })
+  .then((response) => (response.ok ? response.json() : null)).then((status) => status && receiveAutopilot(status), () => {});
+function renderAgents() {
+  if (!agentsInfo) return;
+  const rows = [];
+  if (autopilot?.available) {
+    rows.push(agentRow({
+      state: autopilot.enabled ? 'ready' : 'off',
+      name: 'Autopilot',
+      status: autopilot.running ? `${autopilot.step ?? 'Working'}: Claude Code is making your changes in Paper.`
+        : autopilot.enabled ? 'On. Send runs Claude Code for you, in the background. Uses your Claude plan, only when you send.'
+        : 'Claude Code makes the changes in Paper when you send. No chat or terminal. Uses your Claude plan, only when you send.',
+      action: autopilot.enabled ? 'Turn off' : 'Turn on',
+      onAction: () => setAutopilot(!autopilot.enabled),
+    }));
+  }
+  for (const agent of agentsInfo.agents) {
+    const waiting = agent.live.some((session) => session.waiting);
+    const disconnect = agent.configured ? { action: 'Disconnect', onAction: () => connectAgent(agent.key, false) } : {};
+    if (agent.live.length) {
+      rows.push(agentRow({ state: waiting ? 'ready' : 'idle', name: agent.name, ...disconnect,
+        status: !agent.configured ? `Disconnected. ${agent.name} keeps it until you restart it.` : waiting ? 'Waiting for your comments' : 'Connected. Ask it to wait for your Paper Mirror comments.' }));
+    } else if (agent.configured) {
+      rows.push(agentRow({ state: 'off', name: agent.name, status: `Set up. Open ${agent.name} (restart it if it's open) to connect.`, ...disconnect }));
+    } else if (agent.installed) {
+      rows.push(agentRow({ state: 'off', name: agent.name, status: 'Installed, not connected', action: 'Connect', onAction: () => connectAgent(agent.key) }));
+    }
+  }
+  for (const session of agentsInfo.others) {
+    rows.push(agentRow({ state: session.waiting ? 'ready' : 'idle', name: session.name, status: session.waiting ? 'Waiting for your comments' : 'Connected' }));
+  }
+  if (!rows.length) rows.push(agentRow({ state: 'off', name: 'No agents found', status: 'Install Claude Code, Codex or Cursor, or add the MCP server below to your agent.' }));
+  $('#agents-list').replaceChildren(...rows);
+  // The dot and tip on the plug.
+  const live = [...agentsInfo.agents.flatMap((agent) => agent.live.map((session) => ({ ...session, name: agent.name }))), ...agentsInfo.others];
+  const ready = agentsInfo.waiting || (autopilot?.enabled && autopilot.available);
+  $('#agent-dot').dataset.state = ready ? 'ready' : live.length ? 'idle' : 'none';
+  // One short line each: who will take the comments.
+  const names = [...new Set(live.map((session) => session.name))];
+  $('#agents-label').textContent = agentsInfo.waiting ? `${live.find((session) => session.waiting)?.name ?? 'Your agent'} is waiting`
+    : autopilot?.enabled && autopilot.available ? 'Autopilot is on'
+    : names.length > 1 ? `${names.length} agents connected`
+    : names.length ? `${names[0]} connected` : 'Connect an agent';
+}
+function receiveAgents(info) {
+  if (!info) return;
+  agentsInfo = info;
+  renderAgents();
+  renderSend();
+}
+
+const toolHints = [...document.querySelectorAll('.tool-hint')];
+let tipTimer;
+for (const hint of toolHints) {
+  bindTip(hint, hint.querySelector('.hint-tip'), hint.querySelector('button'));
+  let leaving;
+  const show = (instant) => { hint.classList.toggle('tip-instant', instant); hint.classList.add('tip-on'); };
+  const open = (delay) => {
+    clearTimeout(tipTimer);
+    clearTimeout(leaving);
+    const shown = toolHints.filter((other) => other !== hint && other.classList.contains('tip-on'));
+    if (shown.length) {
+      for (const other of shown) { other.classList.add('tip-instant'); other.classList.remove('tip-on'); }
+      show(true);
+    } else if (!hint.classList.contains('tip-on')) tipTimer = setTimeout(() => show(false), delay);
+  };
+  const close = () => {
+    clearTimeout(tipTimer);
+    // A moment's grace, so a neighbour can take over without a fade.
+    leaving = setTimeout(() => { hint.classList.remove('tip-instant', 'tip-on'); }, 60);
+  };
+  hint.addEventListener('pointerenter', () => open(1000));
+  hint.addEventListener('pointerleave', close);
+  hint.addEventListener('focusin', (event) => { if (event.target.matches(':focus-visible')) open(0); });
+  hint.addEventListener('focusout', close);
+  hint.querySelector('button').addEventListener('pointerdown', () => { clearTimeout(tipTimer); hint.classList.remove('tip-on'); });
+}
+
+// The preview's coordinates are its own; the page's add where the frame sits.
+function inPage([x, y, width, height]) {
+  const box = frame.getBoundingClientRect();
+  return { left: box.left + x, top: box.top + y, width, height };
+}
+function onPick(pick) {
+  if (!Array.isArray(pick.point)) return;
+  // The click that closed a comment isn't a new one.
+  if (holdsComment()) { saveComment(); deadClick = 0; return; }
+  if (Date.now() - deadClick < 1000) { deadClick = 0; return; }
+  if (composing) saveComment();
+  const [x, y] = pick.point;
+  const flip = (Array.isArray(pick.flip) ? pick.flip : []).map(Boolean);
+  const [fx = false, fy = false] = flip;
+  openComposer(inPage([fx ? x - PIN : x, fy ? y : y - PIN, PIN, PIN]), { pick, flip: [fx, fy] });
+}
+function onPin({ id, rect, flip }) {
+  const comment = frameComments().find((other) => other.id === id);
+  if (!comment || !Array.isArray(rect)) return;
+  deadClick = 0; // a pin click always opens its pin
+  if (composing) saveComment();
+  openComposer(inPage(rect), { comment, flip: [Boolean(flip?.[0]), Boolean(flip?.[1])] });
+}
 
 // The helper reads Paper less while this tab is hidden, and refreshes when you
 // come back to it (for example after editing in Paper).
@@ -617,6 +1245,16 @@ addEventListener('message', (event) => {
   const position = event.data?.mirrorScroll;
   if (Array.isArray(position) && position.length === 2 && position.every(Number.isFinite)) { scrolled = position; return; }
   if (event.data === 'mirror-activity') { noteActivity(); return; }
+  const pick = event.data?.mirrorPick;
+  if (pick && typeof pick.node === 'string' && Array.isArray(pick.rect)) {
+    if (commenting) onPick(pick);
+    return;
+  }
+  if (typeof event.data?.mirrorPin?.id === 'string') { onPin(event.data.mirrorPin); return; }
+  if (event.data?.mirrorDrawn >= pinsDrawn?.seq) { pinsDrawn.done(); return; }
+  if (event.data === 'mirror-comment') { setCommenting(!commenting); return; }
+  if (event.data === 'mirror-select') { if (commenting) setCommenting(false); return; }
+  if (event.data === 'mirror-send') { void sendComments(); return; }
   if (event.data === 'mirror-toggle') void toggleUpdates();
   else if (event.data === 'mirror-refresh') post('refresh');
   else if (event.data === 'mirror-fit') toggleFit();

@@ -142,7 +142,7 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 
 A frame with auto layout fills the window, wider or narrower than its design: fills stretch, while text, images and fixed-width layers keep their real size. A frame without auto layout made of full-width layers stacked top to bottom (a header, a body) adapts the same way. Fixed layouts stay at their design size.
 
-**Show at 1440 px** (options menu, or <kbd>F</kbd>; the label has the frame's own width) shows a top-level frame that adapts at its exact design width, unscaled: centered on wider windows, scrolling sideways on narrower ones. Smaller frames inside a frame (cards, buttons) always show at their real size. The setting is remembered per browser.
+**Show at 1440 px** (the arrows in the toolbar, or <kbd>F</kbd>; the label has the frame's own width) shows a top-level frame that adapts at its exact design width, unscaled: centered on wider windows, scrolling sideways on narrower ones. Smaller frames inside a frame (cards, buttons) always show at their real size. The setting is remembered per browser.
 
 ### Responsive previews
 
@@ -154,6 +154,27 @@ Paper frames have a fixed width. To make them useful in narrower windows, the re
 - Anything else is shown at its authored size and centered.
 
 When a frame falls in the last group or has several layers at fixed positions, or ends up wider than the window (the preview measures itself), the toolbar shows an ⓘ at its left end with a short tip: use auto layout with fill width in Paper. Otherwise it stays hidden. This is a best-effort reading of the layout, not a full responsive design. Check important screens on a real device.
+
+## Comments and agents
+
+```mermaid
+flowchart LR
+  T["Mirror tab"] -- "comments" --> H["Helper"]
+  H -- "pmirror mcp" --> A["Your agent, or Autopilot"]
+  A -- "Paper's MCP" --> P["Paper Desktop"]
+  P -- "the new design" --> H
+  H --> T
+```
+
+1. **You comment.** The preview knows which Paper layer you clicked, because the rendered elements keep Paper's layer ids. The comment is saved by the helper, which tells every open mirror tab.
+2. **You send.** The file's drafts become *sent*, and the helper hands them over.
+3. **An agent picks them up** through `pmirror mcp`, a small [MCP](https://modelcontextprotocol.io) server that the agent starts itself. It has three tools: `wait_for_comments`, `list_comments` and `resolve_comments`. It's a thin bridge: the helper keeps the comments, and this asks it on `127.0.0.1`.
+4. **The agent edits the design** with Paper's own MCP server. Paper Mirror never changes your design itself.
+5. **The agent resolves them.** The helper deletes them, and their pins leave the mirror. The preview updates like after any other edit.
+
+**Knowing who's connected.** Each `pmirror mcp` tells the helper which agent started it, then keeps a request open. When that request closes, the agent drops off the list about 15 seconds later. The Agents menu also looks for Claude Code, Codex and Cursor on your computer, and whether Paper Mirror is in their settings. **Connect** writes that entry: a name, and the command that starts `pmirror mcp`.
+
+**Autopilot** skips all that. On Send, the helper runs `claude -p` with a fixed prompt and only two MCP servers, Paper's and Paper Mirror's. It steps aside if an agent is already waiting.
 
 ## How the helper is installed and kept up to date
 

@@ -8,6 +8,7 @@ Paper Mirror runs on your computer, from npm or from your own Vercel site. There
 |---|---|---|
 | Desktop preview | Paper → helper → mirror tab | **No** |
 | Safari preview (`localhost:47831`) | Paper → helper → Safari | **No** |
+| Comments sent to an agent or Autopilot | Helper → your agent → **the agent's provider** (for example Anthropic for Claude Code) | **Yes**, and only when you send ([below](#what-an-agent-sees)) |
 
 The mirror page itself is downloaded from your Vercel site, but your frames never go back to it.
 
@@ -21,6 +22,12 @@ The mirror page itself is downloaded from your Vercel site, but your frames neve
 
 **Images from Paper:** if your frame contains images you placed in Paper (or shader images), the preview loads them straight from Paper (`app.paper.design/file-assets/`, `shaders.paper.design`), as Paper itself does. No referrer is sent. A frame with no images and only system fonts makes no outside requests.
 
+## What an agent sees
+
+Comments are the one feature where design content can leave your computer, because AI agents run on their provider's servers. When you press **Send**, the agent gets your comments, each with the HTML and text of the layer it's on. To make the changes, it then reads the design through Paper's own MCP server. What it reads goes to its provider under your own account and their terms, as it does whenever you use that agent.
+
+Nothing goes to an agent until you send, and nothing goes to Paper Mirror, which has no server. If you don't send comments, none of this applies.
+
 ## What's stored, where, and for how long
 
 ### On your computer
@@ -31,8 +38,11 @@ The mirror page itself is downloaded from your Vercel site, but your frames neve
 | Helper log: start and stop times, "tab opened/closed" events, update notices | `bridge.log` in the same folder | Emptied when the helper restarts after it passes 1 MB, deleted on uninstall |
 | Login item | LaunchAgent (Mac), scheduled task or Startup shortcut (Windows) | Until you uninstall |
 | How many Paper calls the mirror made each day (last 7 days), and Saver or Live | `usage.json` and `settings.json` in the same folder | Older days drop off automatically, deleted on uninstall |
+| Your comments: the text, the Paper file, frame and layer ids, the frame's name, and the HTML and text of the layer (up to 4,000 and 300 characters) | `comments-….json` in the same folder, one per Paper file | Until the agent resolves them or you delete them. Deleted on uninstall. |
+| Whether Autopilot is on | `settings.json` in the same folder | Until you uninstall |
+| Paper Mirror's entry in an agent's settings, if you clicked **Connect**, and a copy of the old file (`.bak-pmirror`) | That agent's own settings file | Until you click **Disconnect** (the copy stays). Uninstalling Paper Mirror doesn't remove them. |
 
-**Your designs are never stored.** The preview only exists in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log never contains your designs, file names, or frame contents. On Mac (and Linux) the folder is readable only by your user account.
+**Frames are never stored.** The preview only exists in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log never contains your designs, file names, or frame contents. On Mac (and Linux) the folder is readable only by your user account.
 
 ### In your browser
 
@@ -65,13 +75,14 @@ Only while a mirror tab is open and not paused, the helper reads:
 - your file's basic info: frame names and sizes, layer counts and design tokens, used to notice edits and to style the preview
 - a screenshot of a layer, only if the preview can't draw it (or of the whole frame, if it can't be rebuilt)
 
-It doesn't open other files or change your design. The one thing it tells Paper is to clear the "agent is working on this" outline after each read. No design content is kept on disk.
+It doesn't open other files or change your design; only an agent you send comments to does that. The one thing it tells Paper is to clear the "agent is working on this" outline after each read. The only design content kept on disk is the snippet saved with each comment, above.
 
 ## Deleting everything
 
-1. On each computer, run the uninstall line from [Getting started → Removing the helper](getting-started.md#removing-the-helper). It deletes the helper's folder, log, Node.js copy, and login item.
-2. Clear site data for your mirror site in your browser to remove the toolbar position.
-3. Delete the Vercel project, **after** step 1. [Security](security.md#if-you-stop-using-paper-mirror) explains why the order matters.
+1. If you connected an agent, click **Disconnect** in the Agents menu first, and delete the `.bak-pmirror` copy next to its settings file.
+2. On each computer, run the uninstall line from [Getting started → Removing the helper](getting-started.md#removing-the-helper). It deletes the helper's folder, log, Node.js copy, and login item.
+3. Clear site data for your mirror site in your browser to remove the toolbar position.
+4. Delete the Vercel project, **after** step 2. [Security](security.md#if-you-stop-using-paper-mirror) explains why the order matters.
 
 ---
 

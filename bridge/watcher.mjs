@@ -133,7 +133,7 @@ export class Watcher {
       follows: this.followsSelection,
       mode: this.mode,
       notice: this.notice,
-      target: this.target ? { nodeId: this.target.nodeId, name: this.target.name ?? null } : null,
+      target: this.target ? { nodeId: this.target.nodeId, name: this.target.name ?? null, fileId: this.target.fileId ?? null } : null,
       frames: this.frames.length > 1 ? this.frames.map(({ nodeId, name }) => ({ nodeId, name: name ?? null })) : [],
       updatedAt: this.frame?.at ?? null,
       usage: this.store?.usage() ?? null,

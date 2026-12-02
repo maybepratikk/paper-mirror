@@ -6,6 +6,9 @@ import { createStore } from './store.mjs';
 import { createFontIndex } from './fonts.mjs';
 import { createReadStream } from 'node:fs';
 import { Watcher } from './watcher.mjs';
+import { createComments } from './comments.mjs';
+import { createAutopilot, findClaude } from './autopilot.mjs';
+import { KNOWN, connectAgent, createAgentRegistry, disconnectAgent, scanAgents } from './agents.mjs';
 
 export const PORT = 47831;
 const PING_MS = 15_000;
@@ -18,7 +21,29 @@ function normalizeSite(site) {
 
 // The bridge is the only process that talks to Paper. Browsers reach it on
 // 127.0.0.1 only, and only from the site(s) it was started for.
-export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, onViewer = null, fontIndex = createFontIndex() } = {}) {
+export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, onViewer = null, onCommentsSent = null, autopilotOptions = {}, agentsHome = undefined, mcpCommand = { command: process.execPath, args: [process.argv[1], 'mcp'] }, fontIndex = createFontIndex() } = {}) {
+  const comments = createComments({
+    store,
+    onSent: (batch) => { onCommentsSent?.(batch); autopilot.sent(); },
+    // The agent resolved some: they leave every open tab.
+    onChange: ({ fileId, comments: list }) => broadcast('comments', { fileId, comments: list }),
+  });
+  const agents = createAgentRegistry({ onChange: () => broadcast('agents', agentsStatus()) });
+  // Every agent that could pick up comments: live, installed, set up or not.
+  function agentsStatus() {
+    const scan = scanAgents({ home: agentsHome, claudeBin: autopilotOptions.claude ?? findClaude });
+    const live = agents.list();
+    return {
+      agents: KNOWN.map(({ key, name }) => ({ key, name, ...scan[key], live: live.filter((session) => session.key === key) })),
+      others: live.filter((session) => session.key === 'other'),
+      waiting: agents.waiting(),
+    };
+  }
+  const autopilot = createAutopilot({
+    comments, store, log, ...autopilotOptions, agentWaiting: () => agents.waiting(),
+    notify: (status) => broadcast('autopilot', status),
+    onRevert: (fileId) => broadcast('comments', { fileId, comments: comments.list(fileId) }),
+  });
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
@@ -69,7 +94,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   // progress (0–1, or null when the size is unknown) while it downloads, or
   // failed when the download didn't work.
   let update = null;
-  const state = () => ({ ...watcher.status(), update });
+  const state = () => ({ ...watcher.status(), update, autopilot: autopilot.status(), agents: agentsStatus() });
 
   watcher = new Watcher({
     paper, store, log,
@@ -140,6 +165,21 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     }
   }
 
+  // A JSON request body, up to `limit` bytes.
+  function readJson(req, limit) {
+    return new Promise((resolve, reject) => {
+      let size = 0;
+      const chunks = [];
+      req.on('data', (chunk) => {
+        size += chunk.length;
+        if (size > limit) { reject(new Error('Too large')); req.destroy(); return; }
+        chunks.push(chunk);
+      });
+      req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (error) { reject(error); } });
+      req.on('error', reject);
+    });
+  }
+
   // Any web page can send requests here, so a malformed one (for example the
   // path "//") must get an error response, never stop the helper.
   function handler(req, res) {
@@ -182,7 +222,8 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       const preflightOk = url.pathname === '/status' || (origin && allowedOrigins.has(origin));
       res.writeHead(preflightOk ? 204 : 403, {
         ...(url.pathname === '/status' ? { 'Access-Control-Allow-Origin': '*' } : cors),
-        'Access-Control-Allow-Methods': 'GET, POST',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE',
+        'Access-Control-Allow-Headers': 'Content-Type',
         'Access-Control-Allow-Private-Network': 'true',
         'Access-Control-Max-Age': '600',
       }).end();
@@ -203,7 +244,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     // allowed site(s) and the helper's own page. Requests without an Origin
     // header must not come from another site either: an <img> pointing at
     // /events would otherwise keep a stream open and make the helper read Paper.
-    const live = url.pathname === '/events' || url.pathname.startsWith('/control/');
+    const live = url.pathname === '/events' || url.pathname.startsWith('/control/') || url.pathname === '/comments' || url.pathname === '/comments/send' || url.pathname === '/autopilot' || url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect' || url.pathname.startsWith('/agent/');
     const fetchSite = req.headers['sec-fetch-site'];
     if (live && (origin ? !allowedOrigins.has(origin) : fetchSite === 'cross-site' || fetchSite === 'same-site')) {
       res.writeHead(403, cors).end();
@@ -213,6 +254,101 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     if (url.pathname === '/events') {
       if (req.method !== 'GET') { res.writeHead(405, cors).end(); return; }
       openEvents(req, res, cors, url);
+      return;
+    }
+
+    // Agents: GET who's connected and installed; POST /agents/connect { key }
+    // adds Paper Mirror to that agent's config (the user clicked Connect).
+    if (url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect') {
+      const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(agentsStatus()));
+      if (url.pathname === '/agents' && req.method === 'GET') { reply(); return; }
+      if (url.pathname === '/agents' || req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
+      const connect = url.pathname === '/agents/connect';
+      readJson(req, 1000).then((body) => {
+        if (!KNOWN.some((agent) => agent.key === body?.key)) { res.writeHead(400, cors).end(); return; }
+        try { if (connect) connectAgent(body.key, { ...mcpCommand, home: agentsHome }); else disconnectAgent(body.key, { home: agentsHome }); } catch (error) { log(`connect ${body.key}: ${error.message}`); res.writeHead(500, cors).end(); return; }
+        broadcast('agents', agentsStatus());
+        reply();
+      }, () => res.writeHead(400, cors).end());
+      return;
+    }
+
+    // Autopilot: GET its status, POST { enabled } to switch it.
+    if (url.pathname === '/autopilot') {
+      const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(autopilot.status()));
+      if (req.method === 'GET') { reply(); return; }
+      if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
+      readJson(req, 1000).then((body) => { autopilot.setEnabled(body?.enabled === true); reply(); }, () => res.writeHead(400, cors).end());
+      return;
+    }
+
+    // Comments for the agent, per Paper file: GET lists them, PUT adds or
+    // updates one, DELETE removes one, POST /comments/send sends the drafts.
+    // Every change goes out to all open tabs, so they stay in step.
+    if (url.pathname === '/comments' || url.pathname === '/comments/send') {
+      const fileId = url.searchParams.get('file') ?? '';
+      if (!/^[\w:-]{1,80}$/.test(fileId)) { res.writeHead(400, cors).end(); return; }
+      const reply = (body) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+      const changed = (list) => { broadcast('comments', { fileId, comments: list }); reply({ comments: list }); };
+      if (url.pathname === '/comments/send') {
+        if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
+        const result = comments.send(fileId);
+        broadcast('comments', { fileId, comments: result.comments });
+        reply(result);
+        return;
+      }
+      if (req.method === 'GET') { reply({ comments: comments.list(fileId) }); return; }
+      if (req.method === 'DELETE') { changed(comments.remove(fileId, url.searchParams.get('id') ?? '')); return; }
+      if (req.method !== 'PUT') { res.writeHead(405, cors).end(); return; }
+      readJson(req, 100_000).then(
+        (body) => {
+          const list = comments.put(fileId, body?.comment);
+          if (list) changed(list); else res.writeHead(400, cors).end();
+        },
+        () => { if (!res.headersSent) res.writeHead(400, cors).end(); },
+      );
+      return;
+    }
+
+    // For the user's agent (pmirror mcp, on this computer): the open comments,
+    // waiting for the next send, and resolving them. Like the rest, never
+    // reachable from another website.
+    if (url.pathname.startsWith('/agent/')) {
+      const reply = (body) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+      // Listing counts as picking up, so wait_for_comments won't hand them over again.
+      if (url.pathname === '/agent/comments' && req.method === 'GET') { comments.wait(0).then(() => reply({ comments: comments.open() })); return; }
+      if (url.pathname === '/agent/hello' && req.method === 'POST') {
+        readJson(req, 2000).then((body) => { agents.hello(body?.id, body?.client?.name, body?.client?.version); reply({ ok: true }); }, () => res.writeHead(400, cors).end());
+        return;
+      }
+      if (url.pathname === '/agent/wait' && req.method === 'GET') {
+        const seconds = Math.min(600, Math.max(1, Number(url.searchParams.get('timeout')) || 240));
+        const stop = new AbortController();
+        const done = agents.opened(url.searchParams.get('agent'), 'wait');
+        req.on('close', () => { done(); stop.abort(); });
+        comments.wait(seconds * 1000, stop.signal).then((batch) => {
+          if (stop.signal.aborted && !batch.length) return;
+          for (const fileId of new Set(batch.map((comment) => comment.file))) broadcast('comments', { fileId, comments: comments.list(fileId) });
+          reply({ comments: batch });
+        });
+        return;
+      }
+      if (url.pathname === '/agent/next-send' && req.method === 'GET') {
+        const seconds = Math.min(600, Math.max(1, Number(url.searchParams.get('timeout')) || 240));
+        const stop = new AbortController();
+        const done = agents.opened(url.searchParams.get('agent'), 'listen');
+        req.on('close', () => { done(); stop.abort(); });
+        comments.nextSend(seconds * 1000, stop.signal).then((waitingCount) => { if (!stop.signal.aborted) reply({ waiting: waitingCount }); });
+        return;
+      }
+      if (url.pathname === '/agent/resolve' && req.method === 'POST') {
+        readJson(req, 100_000).then(
+          (body) => reply({ resolved: comments.resolve(body?.ids) }),
+          () => { if (!res.headersSent) res.writeHead(400, cors).end(); },
+        );
+        return;
+      }
+      res.writeHead(404, cors).end();
       return;
     }
 
@@ -236,6 +372,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   }
 
   return {
+    comments,
     get viewers() { return viewers.size; },
     // Whether someone is looking at a preview right now (a tab in front).
     get watching() { return watcher.visible; },
@@ -255,6 +392,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return port;
     },
     async close() {
+      autopilot.stop();
       for (const id of [...viewers.keys()]) watcher.removeViewer(id);
       store.flush();
       for (const res of viewers.values()) res.end();

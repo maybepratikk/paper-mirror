@@ -60,6 +60,13 @@ Paper's export is never executed. The helper parses it and rebuilds the page fro
 
 The mirror page carries a Content Security Policy that only allows its own scripts, connections to your site and the helper, and fonts from Bunny Fonts and the helper. They can't be embedded in other sites (`X-Frame-Options: DENY`), they send no referrer, and the browser is told not to guess file types.
 
+### Comments, agents and Autopilot
+
+- **Only your mirror page can write comments,** connect an agent or turn on Autopilot. These requests go through the same origin checks as the live connection.
+- **Connect changes one entry in one file,** only when you click it: `~/.claude.json`, `~/.codex/config.toml` or `~/.cursor/mcp.json`. The old file is kept next to it, ending in `.bak-pmirror`. **Disconnect** removes the entry.
+- **Autopilot is off until you turn it on.** It runs your own Claude Code with two MCP servers, Paper's and Paper Mirror's. Shell, file and web tools are blocked, your other MCP servers aren't loaded, and a run is stopped after 15 minutes.
+- **`pmirror mcp` can't read your designs.** It only lists, waits for and resolves comments.
+
 ### The install scripts
 
 - They contain only your site's address, which is checked to be a plain host name before it's written into a script. A crafted address can't inject commands.
@@ -95,6 +102,12 @@ The Node.js checksum is fetched from nodejs.org over HTTPS, the same source as t
 ### Plain HTTP on localhost
 
 The helper serves `http://` on `127.0.0.1`. Traffic never leaves your computer, so this is normal for local tools, but other programs running under your user account could also connect to the helper. They could equally talk to Paper directly, so the helper doesn't widen what local programs can already do.
+
+### An agent acts on your design
+
+An agent working on your comments can change or delete things in the open Paper file, and Autopilot does it without asking first. Paper's undo takes changes back. Text in a design also reaches the agent, so a file from someone you don't trust could contain instructions aimed at it. Autopilot's limits keep that to Paper and your comments. An agent you run yourself has whatever access you've given it.
+
+If you host your own copy, your site is allowed to do what the mirror page does, including turning Autopilot on. That's one more reason to protect the accounts behind it.
 
 ### Browser permission prompts
 

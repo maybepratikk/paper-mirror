@@ -134,6 +134,36 @@ Paper answered, but the export failed or wasn't static markup.
 
 ---
 
+## Comments and agents
+
+### The Send button says "Connect an agent"
+
+Nothing can take your comments yet. Click it, then turn on **Autopilot** or connect an agent. Your comments stay as drafts until then.
+
+### The button stays on "Iterating"
+
+The comments were sent, and no agent has resolved them yet.
+
+- **Using your own agent?** Connected isn't the same as waiting. Ask it: *"Wait for my Paper Mirror comments and make the changes."* It gets the ones you've already sent.
+- **Using Autopilot?** Open the Agents menu (the plug) to see what it's doing. It stops after 15 minutes, and what it didn't finish comes back as drafts.
+- To take a comment back, click its pin and edit or delete it.
+
+### Autopilot isn't in the Agents menu
+
+It's listed when the helper finds the `claude` command. Install [Claude Code](https://claude.com/claude-code), run `claude` once to sign in, then reload the mirror.
+
+### Autopilot stopped, or couldn't do a comment
+
+Hover the Send button for the reason. Check that Paper Desktop is open on the file, and that `claude` works in a terminal (you're signed in, and your plan's limit isn't used up). Then press Send again.
+
+### An agent says "Set up", but not "Connected"
+
+It reads its settings when it starts. Quit and reopen it. If it still doesn't connect, click **Disconnect**, then **Connect** again.
+
+### Codex stops waiting after a minute
+
+Its limit for one tool call is too short for a wait. **Connect** sets it for you. If you added the server by hand, add `tool_timeout_sec = 300` under `[mcp_servers.pmirror]` in `~/.codex/config.toml`.
+
 ## Installing
 
 **"Couldn't find a Node.js download"**: your processor or system isn't supported by the current Node.js release. Paper Mirror needs a 64-bit Mac (Apple silicon or Intel) or 64-bit Windows (x64 or ARM).

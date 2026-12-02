@@ -2,6 +2,17 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## Unreleased
+
+- Comment on the preview, and your own agent makes the changes in Paper. Press C, click anything and write, then press Send to agent (Shift+S). Each comment carries the exact Paper layer it's on. Resolved comments disappear from the mirror.
+- Autopilot: Send runs Claude Code in the background, with no chat or terminal open. It's off until you turn it on, and can only use Paper and Paper Mirror.
+- The Agents menu (the plug in the toolbar) shows which agents are connected or waiting, and connects Claude Code, Codex or Cursor with one click.
+- New: `npx pmirror mcp`, an MCP server for any other agent. Claude Code can also be woken when you send, through its channels preview.
+- Comments open from the exact point you clicked, and flip near the window's edges. The box and its pin morph into each other like liquid.
+- Comments and the design width button are in the toolbar now. The mode menu has only Saver, Live and Refresh.
+- Faster: the setup page's moving grain no longer runs behind your design, where it made the toolbar's glass redraw about 20 times a second.
+- Fixed: the R, F and other letter shortcuts work again after clicking a toolbar button.
+
 ## 0.6.5 · 1 December 2026
 
 - Frames adapt to any window: on a wider screen they fill it, with text, images and buttons at their real size. Press F to see the frame at its exact design width instead.

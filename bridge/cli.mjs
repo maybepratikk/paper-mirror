@@ -12,6 +12,7 @@ import { createStore, defaultDataDir } from './store.mjs';
 import { install, UPDATE_EXIT_CODE } from './install.mjs';
 import { downloadNpmHelper, downloadSiteHelper } from './update.mjs';
 import { diagnose, report } from './doctor.mjs';
+import { runMcp } from './mcp.mjs';
 
 const version = typeof PAPER_MIRROR_VERSION === 'string' ? PAPER_MIRROR_VERSION : 'dev';
 const { values, positionals } = parseArgs({
@@ -24,9 +25,16 @@ const { values, positionals } = parseArgs({
   },
 });
 const command = positionals[0];
-if (command && !['install', 'uninstall', 'doctor'].includes(command)) {
-  console.log(`Unknown command "${command}". Run pmirror, pmirror install, pmirror uninstall or pmirror doctor.`);
+if (command && !['install', 'uninstall', 'doctor', 'mcp'].includes(command)) {
+  console.log(`Unknown command "${command}". Run pmirror, pmirror install, pmirror uninstall, pmirror doctor or pmirror mcp.`);
   process.exit(1);
+}
+
+// The MCP server for the user's agent: stdio only, nothing else on stdout.
+// It runs until the agent closes it; the helper itself doesn't start here.
+if (command === 'mcp') {
+  runMcp({ port: PORT, version });
+  await new Promise(() => {});
 }
 
 if (command === 'doctor') {

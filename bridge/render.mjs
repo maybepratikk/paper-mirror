@@ -12,21 +12,51 @@ const tags = new Set((
 ).split(' '));
 const safeAttribute = /^(?:[a-zA-Z][a-zA-Z\d-]*|xml:space)$/;
 const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
-// The preview's only script: forwards Space, R and F to the page, tells it
+// The preview's only script: forwards Space, R, F, C, V and ⇧S to the page, tells it
 // whether the frame is wider than the window (so the page can say why), and
 // follows two settings the page passes in <meta> tags:
 // - mirror-fit: shows the frame at its exact design width, unscaled: centered
 //   on wider windows, scrolling sideways on narrower ones (top-level frames only)
 // - mirror-scroll: restores the scroll position (again once fonts and images
 //   have loaded, unless the viewer has scrolled meanwhile); it reports scrolling
-const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m={Space:'mirror-toggle',KeyR:'mirror-refresh',KeyF:'mirror-fit'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
+const frameKeys = "addEventListener('keydown',e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input,textarea,select,[contenteditable=true]'))return;const m=e.shiftKey?{KeyS:'mirror-send'}[e.code]:{Space:'mirror-toggle',KeyR:'mirror-refresh',KeyF:'mirror-fit',KeyC:'mirror-comment',KeyV:'mirror-select'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
   + "addEventListener('pointerdown',()=>parent.postMessage('mirror-activity','*'));"
   + "{const r=document.querySelector('meta[name=mirror-fit]')&&document.querySelector('.frame-layout:not(.nested)[data-mirror-width]'),w=r&&r.dataset.mirrorWidth+'px';if(w)Object.assign(r.style,{width:w,minWidth:w,maxWidth:'none'})}"
   + "{let t;addEventListener('scroll',()=>{t||=requestAnimationFrame(()=>{t=0;parent.postMessage({mirrorScroll:[scrollX,scrollY]},'*')})},{passive:true})}"
   + "{const s=document.querySelector('meta[name=mirror-scroll]')?.content.split(',').map(Number);if(s){scrollTo(...s);const a=[scrollX,scrollY];addEventListener('load',()=>{if(scrollX===a[0]&&scrollY===a[1])scrollTo(...s)})}}"
   + "{let o;const f=()=>{const d=document.documentElement,v=d.scrollWidth>d.clientWidth+1;if(v!==o){o=v;parent.postMessage({mirrorOverflow:v},'*')}};addEventListener('load',f);addEventListener('resize',f);new ResizeObserver(f).observe(document.documentElement);f()}";
+// Comments: the page turns comment mode on and lists the frame's pins
+// ({mirrorComments: {on, pins: [{id, node, at, n, state, active, glow}]}}):
+// active hides a pin while its box stands in for it; glow lights a pin up
+// softly from inside as it takes its comment in. A pin that's gone from the
+// list (resolved or deleted) shrinks away into its point. In comment mode the
+// layer under the pointer (any element with a Paper id) is outlined, and a
+// click picks it ({mirrorPick}, with the point clicked). Pins sit where you
+// clicked on their layer (at: its share of the layer's width and height);
+// clicking one asks to open it ({mirrorPin: {id, rect}}, the pin's box at
+// rest). Escape leaves comment mode.
+// A comment opens from its point so that it always touches it: to the right and
+// up, or to the left when there's no room on the right, and down near the top
+// (flip). The pin and its box point with the same corner.
+const frameComments = `{let on=false,pins=[];
+const root=()=>document.querySelector('[data-preview-root]'),layer=document.createElement('div'),box=document.createElement('div');
+layer.style.cssText='position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647';
+box.style.cssText='position:absolute;display:none;pointer-events:none;box-shadow:0 0 0 1.5px #0d99ff;border-radius:2px';
+layer.append(box);document.body.append(layer);
+const pick=e=>{const r=root(),t=e.target instanceof Element&&e.target.closest('[id]');return t&&r&&r.contains(t)&&!layer.contains(t)?t:null};
+const place=(el,s)=>{const r=el.getBoundingClientRect();s.left=r.left+scrollX+'px';s.top=r.top+scrollY+'px';return r};
+const outline=el=>{const s=box.style;if(!el||!on){s.display='none';return}const r=place(el,s);s.width=r.width+'px';s.height=r.height+'px';s.display='block'};
+const css=document.createElement('style');css.textContent='[data-mirror-pin]{position:absolute;display:grid;place-items:center;min-width:28px;height:28px;margin:0;padding:0 9px;box-sizing:border-box;border:0;border-radius:14px 14px 14px 4px;background:rgb(23 23 23/.8);-webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);color:#fafafa;font:600 12px/1 system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;box-shadow:inset 0 1px 0 rgb(255 255 255/.14),inset 0 0 0 1px rgb(255 255 255/.08),0 0 0 .5px rgb(0 0 0/.3),0 4px 12px rgb(0 0 0/.22);cursor:pointer;translate:0 -100%;transform-origin:bottom left;transition:scale 160ms cubic-bezier(.32,.72,0,1)}[data-mirror-pin][data-fx]{translate:-100% -100%;border-radius:14px 14px 4px 14px;transform-origin:bottom right}[data-mirror-pin][data-fy]{translate:0 0;border-radius:4px 14px 14px 14px;transform-origin:top left}[data-mirror-pin][data-fx][data-fy]{translate:-100% 0;border-radius:14px 4px 14px 14px;transform-origin:top right}[data-mirror-pin]:hover{scale:1.12}[data-mirror-pin]:active{scale:1.02}[data-mirror-pin][data-state=sent]{color:#a3a3a3}[data-mirror-pin][data-state=resolved]{background:rgb(20 174 92/.88)}[data-mirror-pin][data-active]{visibility:hidden}[data-mirror-pin]:focus-visible{outline:2px solid #0d99ff;outline-offset:3px}@media (prefers-reduced-motion:reduce){[data-mirror-pin]{transition:none}}';layer.append(css);
+const at=(el,c)=>{const r=el.getBoundingClientRect(),f=Array.isArray(c.at)?c.at:[0,0];return[r.left+f[0]*r.width,r.top+f[1]*r.height]};
+const flip=(x,y)=>{const W=document.documentElement.scrollWidth;return[x+328>W&&x>W/2,y<112]};
+const draw=()=>{const old=new Map(),keep=new Set(),still=matchMedia('(prefers-reduced-motion:reduce)').matches;for(const p of layer.querySelectorAll('[data-mirror-pin]:not([data-leaving])'))old.set(p.dataset.mirrorPin,p);for(const c of pins){const el=document.getElementById(c.node);if(!el)continue;let p=old.get(c.id);if(!p){p=document.createElement('button');p.type='button';p.dataset.mirrorPin=c.id;layer.append(p)}keep.add(c.id);const[x,y]=at(el,c),n=String(c.n),L=x+scrollX+'px',T=y+scrollY+'px';if(p.dataset.state!==c.state)p.dataset.state=c.state;if(p.textContent!==n){p.textContent=n;p.setAttribute('aria-label','Comment '+n)}if(p.hasAttribute('data-active')!==!!c.active)p.toggleAttribute('data-active',!!c.active);const[fx,fy]=flip(x+scrollX,y+scrollY);p.toggleAttribute('data-fx',fx);p.toggleAttribute('data-fy',fy);if(p.style.left!==L)p.style.left=L;if(p.style.top!==T)p.style.top=T;if(c.glow&&!still){const b=getComputedStyle(p).boxShadow;const g=a=>({boxShadow:'inset 0 0 10px rgb(255 255 255/'+.5*a+'),inset 0 0 0 1px rgb(255 255 255/'+.4*a+'),'+b,easing:'cubic-bezier(.37,0,.63,1)'});p.animate([g(0),{...g(1),offset:.35},g(0)],{duration:900})}}for(const[id,p]of old){if(keep.has(id))continue;if(!pins.some(c=>c.id===id)&&!p.hasAttribute('data-active')&&!still){p.setAttribute('data-leaving','');p.style.pointerEvents='none';p.animate([{scale:1,opacity:1},{scale:.4,opacity:0}],{duration:200,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'}).onfinish=()=>p.remove()}else p.remove()}};let q=0;const later=()=>{q||=requestAnimationFrame(()=>{q=0;draw()})};addEventListener('message',e=>{const d=e.source===parent&&e.data&&e.data.mirrorComments;if(!d)return;on=!!d.on;pins=Array.isArray(d.pins)?d.pins:[];document.documentElement.style.cursor=on?'crosshair':'';if(!on)outline(null);draw();if(d.seq)requestAnimationFrame(()=>parent.postMessage({mirrorDrawn:d.seq},'*'))});
+let mv=0,me;addEventListener('pointermove',e=>{if(!on)return;me=e;mv||=requestAnimationFrame(()=>{mv=0;if(on)outline(me.target instanceof Element&&me.target.closest('[data-mirror-pin]')?null:pick(me))})},{passive:true});
+addEventListener('click',e=>{const p=e.target instanceof Element&&e.target.closest('[data-mirror-pin]');if(p){e.preventDefault();e.stopPropagation();const r=p.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;const fx=p.hasAttribute('data-fx'),fy=p.hasAttribute('data-fy');parent.postMessage({mirrorPin:{id:p.dataset.mirrorPin,rect:[fx?r.right-w:r.left,fy?r.top:r.bottom-h,w,h],flip:[fx,fy]}},'*');return}if(!on)return;e.preventDefault();e.stopPropagation();const t=pick(e);if(!t)return;outline(t);const r=t.getBoundingClientRect();parent.postMessage({mirrorPick:{node:t.id,rect:[r.left,r.top,r.width,r.height],point:[e.clientX,e.clientY],flip:flip(e.clientX+scrollX,e.clientY+scrollY),text:(t.innerText||'').trim().slice(0,300),html:t.outerHTML.slice(0,4000)}},'*')},true);
+addEventListener('keydown',e=>{if(on&&e.key==='Escape'){e.preventDefault();parent.postMessage('mirror-comment','*')}});
+addEventListener('resize',later);addEventListener('load',later);new ResizeObserver(later).observe(document.body)}`;
 export const scriptHash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
-export const frameKeyHash = scriptHash(frameKeys);
+const frameScript = frameKeys + frameComments;
+export const frameKeyHash = scriptHash(frameScript);
 
 // Paper exports shader layers as components from @paper-design/shaders-react,
 // with an import line above the JSX. The preview mounts the same components
@@ -584,7 +614,7 @@ ${layout.breakpoint ? `
   .responsive-shell [data-mirror-layout="wrap"]>*{flex-basis:min(14rem,100%)!important}
 }` : ''}
 </style>
-<body>${body}<script>${frameKeys}</script>${runtime ? RUNTIME_TAG : ''}</body></html>`;
+<body>${body}<script>${frameScript}</script>${runtime ? RUNTIME_TAG : ''}</body></html>`;
   return { html, missing: layout.missing, shaders: layout.shaderCount };
 }
 
@@ -607,5 +637,5 @@ export function renderScreenshot({ data, mimeType }, { width } = {}) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${frameKeyHash}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <style>html,body{margin:0;padding:0;background:#fff}img{display:block;width:100%;max-width:${maxWidth};height:auto;margin-inline:auto}</style>
-<body><img alt="" data-mirror-screenshot src="data:${mimeType};base64,${data}"><script>${frameKeys}</script></body></html>`;
+<body><img alt="" data-mirror-screenshot src="data:${mimeType};base64,${data}"><script>${frameScript}</script></body></html>`;
 }

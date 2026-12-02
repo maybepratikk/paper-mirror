@@ -65,11 +65,15 @@ api/                    Vercel functions
   _lib/scripts.js       the Mac and Windows script templates
   _lib/store.js         Upstash REST client and the in-memory store
 bridge/                 the helper (bundled into web/dist/bridge.mjs)
-  cli.mjs               command line: run (with --site, or on its own from npm), install, uninstall, --background
+  cli.mjs               command line: run (with --site, or on its own from npm), install, uninstall, doctor, mcp, --background
   service.mjs           local HTTP server, origin checks, event stream, refresh state
   watcher.mjs           decides when to read Paper (Saver and Live modes), only while a viewer is connected
   paper.mjs             Paper MCP client (the paper mcp relay, or HTTP), free vs counted calls
-  store.mjs             call counter and settings in ~/.paper-mirror (never a design)
+  store.mjs             call counter, settings and comments in ~/.paper-mirror (never a frame)
+  comments.mjs          comments for the agent: checking, sending, waiting, resolving
+  mcp.mjs               pmirror mcp: the MCP server agents start, over stdio, written without an SDK
+  agents.mjs            which agents are connected and installed; connecting and disconnecting one
+  autopilot.mjs         runs Claude Code in the background when comments are sent
   render.mjs            JSX → sanitized static HTML, plus responsive rules
   fonts.mjs             installed fonts: reads font folders, picks faces, serves them to the preview
   update.mjs            downloads a new helper from the site or npm, with progress
@@ -82,6 +86,8 @@ web/                    the site's pages
   style.css
   src/app.js            mirror page logic: find helper, stream, toolbar (phone sharing behind PHONE_PREVIEW)
   src/toolbar.js        draggable toolbar
+  src/popover.js        menus and tips, placed and animated with UI SDK
+  src/morph.js          the liquid morph between a comment's box and its pin
   src/frame-runtime.js  inlines the shader runtime into the sandboxed preview
   src/shader-props.js   turns shader settings into props, including images for image shaders
   src/shader-runtime.js Paper's shader package, bundled on its own as /shader-runtime.js
@@ -147,6 +153,7 @@ npm run test:watch
 | `tests/paper-stdio.test.ts` | Talking to Paper through the `paper mcp` relay, and noticing Paper closing |
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, the page opening from links, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/store.test.ts` | The helper's data folder never keeps a design |
+| `tests/comments.test.ts` | Comments from draft to resolved, their routes and origin checks, the MCP server, Autopilot runs, finding and connecting agents |
 | `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
@@ -181,11 +188,16 @@ Run this before a release. Note which of these you could check.
 | Method & path | Response |
 |---|---|
 | `GET /status` | `{ app, version, allowed }` (`allowed` refers to the calling origin). Without an Origin header it also returns `sites` and `viewers`. |
-| `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, mode, notice, frames, target, updatedAt, usage }`, `frame` `{ etag, html }`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `open-paper`, `unavailable`, `limit`, `other-file`. |
+| `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, mode, notice, frames, target, updatedAt, usage, autopilot, agents }`, `frame` `{ etag, html }`, `comments` `{ fileId, comments }`, `autopilot`, `agents`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `open-paper`, `unavailable`, `limit`, `other-file`. |
 | `POST /control/pause`, `resume`, `refresh` | The `state` object |
 | `POST /control/activity` | A click or key press on the mirror; keeps it from pausing (sent at most every 15 s) |
 | `POST /control/update` | Restarts an installed helper into the new version the toolbar offers (404 unless one is offered and a launcher can restart it) |
 | `POST /control/mode?m=saver\|live`, `POST /control/frame?id=NODE`, `POST /control/view?c=ID&visible=1&returned=1` | The `state` object |
+| `GET /comments?file=ID`, `PUT` `{ comment }`, `DELETE …&id=ID` | `{ comments }`: the file's list. One comment at a time, so tabs never overwrite each other. |
+| `POST /comments/send?file=ID` | Sends the file's drafts: `{ comments, sent }` |
+| `GET /autopilot`, `POST` `{ enabled }` | `{ enabled, available, running, step, error }` |
+| `GET /agents`, `POST /agents/connect` or `/agents/disconnect` `{ key }` | `{ agents, others, waiting }`. `key` is `claude`, `codex` or `cursor`. |
+| `POST /agent/hello`, `GET /agent/wait`, `/agent/next-send`, `/agent/comments`, `POST /agent/resolve` `{ ids }` | For `pmirror mcp`. The two waits are long polls (`timeout` in seconds, `agent` the session). `wait` picks the comments up; `next-send` only says there are some. |
 | `GET /fonts/<key>/<id>` | An installed font a preview uses (see [Fonts](#fonts)) |
 | `GET /` and the page's files | The local mirror page. Public, so it opens from links too. |
 

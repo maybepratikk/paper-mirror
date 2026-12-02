@@ -180,6 +180,14 @@ describe('fit to window', () => {
     expect(root(nested)[0]).not.toContain('data-mirror-width');
   });
 
+  it('lets the preview pick layers and show pins for comments', () => {
+    const html = renderFrame(`<div id="1A-0"><p id="1B-0">Hi</p></div>`, { width: 390, height: 300 });
+    expect(html).toContain("KeyC:'mirror-comment'");
+    expect(html).toContain('mirrorPick');
+    expect(html).toContain('mirrorPin');
+    expect(html).toContain('id="1B-0"');
+  });
+
   it('forwards F from inside the preview', () => {
     expect(renderFrame(`<div><p>Hi</p></div>`, { width: 390, height: 300 })).toContain("KeyF:'mirror-fit'");
   });

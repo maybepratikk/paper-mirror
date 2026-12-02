@@ -49,6 +49,9 @@ body::before {
   100% { transform: translate(0, 0); }
 }
 @media (prefers-reduced-motion: reduce) { body::before { animation: none; } }
+/* The grain is for the setup pages only. Behind a mirrored frame it would
+   repaint the screen 20 times a second and make every glass blur redo itself. */
+body:has(#design:not([hidden]))::before { display: none; animation: none; }
 main {
   box-sizing: border-box;
   display: grid;
@@ -264,6 +267,28 @@ a { color: inherit; text-underline-offset: 3px; }
 /* Frame picker: the frames selected in Paper, when there are several. */
 .frame-picker { display: flex; }
 .frame-picker[hidden] { display: none; }
+/* Send to agent: shown while there are draft comments. */
+.send-button { position: relative; overflow: hidden; display: flex; align-items: center; gap: 6px; box-sizing: border-box; height: 28px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: #fff; color: #171717; font: 500 13px/1 Inter, system-ui, sans-serif; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background-color 300ms cubic-bezier(0.32, 0.72, 0, 1), color 300ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 300ms ease, scale 150ms ease-out, opacity 150ms ease; }
+.send-button > * { flex: none; }
+/* The old icon and words, fading out where they were while the button morphs. */
+.send-button .send-ghost { position: absolute; display: block; margin: 0; pointer-events: none; }
+.send-button[hidden] { display: none; }
+.send-button:active { scale: 0.96; }
+.send-button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .send-button:hover { background: #e5e5e5; } }
+/* Sent: the agent is working. The toolbar's glass, raised a touch, with the
+   Paper Mirror mark whose dots shimmer in a diagonal wave. */
+.send-button[data-working] { background: rgb(255 255 255 / 10%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 30%); color: #fafafa; cursor: default; }
+.send-button .working-icon, .send-button[data-working] .send-icon { display: none; }
+.send-button[data-working] .working-icon { display: block; }
+.working-icon rect { opacity: 0.9; }
+.working-icon circle { opacity: 0.25; animation: dot-wave 1.4s ease-in-out infinite; animation-delay: calc(var(--i) * 90ms); }
+@keyframes dot-wave { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+@media (hover: hover) and (pointer: fine) { .send-button[data-working]:hover { background: rgb(255 255 255 / 10%); } }
+.send-button[data-working]:active { scale: none; }
+@media (prefers-reduced-motion: reduce) { .working-icon circle { animation: none; opacity: 0.7; } }
+.send-button:disabled { cursor: progress; opacity: 0.7; }
+@media (prefers-reduced-motion: reduce) { .send-button { transition: none; } .send-button:active { scale: none; } }
 .frame-button { display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 28px; max-width: 200px; padding: 0 6px 0 10px; border: 0; border-radius: 999px; background: transparent; color: #fff; font: 500 13px/1 Inter, system-ui, sans-serif; transition: background-color 150ms ease, scale 150ms ease-out; }
 .controls.dragging .frame-button { cursor: grabbing; }
 .frame-button:active { scale: 0.96; }
@@ -310,3 +335,98 @@ dialog[open]::backdrop { opacity: 1; transition: opacity 220ms cubic-bezier(0.32
 [data-state="stopped"] .dot { background: var(--muted); animation: none; }
 [data-state="live"] .dot { background: var(--accent); animation: none; }
 .badge { position: fixed; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); font-size: 13px; }
+
+/* ---------- Comments ---------- */
+/* A comment is its pin opened up (app.js morphs one into the other), so the
+   box has the pin's glass and speech-bubble shape: rounded, with a small
+   corner at the bottom left where it points. Corners are concentric: the
+   box's 16px is the field's 12px plus the 4px padding. */
+.comment-composer { position: fixed; z-index: 30; inset: auto; margin: 0; border: 0; display: flex; align-items: flex-start; gap: 2px; box-sizing: border-box; width: min(280px, calc(100vw - 24px)); padding: 4px; overflow: visible; background: transparent; color: #e5e5e5; font: 400 13px/1.5 Inter, system-ui, sans-serif; }
+/* The glass is its own layer behind the content, so the morph only resizes
+   this empty surface: the text is laid out once, at its final size. */
+.composer-surface { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: var(--corners, 16px 16px 16px 4px); background: rgb(23 23 23 / 80%); -webkit-backdrop-filter: blur(16px) saturate(1.6); backdrop-filter: blur(16px) saturate(1.6); box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), inset 0 0 0 1px rgb(255 255 255 / 8%), 0 0 0 0.5px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 24%); }
+/* (Not the morph's own drawing, which must stay out of the box's layout.) */
+.comment-composer > :not(.composer-surface, svg) { position: relative; }
+/* The pin's number, shown on the surface as it morphs into the pin (and
+   fading as it opens), so handing over to the real pin is seamless. */
+/* While morphing, the glass is cut to the pin-and-comment outline, and its
+   shadow and edge are drawn from the same outline (morph.js). */
+.composer-surface[data-morphing] { border-radius: 0; box-shadow: none; }
+.morph-shadow { position: absolute; overflow: visible; pointer-events: none; }
+.morph-shadow path { fill: #000; }
+.morph-ring, .morph-edge { position: absolute; overflow: visible; pointer-events: none; }
+/* Twice as wide as they look: each is cut to its side of the outline. */
+.morph-ring path { fill: none; stroke: rgb(0 0 0 / 30%); stroke-width: 1; }
+.morph-edge path:first-child { fill: none; stroke: rgb(255 255 255 / 8%); stroke-width: 2; }
+.morph-edge path:last-child { fill: rgb(255 255 255 / 14%); fill-rule: evenodd; transform: translateY(1px); }
+.morph-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.composer-pin-label { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; color: #fafafa; font: 600 12px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; opacity: 0; pointer-events: none; }
+.comment-composer[hidden] { display: none; }
+/* A new comment grows out of the point you clicked and shrinks back into it
+   (UI SDK's animateIn and animateOut; app.js sets --origin). Quick both ways,
+   quicker on the way out. */
+.comment-composer { transform-origin: var(--origin, 0 100%); transition: scale 140ms cubic-bezier(0.32, 0.72, 0, 1); }
+.comment-composer[data-starting-style], .comment-composer[data-ending-style] { scale: 0.5; }
+/* The parts fade, not the box: a fading parent turns off the glass's blur. */
+.comment-composer[data-fades] > * { transition: opacity 140ms cubic-bezier(0.32, 0.72, 0, 1); }
+.comment-composer[data-starting-style] > *, .comment-composer[data-ending-style] > * { opacity: 0; }
+.comment-composer[data-ending-style], .comment-composer[data-ending-style] > * { transition-duration: 100ms; transition-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+@media (prefers-reduced-motion: reduce) { .comment-composer, .comment-composer[data-starting-style], .comment-composer[data-ending-style] { scale: none; } }
+.comment-composer textarea { flex: 1; box-sizing: border-box; min-width: 0; min-height: 36px; max-height: 200px; margin: 0; padding: 7px 10px; border: 0; border-radius: 12px; background: transparent; color: #fafafa; font: inherit; resize: none; field-sizing: content; }
+.comment-composer textarea::placeholder { color: #8f8f8f; }
+.comment-composer textarea:focus { outline: none; }
+/* A new comment's preview: read-only until clicked. It's the box less the
+   pin's 28px and the 8px between them, taken from the trash icon's place, so
+   the words wrap just as they did. */
+.comment-composer[data-preview] { width: calc(min(280px, 100vw - 24px) - 36px); }
+.comment-composer[data-preview] .composer-delete { display: none !important; }
+.comment-composer[data-preview] textarea { padding-right: 12px; }
+.comment-composer[data-preview] textarea { cursor: pointer; }
+.composer-delete { display: grid; flex: none; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: #8f8f8f; }
+/* It keeps its place while hidden, so the text never wraps anew. */
+.composer-delete[hidden] { display: grid !important; visibility: hidden; }
+@media (hover: hover) and (pointer: fine) { .composer-delete:hover { background: rgb(248 113 113 / 12%); color: #f87171; } }
+.composer-delete:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* Comments, Autopilot and fit sit in the toolbar; on, they hold a soft fill. */
+.tool-hint { position: relative; }
+.tool-hint .icon-button svg { opacity: 0.7; }
+.tool-hint .icon-button[aria-pressed="true"] svg { opacity: 1; }
+.tool-button[aria-pressed="true"], .controls .tool-button[aria-pressed="true"]:hover { background: rgb(255 255 255 / 18%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), 0 1px 3px rgb(0 0 0 / 35%); color: #fff; }
+/* Their tips wait a beat on the first hover; then neighbours swap at once. */
+.tool-hint:hover .hint-tip, .tool-hint:focus-within .hint-tip, .tool-hint .hint-tip { opacity: 0; scale: 0.6; transition: opacity 70ms ease-in, scale 80ms ease-in; }
+.tool-hint.tip-on .hint-tip { opacity: 1; scale: 1; transition: opacity 100ms ease-out, scale 140ms cubic-bezier(0.32, 0.72, 0, 1); }
+.tool-hint.tip-instant .hint-tip { transition: none; }
+.hint-tip kbd { margin-left: 8px; color: #737373; font: inherit; }
+@media (prefers-reduced-motion: reduce) { .tool-hint .hint-tip, .tool-hint.tip-on .hint-tip { scale: none; transition: opacity 80ms ease; } .tool-hint.tip-instant .hint-tip { transition: none; } }
+
+/* Agents: a green dot on the plug when an agent is connected or Autopilot
+   is on; none when nobody can take comments. */
+#agents-button { position: relative; }
+.agent-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; box-shadow: 0 0 0 1.5px #171717; }
+.agent-dot[data-state="none"] { display: none; }
+.agent-dot[data-state="ready"] { background: #7ED5A1; }
+.agent-dot[data-state="idle"] { background: #7ED5A1; }
+.agents-menu { width: min(320px, calc(100vw - 24px)); padding: 4px; }
+.agents-heading { margin: 0; padding: 6px 8px 4px; color: #737373; font: 500 12px/1.5 Inter, system-ui, sans-serif; }
+#agents-list { display: grid; gap: 2px; }
+.agent-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; align-items: start; column-gap: 10px; padding: 8px; border-radius: 4px; font: 13px/1.4 Inter, system-ui, sans-serif; }
+.agent-row .status-dot { width: 8px; height: 8px; margin-top: calc((1.4em - 8px) / 2); border-radius: 50%; background: #525252; }
+.agent-row .agent-action { align-self: center; }
+.agent-row[data-state="ready"] .status-dot { background: #7ED5A1; }
+.agent-row[data-state="idle"] .status-dot { background: #7ED5A1; }
+.agent-name { color: #fafafa; font-weight: 500; }
+.agent-status { display: block; color: #a3a3a3; font-size: 12px; text-wrap: pretty; }
+.agent-action { padding: 4px 10px; border: 0; border-radius: 999px; background: rgb(255 255 255 / 10%); color: #fff; font: 500 12px/1.4 Inter, system-ui, sans-serif; transition: background-color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .agent-action:hover { background: rgb(255 255 255 / 16%); } }
+.agent-action:disabled { opacity: 0.5; }
+.agents-other { display: grid; gap: 4px; margin-top: 4px; padding: 8px; border-top: 1px solid rgb(255 255 255 / 6%); color: #737373; font: 12px/1.5 Inter, system-ui, sans-serif; }
+.agents-other code { color: #d4d4d4; font: 12px/1.5 "Geist Mono", ui-monospace, monospace; user-select: all; }
+.agents-command { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.agents-copy { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin-right: -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #a3a3a3; transition: background-color 150ms ease, color 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .agents-copy:hover { background: rgb(255 255 255 / 8%); color: #fff; } }
+.agents-copy:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.agents-copy .row-trailing { display: grid; color: inherit; }
+.agents-copy .row-trailing > span { grid-area: 1 / 1; }
+.agents-copy .row-trailing[data-state="done"] { color: #7ED5A1; }
+#agents-tip { white-space: nowrap; }

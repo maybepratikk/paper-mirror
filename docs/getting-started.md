@@ -148,7 +148,11 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 
 The floating toolbar in the corner:
 
-- **Paper Mirror ●:** hover for the status. Click it for options: **Saver** or **Live** (below), **Refresh now** (or press <kbd>R</kbd>), and **Show at 1440 px** (or press <kbd>F</kbd>, with your frame's own width): shows a frame that adapts at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** turns adapting back on. Frames that can't adapt are always at their real size, so the option is hidden for them. It stays on until you turn it off.
+- **Plug:** your agents. Shows who's connected, connects one, and turns on Autopilot ([below](#comments-for-your-agent)). A green dot means someone can take your comments.
+- **Speech bubble** (or <kbd>C</kbd>): turns commenting on and off.
+- **Arrows** (or <kbd>F</kbd>): **Show at 1440 px** (with your frame's own width) shows a frame that adapts at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** turns adapting back on. Frames that can't adapt are always at their real size, so the button is hidden for them. It stays on until you turn it off.
+- **Leaf or bolt:** the current mode. Click it to choose **Saver** (leaf) or **Live** (bolt), below, or **Refresh now** (or press <kbd>R</kbd>).
+- **Send to agent:** appears when you have comments to send.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - **At the left end, one hint at a time** (the download icon first, then the ⓘ). Each tip opens from its icon.
@@ -161,8 +165,75 @@ Drag the toolbar anywhere. It remembers its position.
 |---|---|
 | <kbd>Space</kbd> | Pause or resume |
 | <kbd>R</kbd> | Refresh now |
+| <kbd>F</kbd> | Show the frame at its design width, or fit it back to the window |
+| <kbd>C</kbd> | Comment on a layer |
+| <kbd>V</kbd> or <kbd>Esc</kbd> | Stop commenting |
+| <kbd>⇧</kbd> <kbd>S</kbd> | Send your draft comments to your agent |
 | Arrow keys | Move the toolbar when it has focus (hold <kbd>Shift</kbd> for bigger steps) |
 | <kbd>Home</kbd> | Put the toolbar back in its corner (when it has focus) |
+
+### Comments for your agent
+
+> **New.** Comments, the Agents menu and Autopilot are on `main` and come to npm with the next release, after 0.6.5.
+
+Comment on the preview, and your own AI agent makes the changes in Paper.
+
+#### Writing comments
+
+- Press <kbd>C</kbd> or click the speech bubble. Layers are outlined as you move over them.
+- Click where you mean, and write. The box's pointed corner marks the spot.
+- <kbd>↵</kbd> posts the comment, and its numbered pin comes out of the box. <kbd>⇧</kbd> <kbd>↵</kbd> adds a line.
+- Your next click only closes the comment you're looking at. Click a pin to read, edit or delete it.
+- <kbd>V</kbd> or <kbd>Esc</kbd> leaves comment mode.
+
+Press **Send to agent** (or <kbd>⇧</kbd> <kbd>S</kbd>) to send every draft in the file at once. The button shows **Iterating** until the agent is done. Each comment it resolves disappears from the mirror, pin and all. Editing a comment you've already sent makes it a draft again.
+
+The agent gets, for each comment: your words, the Paper file and frame, the exact layer (its id in Paper, its HTML and its text), and where on it you clicked.
+
+#### Who takes the comments
+
+Click the plug. It lists Autopilot and the agents on your computer, and the Send button says where your comments will go:
+
+| The button says | It means |
+|---|---|
+| **Connect an agent** | Nobody can take them yet. Clicking opens the Agents menu. |
+| **Send 2 to Autopilot** | Autopilot is on |
+| **Send 2 to agent** | An agent is connected |
+
+An agent that's waiting always goes first, so Autopilot never works on the same comments.
+
+#### Autopilot
+
+Turn it on in the Agents menu, where it's listed if [Claude Code](https://claude.com/claude-code) is installed. You need to have signed in to Claude Code once. After that, **Send** runs it in the background, and you don't need a chat or a terminal open. Paper Desktop does need to be open.
+
+- It runs only when you send, and uses your Claude plan.
+- It can use Paper's tools and Paper Mirror's. It has no shell, files or web access.
+- The Agents menu shows what it's doing.
+- Comments it couldn't do come back as drafts, and the reason is in the Send button's tooltip. A run stops after 15 minutes.
+- Undo in Paper takes back anything you don't like.
+
+#### Your own agent
+
+1. In the Agents menu, click **Connect** next to Claude Code, Codex or Cursor. This adds Paper Mirror to that agent's settings file, and keeps a copy of the old file next to it (ending in `.bak-pmirror`).
+2. Restart the agent if it was open. It shows as **Connected**.
+3. Make sure it also has [Paper's MCP server](https://paper.design/docs/mcp), so it can edit the design.
+4. Ask it: *"Wait for my Paper Mirror comments, make the changes, then keep waiting."*
+
+**Disconnect** takes Paper Mirror out of the agent's settings again. An agent that's open keeps it until you restart it.
+
+For any other agent that supports MCP, add a server with the command `npx pmirror mcp`. In a terminal, Claude Code can also be connected with `claude mcp add pmirror -- npx pmirror mcp`.
+
+**Wake Claude Code instead of keeping it waiting.** A waiting agent uses a little of your limit each time it asks again. Started from a terminal like this, Claude Code sits idle until you press Send:
+
+```bash
+claude --dangerously-load-development-channels server:pmirror
+```
+
+This uses Claude Code's channels, a research preview, so the flag may change. Autopilot needs none of it.
+
+#### Where comments are kept
+
+On your computer, per Paper file, until they're resolved or you delete them. They survive reloads, and every open mirror tab shows the same ones. See [Privacy](privacy.md#what-an-agent-sees) for what an agent sees.
 
 ### Saver and Live
 

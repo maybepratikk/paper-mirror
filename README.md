@@ -24,7 +24,7 @@
 
 ---
 
-Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits as you work. Free, open source, and nothing to sign up for.
+Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits as you work. Comment on the preview, and your own AI agent makes the changes in Paper. Free, open source, and nothing to sign up for.
 
 ## Quick start
 
@@ -91,18 +91,51 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 
 | Control | What it does |
 |---|---|
-| **Paper Mirror ●** | Hover for the status. Click to switch between **Saver** and **Live**, or to refresh. |
+| **Plug** | Your agents: who's connected, connecting one, and **Autopilot**. A green dot means someone can take your comments. |
+| **Speech bubble** | Turns commenting on and off |
+| **Arrows** | Shows the frame at its design width, or fits it back to the window. Hidden when the frame can't adapt. |
+| **Leaf or bolt** | Switches between **Saver** (leaf) and **Live** (bolt), and refreshes |
 | **Pause / Resume** | Stops reading Paper and keeps the preview on screen |
 | **Frame menu** | Appears when several frames are selected in Paper, to switch between them |
 | **ⓘ** | Appears when the frame won't adapt to other window sizes, with a tip to fix it |
 | **Download icon** | Appears when an update is waiting. Click it to update; it fills up as the update downloads. |
+| **Send to agent** | Appears when you have draft comments: hands them all to your agent. Shows **Iterating** until the agent resolves them. |
 
 | Key | What it does |
 |---|---|
 | <kbd>Space</kbd> | Pause or resume |
 | <kbd>R</kbd> | Refresh now |
+| <kbd>F</kbd> | Show the frame at its design width, or fit it back to the window |
+| <kbd>C</kbd> | Comment: click a layer and write (<kbd>↵</kbd> posts, <kbd>⇧</kbd> <kbd>↵</kbd> adds a line) |
+| <kbd>V</kbd> or <kbd>Esc</kbd> | Stop commenting |
+| <kbd>⇧</kbd> <kbd>S</kbd> | Send your draft comments to your agent |
 | Arrow keys | Move the toolbar when it has focus (hold <kbd>Shift</kbd> for bigger steps) |
 | <kbd>Home</kbd> | Put the toolbar back in its corner (when it has focus) |
+
+### Comments for your agent
+
+> **New.** Comments, the Agents menu and Autopilot are on `main` and come to npm with the next release, after 0.6.5.
+
+Comment on the preview, press Send, and your own agent makes the changes in Paper. The mirror then shows the result.
+
+1. Press <kbd>C</kbd>, click anything in the preview, and write. <kbd>↵</kbd> posts it as a numbered pin.
+2. Press **Send to agent** (or <kbd>⇧</kbd> <kbd>S</kbd>). The button shows **Iterating** while the agent works.
+3. Each comment is resolved as it's done: its pin disappears, and you see the new design.
+
+The agent isn't guessing from a screenshot. Each comment carries the exact Paper layer it's on, that layer's HTML and text, and where you clicked.
+
+**Who does the work?** Click the plug in the toolbar and choose:
+
+| | Autopilot | Your own agent |
+|---|---|---|
+| What happens on Send | Paper Mirror runs Claude Code in the background. No chat or terminal open. | The agent you have open picks the comments up |
+| Works with | Claude Code | Claude Code, Codex, Cursor, or any agent that supports MCP |
+| Set up | **Turn on** (needs Claude Code installed and signed in) | **Connect**, then restart the agent and ask it to wait for your comments. It also needs [Paper's MCP server](https://paper.design/docs/mcp). |
+| Can use | Paper and Paper Mirror only: no shell, files or web | Whatever you allow it |
+
+If an agent is already waiting, it gets the comments. Otherwise Autopilot does, if it's on. Both use your own plan with that agent; Paper Mirror has no account of its own.
+
+Comments stay on your computer until they're resolved or you delete them. [More about comments](docs/getting-started.md#comments-for-your-agent).
 
 **Saver or Live?**
 
@@ -158,9 +191,11 @@ Paper only shares designs with programs running on your own computer, and it blo
 
 ## Privacy and security
 
-- **Your designs never leave your computer.** Paper → helper → your browser tab.
+- **The mirror keeps your designs on your computer.** Paper → helper → your browser tab. If you send comments to an AI agent, that agent reads the design through Paper and sends what it reads to its own provider, as it does whenever you use it.
 - **Paper is read only while a mirror tab is open.** No tab, no reads, even with the helper running.
 - **The helper only listens to your computer** (`127.0.0.1`) and refuses every other website.
+- **Autopilot is off until you turn it on.** It can use Paper and Paper Mirror, and nothing else on your computer.
+- **Comments are the one thing it keeps.** Each is saved in the helper's folder with the HTML and text of the layer it's on, until it's resolved or you delete it. Frames themselves are never stored.
 - **Paper's export is never run as code.** It's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
 - **No telemetry, tracking, cookies or accounts.** The preview only fetches web fonts from [Bunny Fonts](https://fonts.bunny.net) and images from Paper's own servers. [Everything it contacts](docs/privacy.md#services-it-contacts).
 - **Installed helpers update themselves** from npm, or from your Vercel site. If you host your own copy, protect your Vercel and GitHub accounts, and [uninstall the helper before deleting the project](docs/security.md#if-you-stop-using-paper-mirror).

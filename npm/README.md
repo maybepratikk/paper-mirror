@@ -26,6 +26,15 @@ npx pmirror uninstall
 
 Something not working? `npx pmirror doctor` checks everything and says what to fix.
 
+## Comment, and your agent changes the design
+
+Press <kbd>C</kbd>, click anything in the preview and write. **Send to agent** hands your comments to your own agent, with the exact Paper layer each one is on. It makes the changes in Paper, and the mirror shows the result.
+
+- **Autopilot** runs Claude Code in the background when you send, with no chat or terminal open.
+- **Claude Code, Codex and Cursor** connect with one click from the plug in the toolbar. For any other agent, add the MCP server `npx pmirror mcp`.
+
+[How it works](https://github.com/maybepratikk/paper-mirror/blob/main/docs/getting-started.md#comments-for-your-agent)
+
 Needs Node.js 20 or newer, on macOS or Windows. No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https://github.com/maybepratikk/paper-mirror#readme).
 
 ## Safety
