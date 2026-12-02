@@ -349,6 +349,11 @@ function element(node, layout) {
     }
     // A frame that adapts follows the window instead of its design width.
     if (layout.fluid && pixels(props.style.width) === layout.fluid.width) props.style.width = '100%';
+    // An app laid out in columns (a rail, a sidebar, the main area) also reaches
+    // the bottom of a taller window, instead of ending at its design height.
+    const height = pixels(props.style.height);
+    if (layout.fluid && height !== undefined && props.style.display === 'flex' && (!props.style.flexDirection || props.style.flexDirection === 'row')
+      && directElements(node).some((child) => grows(nodeStyle(child)))) props.style.height = `max(${height}px, 100vh)`;
     props['data-preview-root'] = '';
   }
   if (props.style && layout.fluid && node !== layout.root) fluid(props, node, tag, layout);
@@ -394,12 +399,12 @@ function fluid(props, node, tag, layout) {
   // 4. A layer that hugs its content (no width, doesn't fill) never shrinks,
   //    as in Paper: its filling neighbours give way instead, so a button's
   //    label isn't clipped.
-  const hugs = style.width === undefined && style.flexBasis === undefined && !(Number(style.flexGrow) > 0) && style.flex === undefined;
+  const hugs = style.width === undefined && style.flexBasis === undefined && !grows(style) && style.flex === undefined;
   if (hugs && style.flexShrink === undefined) style.flexShrink = 0;
   // 5. A row of three or more filling children wraps instead of squeezing them.
   const kids = directElements(node);
   const row = style.display === 'flex' && (!style.flexDirection || style.flexDirection === 'row');
-  if (row && kids.length >= 3 && kids.every((kid) => Number(nodeStyle(kid).flexGrow) > 0)) {
+  if (row && kids.length >= 3 && kids.every((kid) => grows(nodeStyle(kid)))) {
     props['data-mirror-layout'] ??= 'wrap-fluid';
     layout.wraps = true;
   }
@@ -440,6 +445,11 @@ function nodeStyle(node) {
 function pixels(value) {
   if (typeof value === 'number') return value;
   return /^\d+(?:\.\d+)?px$/.test(value) ? Number.parseFloat(value) : undefined;
+}
+
+// Set to fill in Paper, which exports it as flex: 1 or flexGrow: 1.
+function grows(style) {
+  return Number(style.flexGrow ?? String(style.flex ?? '').trim().split(/\s+/)[0]) > 0;
 }
 
 function directElements(node) {
@@ -485,7 +495,7 @@ function planLayout(root, authoredWidth) {
     });
     // An app shell often has a title bar above the main row: follow the row
     // that grows to fill the height.
-    const growing = candidates.filter((child) => Number(nodeStyle(child).flexGrow) > 0);
+    const growing = candidates.filter((child) => grows(nodeStyle(child)));
     const paths = fullWidth.length ? fullWidth : growing.length === 1 ? growing : candidates;
     if (paths.length !== 1) return layout;
     wrappers.push(row);
@@ -496,7 +506,7 @@ function planLayout(root, authoredWidth) {
   if (panelNodes.length < 2 || panelNodes.length > 4) return layout;
   const panels = panelNodes.map((node) => ({ node, style: nodeStyle(node) }));
   if (panels.some(({ style }) => ['absolute', 'fixed'].includes(style.position))) return layout;
-  const main = panels.filter(({ style }) => Number(style.flexGrow) > 0 && pixels(style.width) === undefined);
+  const main = panels.filter(({ style }) => grows(style) && pixels(style.width) === undefined);
   if (main.length !== 1) return layout;
   const sidebars = panels.filter((panel) => panel !== main[0]);
   const sidebarWidths = sidebars.map(({ style }) => pixels(style.width));
@@ -517,7 +527,7 @@ function planLayout(root, authoredWidth) {
         const style = nodeStyle(child);
         const items = directElements(child);
         if (style.display === 'flex' && (!style.flexDirection || style.flexDirection === 'row')
-          && items.length > 1 && items.every((item) => Number(nodeStyle(item).flexGrow) > 0)) {
+          && items.length > 1 && items.every((item) => grows(nodeStyle(item)))) {
           roles.set(child, 'wrap');
         }
       }
@@ -539,7 +549,9 @@ function canReflow(root, width) {
   if (children.some((child) => ['absolute', 'fixed'].includes(child.position))) return false;
   const fixed = (child) => pixels(child.width) !== undefined;
   if (style.flexDirection === 'column') return !children.some(fixed);
-  return style.flexWrap === 'wrap' || !children.some(fixed);
+  // A row adapts when nothing in it has a fixed width, or when something fills
+  // what the fixed ones (an icon rail) leave.
+  return style.flexWrap === 'wrap' || !children.some(fixed) || children.some((child) => grows(child) && !fixed(child));
 }
 
 function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, runtimeHash = null, localFonts = null, nested = false }) {

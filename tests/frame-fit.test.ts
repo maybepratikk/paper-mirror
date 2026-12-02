@@ -33,6 +33,23 @@ describe('frames that adapt, and what keeps them from adapting', () => {
     expect(fit(html)).toBe('fixed');
   });
 
+  it('adapts an app with a narrow icon rail, and reads Paper’s flex: 1 as fill', () => {
+    const html = renderFrame(`<div style={{ display: 'flex', width: 1512, height: 982 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, width: 48 }}><p>Rail</p></div>
+      <div style={{ display: 'flex', flex: 1, minWidth: 0 }}><p>App</p></div>
+    </div>`, { width: 1512, height: 982 });
+    expect(fit(html)).toBeNull();
+    expect(root(html)[1]).toBe('frame-layout flexible');
+    expect(root(html)[0]).not.toContain('width:1512px');
+    expect(root(html)[0]).toContain('data-mirror-width="1512"'); // so F can show the design width
+    expect(html).toContain('height:max(982px, 100vh)'); // fills a taller window
+  });
+
+  it('still flags a row where nothing fills', () => {
+    expect(fit(renderFrame(`<div style={{ display: 'flex', width: 1512, height: 982 }}>
+      <div style={{ width: 48 }} /><div style={{ width: 1464 }} /></div>`, { width: 1512, height: 982 }))).toBe('fixed');
+  });
+
   it('leaves a flexible frame unflagged', () => {
     const html = renderFrame(`<div style={{ display: 'flex', flexDirection: 'column', padding: 24 }}><p>Hi</p></div>`, { width: 390, height: 600 });
     expect(fit(html)).toBeNull();

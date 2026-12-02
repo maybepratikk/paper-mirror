@@ -2,6 +2,12 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.7.1 · 2 December 2026
+
+- Fixed: the Fit button was missing for app designs with a narrow icon rail. They were wrongly treated as fixed layouts.
+- Layers set to fill in Paper are recognised however Paper exports them, so more frames adapt to the window.
+- App layouts with columns also fill a taller window, instead of ending at their design height.
+
 ## 0.7.0 · 2 December 2026
 
 - Comment on the preview, and your own agent makes the changes in Paper. Press C, click anything and write, then press Send to agent (Shift+S). Each comment carries the exact Paper layer it's on. Resolved comments disappear from the mirror.
