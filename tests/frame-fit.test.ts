@@ -24,8 +24,42 @@ describe('frames that adapt, and what keeps them from adapting', () => {
 
   it('flags layers pinned at fixed positions', () => {
     const pinned = [40, 300, 600].map((left) => `<div style={{ position: 'absolute', left: ${left}, top: 80, width: 200, height: 120 }} />`).join('');
-    const html = renderFrame(shell(pinned), { width: 1440, height: 900 });
+    // In a layer that hugs its content, there's no space for them to follow.
+    const html = renderFrame(shell(`<div style={{ display: 'flex', alignItems: 'center' }}><div style={{ position: 'relative' }}>${pinned}</div></div>`), { width: 1440, height: 900 });
     expect(fit(html)).toBe('pinned');
+    // In the canvas itself, which follows the window, they keep their place in proportion.
+    expect(fit(renderFrame(shell(pinned), { width: 1440, height: 900 }))).toBeNull();
+  });
+
+  it('stretches what fills its space at a fixed size, and keeps sidebars', () => {
+    const html = renderFrame(`<div style={{ display: 'flex', width: 1440, height: 900 }}>
+      <div id="side" style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, width: 220, height: 900 }}><p>Side</p></div>
+      <div id="main" style={{ display: 'flex', flexGrow: 1, height: 900, paddingBlock: '8px', paddingRight: '8px' }}>
+        <div id="panel" style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, width: 1212, height: 884 }}>
+          <div id="cards" style={{ display: 'flex', width: 1212 }}>
+            ${[1, 2, 3, 4].map((n) => `<div id="card${n}" style={{ flexShrink: 0, width: 303 }}><p>Card</p></div>`).join('')}
+          </div>
+          <div id="chart" style={{ position: 'relative', width: 1212, height: 200 }}>
+            <svg id="line" width="1104" height="200" viewBox="0 0 1104 200" style={{ position: 'absolute', left: 108, top: 0 }}><path d="M0 0L9 9" stroke="#fff" /></svg>
+            <div id="label" style={{ position: 'absolute', left: 606, top: 180 }}>10 Nov</div>
+          </div>
+        </div>
+      </div>
+    </div>`, { width: 1440, height: 900 });
+    const style = (id: string) => new RegExp(`id="${id}"[^>]*style="([^"]*)"`).exec(html)![1];
+    expect(style('side')).toContain('width:220px');
+    expect(style('panel')).toContain('flex-grow:1212');
+    expect(style('panel')).not.toContain(';width:');
+    expect(style('panel')).toContain('min-height:884px');
+    expect(style('cards')).toContain('width:100%');
+    expect(style('card4')).toContain('flex-basis:303px');
+    expect(style('line')).toContain('width:91.0891%');
+    expect(style('label')).toContain('left:50%');
+  });
+
+  it('keeps the Fit button for a frame that adapts with a few pinned layers', async () => {
+    const { readFileSync } = await import('node:fs');
+    expect(readFileSync('web/src/app.js', 'utf8')).toContain("if (!root || frameFit(html)?.kind === 'fixed') return null;");
   });
 
   it('flags a fixed layout', () => {
@@ -47,7 +81,7 @@ describe('frames that adapt, and what keeps them from adapting', () => {
 
   it('still flags a row where nothing fills', () => {
     expect(fit(renderFrame(`<div style={{ display: 'flex', width: 1512, height: 982 }}>
-      <div style={{ width: 48 }} /><div style={{ width: 1464 }} /></div>`, { width: 1512, height: 982 }))).toBe('fixed');
+      <div style={{ width: 48 }} /><div style={{ width: 900 }} /></div>`, { width: 1512, height: 982 }))).toBe('fixed');
   });
 
   it('leaves a flexible frame unflagged', () => {

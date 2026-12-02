@@ -572,10 +572,11 @@ $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh');
 
 // The row says what it will do, for the frame on screen: show a frame that
 // adapts at its design width, or fit it back to the window. Frames that can't
-// adapt (and frames inside frames) are always at their real size: no row.
+// adapt (and frames inside frames) are always at their real size: no row. A
+// frame with some pinned layers still adapts, so it keeps the button.
 function designWidth() {
   const root = /<div class="frame-layout[^"]*"[^>]*>/.exec(html ?? '')?.[0];
-  if (!root || frameFit(html)) return null;
+  if (!root || frameFit(html)?.kind === 'fixed') return null;
   return Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]) || null;
 }
 function renderFitToggle() {

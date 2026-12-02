@@ -2,6 +2,11 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.7.2 · 2 December 2026
+
+- Fixed: the Fit button was missing for frames with a few layers at fixed positions, like a chart's labels. Every frame that can adapt has it now.
+- Layers drawn at the exact size of the space they fill (a main panel, a row of cards, tables side by side) now stretch with the window, and charts with them. Sidebars keep their width.
+
 ## 0.7.1 · 2 December 2026
 
 - Fixed: the Fit button was missing for app designs with a narrow icon rail. They were wrongly treated as fixed layouts.

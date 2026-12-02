@@ -356,6 +356,13 @@ function element(node, layout) {
       && directElements(node).some((child) => grows(nodeStyle(child)))) props.style.height = `max(${height}px, 100vh)`;
     props['data-preview-root'] = '';
   }
+  const fill = layout.fills?.get(node);
+  if (fill) {
+    Object.assign(props, fill.props);
+    props.style = Object.assign(props.style ?? Object.create(null), fill.style);
+    for (const key of Object.keys(fill.style)) if (fill.style[key] === undefined) delete props.style[key];
+    if (fill.style.flexGrow !== undefined) delete props.style.flex;
+  }
   if (props.style && layout.fluid && node !== layout.root) fluid(props, node, tag, layout);
   if (props.style) {
     const stack = noteFont(layout.fonts, props.style, layout.vars);
@@ -460,16 +467,124 @@ function directElements(node) {
 // put when the screen narrows. A few are normal (badges, overlays); several
 // mean part of the frame won't adapt.
 const PINNED_LAYERS = 3;
-function pinnedLayers(node, frameWidth, top = true) {
+function pinnedLayers(node, frameWidth, fills, top = true) {
   let count = 0;
   for (const child of directElements(node)) {
     const style = nodeStyle(child);
     if (['absolute', 'fixed'].includes(style.position) && (pixels(style.left) !== undefined || pixels(style.top) !== undefined)
+      && !fills?.has(child) // keeps its place in proportion
       && !(top && (fullWidthBar(style, frameWidth) || centeredLayer(style, frameWidth)))) count++;
     // Inside a small fixed box (an icon, a logo) positions can't affect the layout.
-    if (!(pixels(style.width) < FLUID_WIDTH)) count += pinnedLayers(child, frameWidth, false);
+    if (!(pixels(style.width) < FLUID_WIDTH)) count += pinnedLayers(child, frameWidth, fills, false);
   }
   return count;
+}
+
+// Paper (and agents drawing in it) often give layers the exact size they fill:
+// a 1212px panel in a 1212px space, four 295px cards in 1180px. Sizes that add
+// up to the space around them were meant to fill it, so they follow the window.
+// At the design width every result is the same as the original.
+const near = (a, b) => Math.abs(a - b) <= 1.5;
+const SIDEBAR = 280; // next to something twice as wide, up to this stays fixed
+function sides(style, axis) {
+  const [start, end] = axis === 'x' ? ['Left', 'Right'] : ['Top', 'Bottom'];
+  const parts = String(style.padding ?? 0).trim().split(/\s+/);
+  const short = axis === 'x' ? [parts[3] ?? parts[1] ?? parts[0], parts[1] ?? parts[0]] : [parts[0], parts[2] ?? parts[0]];
+  const pair = style[axis === 'x' ? 'paddingInline' : 'paddingBlock'];
+  const both = pair === undefined ? [] : String(pair).trim().split(/\s+/);
+  const size = (...values) => { const value = values.find((item) => item !== undefined); return pixels(value) ?? (Number.parseFloat(value) || 0); };
+  return size(style['padding' + start], both[0], short[0]) + size(style['padding' + end], both[1], both[0], short[1]);
+}
+const isRow = (style) => style.display === 'flex' && (!style.flexDirection || style.flexDirection === 'row');
+const inFlow = (node) => !['absolute', 'fixed'].includes(nodeStyle(node).position);
+const sum = (values) => values.reduce((total, value) => total + value, 0);
+
+// The fixed widths in a row that fill it exactly, or null.
+function tiles(row, space) {
+  const style = nodeStyle(row);
+  const kids = directElements(row).filter(inFlow);
+  const widths = kids.map((kid) => pixels(nodeStyle(kid).width));
+  if (!isRow(style) || style.flexWrap === 'wrap' || !kids.length || widths.includes(undefined)) return null;
+  return near(sum(widths) + (pixels(style.columnGap ?? style.gap) ?? 0) * (kids.length - 1), space) ? { kids, widths } : null;
+}
+
+function planFill(root, width, height) {
+  const plan = new Map(); // node -> { style, props }
+  const set = (node, style, props = {}) => {
+    const known = plan.get(node) ?? { style: {}, props: {} };
+    plan.set(node, { style: { ...known.style, ...style }, props: { ...known.props, ...props } });
+  };
+  // node is `space` wide at the design width, and follows the window.
+  function across(node, space) {
+    const style = nodeStyle(node);
+    const inner = space - sides(style, 'x');
+    if (node.openingElement.name.name === 'svg' || inner <= 0) return;
+    const kids = directElements(node);
+    const flow = kids.filter(inFlow);
+    if (isRow(style)) {
+      const tiled = tiles(node, inner);
+      if (tiled) {
+        const widest = Math.max(...tiled.widths);
+        tiled.kids.forEach((kid, index) => {
+          const own = tiled.widths[index];
+          if (own <= SIDEBAR && own * 2 <= widest) return;
+          set(kid, { width: undefined, minWidth: 0, flexGrow: own, flexShrink: 1, flexBasis: `${own}px` });
+          across(kid, own);
+        });
+      } else {
+        // One filling layer takes what the fixed ones leave.
+        const growing = flow.filter((kid) => grows(nodeStyle(kid)));
+        const others = flow.filter((kid) => !growing.includes(kid)).map((kid) => pixels(nodeStyle(kid).width));
+        if (growing.length === 1 && !others.includes(undefined)) across(growing[0], inner - sum(others) - (pixels(style.columnGap ?? style.gap) ?? 0) * others.length);
+      }
+    } else if (style.display !== 'grid') {
+      for (const kid of flow) {
+        const own = pixels(nodeStyle(kid).width);
+        if (own !== undefined && near(own, inner)) { set(kid, { width: '100%' }); across(kid, own); }
+        else if (own === undefined && nodeStyle(kid).width === undefined && (style.display !== 'flex' || !style.alignItems || style.alignItems === 'stretch')) across(kid, inner);
+      }
+    }
+    // Layers placed by hand inside it (a chart's line and labels, a bar behind
+    // a row) keep their place in proportion. The frame's own are handled apart.
+    if (node === root || style.position === undefined) return;
+    const share = (px) => `${+(px / space * 100).toFixed(4)}%`;
+    for (const kid of kids.filter((item) => !inFlow(item))) {
+      const own = nodeStyle(kid);
+      const left = pixels(own.left) ?? (/^-\d+(\.\d+)?px$/.test(own.left) ? Number.parseFloat(own.left) : undefined);
+      if (left === undefined || own.right !== undefined) continue;
+      const svg = kid.openingElement.name.name === 'svg';
+      const attr = (name) => { const value = kid.openingElement.attributes.find((item) => item.name?.name === name)?.value; return value && Number.parseFloat(literal(value.expression ?? value)); };
+      const size = pixels(own.width) ?? (svg ? attr('width') : undefined);
+      const next = left ? { left: share(left) } : {};
+      if (svg ? size >= FLUID_WIDTH && attr('viewBox') !== undefined : size > 2 && !kid.children.some((item) => item.type !== 'JSXText' || item.value.trim())) {
+        next.width = share(size);
+        next.maxWidth = 'none';
+        if (svg) {
+          set(kid, {}, { preserveAspectRatio: 'none' });
+          const lines = (shape) => { for (const item of directElements(shape)) { set(item, {}, { vectorEffect: 'non-scaling-stroke' }); lines(item); } };
+          lines(kid);
+        }
+      }
+      set(kid, next);
+    }
+  }
+  // The same for height, along a row of panels that reach the frame's bottom.
+  function down(node, space) {
+    const style = nodeStyle(node);
+    if (!isRow(style) || (style.alignItems && style.alignItems !== 'stretch')) return;
+    const inner = space - sides(style, 'y');
+    for (const kid of directElements(node).filter(inFlow)) {
+      const own = pixels(nodeStyle(kid).height);
+      if (own === undefined || !near(own, inner)) continue;
+      set(kid, { height: undefined, minHeight: `${own}px` });
+      down(kid, own);
+    }
+  }
+  if (root.type === 'JSXElement') {
+    across(root, width);
+    if (Number.isFinite(height)) down(root, height);
+  }
+  return plan;
 }
 
 function planLayout(root, authoredWidth) {
@@ -551,7 +666,7 @@ function canReflow(root, width) {
   if (style.flexDirection === 'column') return !children.some(fixed);
   // A row adapts when nothing in it has a fixed width, or when something fills
   // what the fixed ones (an icon rail) leave.
-  return style.flexWrap === 'wrap' || !children.some(fixed) || children.some((child) => grows(child) && !fixed(child));
+  return style.flexWrap === 'wrap' || !children.some(fixed) || (children.length > 1 && Boolean(tiles(root, width - sides(style, 'x')))) || children.some((child) => grows(child) && !fixed(child));
 }
 
 function renderTree(ast, { width, height }, tokens, { shaders, source, shots = null, runtimeHash = null, localFonts = null, nested = false }) {
@@ -572,14 +687,18 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
     top: new Set(ast.type === 'JSXElement' ? directElements(ast) : []) });
   const mode = nested ? 'frame-layout nested'
     : layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast, width) ? 'frame-layout flexible' : 'frame-layout';
-  if (mode !== 'frame-layout' && !nested && Number.isFinite(width) && width > 0) layout.fluid = { width };
+  if (mode !== 'frame-layout' && !nested && Number.isFinite(width) && width > 0) {
+    layout.fluid = { width };
+    layout.fills = planFill(ast, width, height);
+  }
   // What keeps the frame from adapting, for the toolbar's hint.
   // A nested frame's fixed size is intended: no hint (unless it doesn't fit,
   // which the preview measures).
-  const fit = nested ? null : mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast, width) >= PINNED_LAYERS ? 'pinned' : null;
+  const fit = nested ? null : mode === 'frame-layout' ? 'fixed' : pinnedLayers(ast, width, layout.fills) >= PINNED_LAYERS ? 'pinned' : null;
   // A frame that adapts fills the window, wider than its design too: fills
   // stretch, while text, images and fixed-width layers keep their real size.
-  if (layout.breakpoint || (mode === 'frame-layout flexible' && !fit)) delete shellStyle.width;
+  // A few layers at fixed positions (a chart's labels) don't stop that.
+  if (layout.breakpoint || mode === 'frame-layout flexible') delete shellStyle.width;
   if (layout.breakpoint) {
     delete shellStyle.minHeight;
   } else if (shellStyle.minHeight) {
