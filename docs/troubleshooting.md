@@ -46,7 +46,7 @@ It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design fi
 
 ## Two quick checks
 
-**Is the helper running?** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.7.2","allowed":true,…}`. If the page doesn't load, the helper isn't running.
+**Is the helper running?** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.7.3","allowed":true,…}`. If the page doesn't load, the helper isn't running.
 
 **What does the helper's log say?**
 

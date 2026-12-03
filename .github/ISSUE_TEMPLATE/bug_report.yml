@@ -69,7 +69,7 @@ body:
     attributes:
       label: Paper Mirror version
       description: Open http://127.0.0.1:47831/status and copy the `version`. Leave it empty if the page doesn't open.
-      placeholder: "0.7.2"
+      placeholder: "0.7.3"
   - type: textarea
     id: doctor
     attributes:

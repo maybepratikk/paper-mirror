@@ -2,7 +2,7 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
-## Unreleased
+## 0.7.3 · 3 December 2026
 
 - Autopilot can't read your files any more. It has Paper's tools and Paper Mirror's, and none of Claude Code's own.
 - Autopilot tells you when your Claude Code is too old for it (before 2.0.31).
