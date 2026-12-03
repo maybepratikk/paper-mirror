@@ -15,7 +15,9 @@ import { delimiter, join } from 'node:path';
 
 const PAPER_MCP = 'http://127.0.0.1:29979/mcp';
 const RUN_LIMIT = 15 * 60 * 1000; // a stuck run is stopped after this
-const BLOCKED = ['Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent'];
+// None of Claude Code's own tools are on (--tools ''). These are refused by name
+// too: some versions let tools past --tools on a first start.
+const BLOCKED = ['Bash', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent'];
 
 const PROMPT = `You're Paper Mirror's Autopilot. The user left comments on their Paper design and pressed "Send to agent". Nobody is watching this chat: don't ask questions, just do the work.
 
@@ -71,6 +73,7 @@ export function createAutopilot({ comments, store, agentWaiting = () => false, n
       '-p', PROMPT,
       '--output-format', 'stream-json', '--verbose',
       '--mcp-config', JSON.stringify(mcp), '--strict-mcp-config',
+      '--tools', '',
       '--allowedTools', 'mcp__paper,mcp__pmirror',
       '--disallowedTools', BLOCKED.join(','),
     ];
@@ -121,7 +124,10 @@ export function createAutopilot({ comments, store, agentWaiting = () => false, n
           files.add(comment.file);
         }
         for (const fileId of files) onRevert(fileId);
-        error = code === 0 ? `Autopilot couldn't do ${left.length === 1 ? 'a comment' : `${left.length} comments`}` : 'Autopilot stopped. Your comments are back as drafts';
+        error = code === 0 ? `Autopilot couldn't do ${left.length === 1 ? 'a comment' : `${left.length} comments`}`
+          // Claude Code before 2.0.31 doesn't know --tools.
+          : /unknown option/.test(failure) ? 'Update Claude Code to use Autopilot. Your comments are back as drafts'
+          : 'Autopilot stopped. Your comments are back as drafts';
         if (code !== 0) log(`autopilot: exited ${code}${failure ? `: ${failure}` : ''}`);
       }
       changed();

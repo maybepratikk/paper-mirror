@@ -193,6 +193,10 @@ describe('autopilot', () => {
     comments.send('f1');
     await new Promise((r) => setTimeout(r, 30));
     expect(calls[0].args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--allowedTools', 'mcp__paper,mcp__pmirror']));
+    // None of Claude Code's own tools: no commands, files or web.
+    const after = (flag) => calls[0].args[calls[0].args.indexOf(flag) + 1];
+    expect(after('--tools')).toBe('');
+    expect(after('--disallowedTools').split(',')).toEqual(expect.arrayContaining(['Bash', 'Read', 'Glob', 'Grep', 'Edit', 'Write', 'WebFetch', 'WebSearch']));
     expect(seen.map((s) => s.step)).toContain('Editing in Paper');
     expect(seen.at(-1)).toMatchObject({ running: false, error: null });
     expect(comments.list('f1')).toEqual([]);
@@ -210,6 +214,20 @@ describe('autopilot', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(comments.list('f1')[0]).toMatchObject({ state: 'draft', sentAt: null });
     expect(pilot.status().error).toContain('drafts');
+  });
+
+  it('asks to update a Claude Code that is too old to turn its own tools off', async () => {
+    const { createAutopilot } = await import('../bridge/autopilot.mjs');
+    const store = createStore();
+    store.saveSettings({ autopilot: true });
+    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const { spawn } = fakeSpawn((child) => { child.stderr.emit('data', "error: unknown option '--tools'\n"); child.emit('close', 1); });
+    const pilot = createAutopilot({ comments, store, spawn, claude: () => '/bin/claude' });
+    comments.save('f1', [comment({ id: 'a' })]);
+    comments.send('f1');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(pilot.status().error).toBe('Update Claude Code to use Autopilot. Your comments are back as drafts');
+    expect(comments.list('f1')[0].state).toBe('draft');
   });
 });
 

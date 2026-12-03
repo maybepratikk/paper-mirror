@@ -186,7 +186,7 @@ flowchart LR
 
 **Knowing who's connected.** Each `pmirror mcp` tells the helper which agent started it, then keeps a request open. When that request closes, the agent drops off the list about 15 seconds later. The Agents menu also looks for Claude Code, Codex and Cursor on your computer, and whether Paper Mirror is in their settings. **Connect** writes that entry: a name, and the command that starts `pmirror mcp`.
 
-**Autopilot** skips all that. On Send, the helper runs `claude -p` in your computer's temporary folder, with a fixed prompt and only two MCP servers, Paper's and Paper Mirror's. It steps aside if an agent is already waiting. [What it can and can't do](security.md#what-autopilot-can-and-cant-do).
+**Autopilot** skips all that. On Send, the helper runs `claude -p` in your computer's temporary folder, with a fixed prompt, none of Claude Code's own tools, and only two MCP servers: Paper's and Paper Mirror's. It steps aside if an agent is already waiting. [What it can and can't do](security.md#what-autopilot-can-and-cant-do).
 
 ## How the helper is installed and kept up to date
 

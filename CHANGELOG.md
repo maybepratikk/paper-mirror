@@ -2,6 +2,11 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## Unreleased
+
+- Autopilot can't read your files any more. It has Paper's tools and Paper Mirror's, and none of Claude Code's own.
+- Autopilot tells you when your Claude Code is too old for it (before 2.0.31).
+
 ## 0.7.2 · 2 December 2026
 
 - Fixed: the Fit button was missing for frames with a few layers at fixed positions, like a chart's labels. Every frame that can adapt has it now.

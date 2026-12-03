@@ -69,24 +69,24 @@ The mirror page carries a Content Security Policy that only allows its own scrip
 
 ### What Autopilot can and can't do
 
-Autopilot runs your own Claude Code in the background (`claude -p`), in your computer's temporary folder, without asking you anything.
+Autopilot runs your own Claude Code in the background (`claude -p`), without asking you anything. It gets Paper's tools and Paper Mirror's, and none of Claude Code's own.
 
 **It can**
 
-- read and change the Paper file that's open, with all of Paper's tools, without asking first
+- read and change the Paper file that's open, with all of Paper's tools, without asking first. Those tools can also save exports to your Downloads folder, and place an image from your computer in a design.
 - list and resolve the comments you've sent
-- read files in your computer's temporary folder. Claude Code can read its working folder without asking, and Paper Mirror doesn't block that.
 
 **It can't**
 
-- run commands, or create or edit files on your computer
+- run commands
+- open, search, create or edit files on your computer, other than through Paper as above
 - fetch or search the web
-- use your other MCP servers: only Paper's and Paper Mirror's are loaded
+- use your other MCP servers
 - run for more than 15 minutes
 
-**It depends on your Claude Code settings**
+Hooks you've set up in Claude Code still run, as in any of its sessions. Claude Code also keeps its own record of each run ([Privacy](privacy.md#on-your-computer)).
 
-- Claude Code's other built-in tools aren't blocked by name. They follow your own Claude Code permissions, and anything that would need your approval is refused, because nobody is there to give it. With the default settings, that includes reading files outside the temporary folder. If you've allowed more in Claude Code's settings, Autopilot has that too.
+**Up to version 0.7.2,** Autopilot could also read files in your computer's temporary folder, and others if your Claude Code settings allowed it.
 
 ### The install scripts
 

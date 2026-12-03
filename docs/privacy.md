@@ -40,6 +40,7 @@ Nothing goes to an agent until you send, and nothing goes to Paper Mirror, which
 | How many Paper calls the mirror made each day (last 7 days) | `usage.json` in the same folder | Older days drop off automatically, deleted on uninstall |
 | Saver or Live, whether Autopilot is on, whether you seem to be on Paper Pro, and the last update it tried | `settings.json` in the same folder | Until you uninstall |
 | Your comments: what you wrote, when, and where on the layer you clicked; the Paper file, frame and layer ids; the frame's name; and the HTML and text of the layer (up to 4,000 and 300 characters) | `comments-….json` in the same folder, one per Paper file | Until the agent resolves them or you delete them. Deleted on uninstall. |
+| Claude Code's own record of each Autopilot run, with what it read from the design | Claude Code's folder (`~/.claude/projects`) | As long as Claude Code keeps its sessions. Uninstalling Paper Mirror doesn't remove it. |
 | Paper Mirror's entry in an agent's settings, if you clicked **Connect**, and a copy of the old file (`.bak-pmirror`) | That agent's own settings file | Until you click **Disconnect** (the copy stays). Uninstalling Paper Mirror doesn't remove them. |
 
 **Frames are never stored.** The preview only exists in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log doesn't record your designs, file names, or frame contents. If an Autopilot run fails, it records up to 200 characters of Claude Code's error message. On Mac (and Linux) the folder is readable only by your user account.
@@ -76,7 +77,7 @@ Only while a mirror tab is open and not paused, the helper reads:
 - your file's basic info: frame names and sizes, layer counts and design tokens, used to notice edits and to style the preview
 - a screenshot of a layer, only if the preview can't draw it (or of the whole frame, if it can't be rebuilt)
 
-It doesn't open other files or change your design; only an agent you send comments to does that. The one thing it tells Paper is to clear the "agent is working on this" outline after each read. The only design content kept on disk is the snippet saved with each comment, above.
+It doesn't open other files or change your design; only an agent you send comments to does that. The one thing it tells Paper is to clear the "agent is working on this" outline after each read. The only design content Paper Mirror keeps on disk is the snippet saved with each comment, above.
 
 ## Deleting everything
 

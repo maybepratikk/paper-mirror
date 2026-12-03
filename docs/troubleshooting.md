@@ -170,7 +170,9 @@ The helper looks in your `PATH` and in `~/.local/bin`, `~/.claude/local`, `/opt/
 
 ### Autopilot stopped, or couldn't do a comment
 
-Hover the Send button for the reason. Check that Paper Desktop is open on the file, and that `claude` works in a terminal (you're signed in, and your plan's limit isn't used up). Then press Send again.
+Hover the Send button for the reason. If it says **Update Claude Code**, yours is older than 2.0.31: run `claude update`.
+
+Otherwise, check that Paper Desktop is open on the file, and that `claude` works in a terminal (you're signed in, and your plan's limit isn't used up). Then press Send again.
 
 ### An agent says "Set up", but not "Connected"
 

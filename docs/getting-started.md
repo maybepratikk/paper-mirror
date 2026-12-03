@@ -202,10 +202,10 @@ An agent that's waiting always goes first, so Autopilot never works on the same 
 
 #### Autopilot
 
-Turn it on in the Agents menu, where it's listed if [Claude Code](https://claude.com/claude-code)'s `claude` command is installed. You need to have signed in to Claude Code once. After that, **Send** runs it in the background, and you don't need a chat or a terminal open. Paper Desktop does need to be open.
+Turn it on in the Agents menu, where it's listed if [Claude Code](https://claude.com/claude-code)'s `claude` command is installed. It needs Claude Code 2.0.31 or newer, and you need to have signed in to it once. After that, **Send** runs it in the background, and you don't need a chat or a terminal open. Paper Desktop does need to be open.
 
 - It runs only when you send, and uses your Claude plan.
-- It can use Paper's tools and Paper Mirror's, and it changes your design without asking first. It can't run commands, edit files or browse the web. [Exactly what it can and can't do](security.md#what-autopilot-can-and-cant-do).
+- It can use Paper's tools and Paper Mirror's, and it changes your design without asking first. It has no commands, files or web of its own. [Exactly what it can and can't do](security.md#what-autopilot-can-and-cant-do).
 - The Agents menu shows what it's doing.
 - Comments it couldn't do come back as drafts, and the reason is in the Send button's tooltip. A run stops after 15 minutes.
 

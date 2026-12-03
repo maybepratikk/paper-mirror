@@ -160,8 +160,8 @@ The agent isn't guessing from a screenshot. Each comment carries the exact Paper
 |---|---|---|
 | What happens on Send | Paper Mirror runs Claude Code in the background. No chat or terminal open. | The agent you have open picks the comments up |
 | Works with | Claude Code | Claude Code, Codex, Cursor, or any agent that supports MCP |
-| Set up | **Turn on** (needs Claude Code installed and signed in, and Paper Desktop open) | **Connect**, then restart the agent and ask it to wait for your comments. It also needs [Paper's MCP server](https://paper.design/docs/mcp). |
-| Can use | Paper and your comments. It can't run commands, edit files or browse the web. ([exact limits](docs/security.md#what-autopilot-can-and-cant-do)) | Whatever you allow it |
+| Set up | **Turn on** (needs Claude Code 2.0.31 or newer, signed in, and Paper Desktop open) | **Connect**, then restart the agent and ask it to wait for your comments. It also needs [Paper's MCP server](https://paper.design/docs/mcp). |
+| Can use | Paper and your comments. No commands, files or web of its own. ([exact limits](docs/security.md#what-autopilot-can-and-cant-do)) | Whatever you allow it |
 
 If an agent is already waiting, it gets the comments. Otherwise Autopilot does, if it's on. Both use your own plan with that agent; Paper Mirror has no account of its own.
 
@@ -224,7 +224,7 @@ Paper only shares designs with programs running on your own computer, and it blo
 - **The mirror keeps your designs on your computer.** Paper → helper → your browser tab. If you send comments to an AI agent, that agent reads the design through Paper and sends what it reads to its own provider, as it does whenever you use it.
 - **Paper is read only while a mirror tab is open.** No tab, no reads, even with the helper running.
 - **The helper only listens to your computer** (`127.0.0.1`) and refuses every other website.
-- **Autopilot is off until you turn it on.** It can change the open Paper file without asking first. It can't run commands, edit files or browse the web. [Exactly what it can and can't do](docs/security.md#what-autopilot-can-and-cant-do).
+- **Autopilot is off until you turn it on.** It can change the open Paper file without asking first, and has no commands, files or web of its own. [Exactly what it can and can't do](docs/security.md#what-autopilot-can-and-cant-do).
 - **Comments are the one thing it keeps.** Each is saved in the helper's folder with the HTML and text of the layer it's on, until it's resolved or you delete it. Frames themselves are never stored.
 - **Paper's export is never run as code.** It's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
 - **No telemetry, tracking, cookies or accounts.** The preview only fetches web fonts from [Bunny Fonts](https://fonts.bunny.net) and images from Paper's own servers. [Everything it contacts](docs/privacy.md#services-it-contacts).
