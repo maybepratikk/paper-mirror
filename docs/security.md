@@ -16,7 +16,7 @@ When you install Paper Mirror, you're trusting:
 6. **Paper's shader package** (`@paper-design/shaders-react`, Apache-2.0), bundled into your site at build time and pinned to an exact version. Frames with shaders run it inside the sandboxed preview, allowed by its exact hash.
 7. **The npm packages in `package-lock.json`** (React, Babel's parser, esbuild and the rest), fetched from npm at build time and pinned with integrity hashes. Babel's parser reads Paper's export inside the helper.
 
-**Installed from npm instead,** you trust the `pmirror` package on npm and whoever can publish it (the maintainer's npm account), in place of 1 to 3 above. Node.js is your own install. Installed helpers update from npm, so a new release reaches them within hours. Check the [package page](https://www.npmjs.com/package/pmirror) and its source on GitHub before installing.
+**Installed from npm instead,** you trust the `pmirror` package on npm and whoever can publish it (the maintainer's npm and GitHub accounts), in place of 1 to 3 above. Releases are published from this repository by GitHub Actions with [provenance](https://docs.npmjs.com/generating-provenance-statements), so npm shows which commit each one was built from. Node.js is your own install. Installed helpers update from npm, so a new release reaches them within minutes while they're running, or when you open the mirror. Check the [package page](https://www.npmjs.com/package/pmirror) and its source on GitHub before installing.
 
 There's no central Paper Mirror server, no account system, and no third party between you and your own deployment.
 
@@ -50,7 +50,7 @@ The helper reads Paper only while a mirror tab from your site holds an open conn
 
 Paper's export is never executed. The helper parses it and rebuilds the page from an allow-list of static HTML and SVG ([details](how-it-works.md#from-jsx-to-a-safe-web-page)):
 
-- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are a tiny key handler and, for frames with shaders, Paper's shader package, each allowed by its exact hash
+- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are one small script of Paper Mirror's own (shortcuts, scroll position and comment pins) and, for frames with shaders, Paper's shader package. Each is allowed by its exact hash
 - shader settings are plain data (numbers, colours, text), never code
 - images only from Paper's own storage, Paper's screenshots, or inline data
 - a strict Content Security Policy on every frame
@@ -64,8 +64,29 @@ The mirror page carries a Content Security Policy that only allows its own scrip
 
 - **Only your mirror page can write comments,** connect an agent or turn on Autopilot. These requests go through the same origin checks as the live connection.
 - **Connect changes one entry in one file,** only when you click it: `~/.claude.json`, `~/.codex/config.toml` or `~/.cursor/mcp.json`. The old file is kept next to it, ending in `.bak-pmirror`. **Disconnect** removes the entry.
-- **Autopilot is off until you turn it on.** It runs your own Claude Code with two MCP servers, Paper's and Paper Mirror's. Shell, file and web tools are blocked, your other MCP servers aren't loaded, and a run is stopped after 15 minutes.
+- **Autopilot is off until you turn it on,** and only runs when you send comments. Its limits are [below](#what-autopilot-can-and-cant-do).
 - **`pmirror mcp` can't read your designs.** It only lists, waits for and resolves comments.
+
+### What Autopilot can and can't do
+
+Autopilot runs your own Claude Code in the background (`claude -p`), in your computer's temporary folder, without asking you anything.
+
+**It can**
+
+- read and change the Paper file that's open, with all of Paper's tools, without asking first
+- list and resolve the comments you've sent
+- read files in your computer's temporary folder. Claude Code can read its working folder without asking, and Paper Mirror doesn't block that.
+
+**It can't**
+
+- run commands, or create or edit files on your computer
+- fetch or search the web
+- use your other MCP servers: only Paper's and Paper Mirror's are loaded
+- run for more than 15 minutes
+
+**It depends on your Claude Code settings**
+
+- Claude Code's other built-in tools aren't blocked by name. They follow your own Claude Code permissions, and anything that would need your approval is refused, because nobody is there to give it. With the default settings, that includes reading files outside the temporary folder. If you've allowed more in Claude Code's settings, Autopilot has that too.
 
 ### The install scripts
 
@@ -105,7 +126,7 @@ The helper serves `http://` on `127.0.0.1`. Traffic never leaves your computer, 
 
 ### An agent acts on your design
 
-An agent working on your comments can change or delete things in the open Paper file, and Autopilot does it without asking first. Paper's undo takes changes back. Text in a design also reaches the agent, so a file from someone you don't trust could contain instructions aimed at it. Autopilot's limits keep that to Paper and your comments. An agent you run yourself has whatever access you've given it.
+An agent working on your comments can change or delete things in the open Paper file, and Autopilot does it without asking first. Keep a copy of anything you can't afford to lose. Text in a design also reaches the agent, so a file from someone you don't trust could contain instructions aimed at it. [Autopilot's limits](#what-autopilot-can-and-cant-do) narrow what those could do, but don't rule everything out: leave it off when you work on files you don't trust. An agent you run yourself has whatever access you've given it.
 
 If you host your own copy, your site is allowed to do what the mirror page does, including turning Autopilot on. That's one more reason to protect the accounts behind it.
 
@@ -120,6 +141,7 @@ Chrome and Edge ask before letting a website reach devices on your local network
 - [ ] Review changes before syncing your fork with upstream.
 - [ ] Uninstall the helper on every computer before deleting your Vercel project or domain.
 - [ ] On shared computers, use **Just this time** instead of **Install once**.
+- [ ] Turn Autopilot off when you open a Paper file from someone you don't trust.
 
 ---
 

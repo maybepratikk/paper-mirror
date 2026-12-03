@@ -4,7 +4,7 @@ How to work on Paper Mirror itself: run it locally, test it, and find your way a
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 22.12 or newer (22 or 24 LTS), because the tests need it. The helper itself runs on Node.js 20 or newer.
 - Paper Desktop, for end-to-end testing (unit tests don't need it)
 
 ## Quick start
@@ -44,6 +44,7 @@ Useful environment variables for the scripts and helper:
 | `PAPER_MIRROR_IDLE_PAUSE_MS` | Pause after this long without activity instead of 5 minutes (for testing) |
 | `PAPER_MIRROR_UPDATE_CHECK_MS` | Check for helper updates this often instead of every 2 minutes (and 30 seconds after start) |
 | `PAPER_MIRROR_UPDATE_OFFER_MS` | Show the download icon this long after an update is found instead of an hour (for testing) |
+| `PAPER_MIRROR_PAPER_CLI` | Use this `paper` command instead of the one Paper Desktop installs |
 | `PAPER_MIRROR_MEMORY_STORE=1` | Use the in-memory relay store (set automatically by `npm run dev`) |
 | `PAPER_MIRROR_PHONE_PREVIEW=1` | Turn the phone relay on. Without it `/api/relay` answers 404, because phone preview is off in the page for now. |
 
@@ -66,7 +67,7 @@ api/                    Vercel functions
   _lib/store.js         Upstash REST client and the in-memory store
 bridge/                 the helper (bundled into web/dist/bridge.mjs)
   cli.mjs               command line: run (with --site, or on its own from npm), install, uninstall, doctor, mcp, --background
-  service.mjs           local HTTP server, origin checks, event stream, refresh state
+  service.mjs           local HTTP server, origin checks, event stream, and the comments, Autopilot and agents routes
   watcher.mjs           decides when to read Paper (Saver and Live modes), only while a viewer is connected
   paper.mjs             Paper MCP client (the paper mcp relay, or HTTP), free vs counted calls
   store.mjs             call counter, settings and comments in ~/.paper-mirror (never a frame)
@@ -74,7 +75,8 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   mcp.mjs               pmirror mcp: the MCP server agents start, over stdio, written without an SDK
   agents.mjs            which agents are connected and installed; connecting and disconnecting one
   autopilot.mjs         runs Claude Code in the background when comments are sent
-  render.mjs            JSX → sanitized static HTML, plus responsive rules
+  doctor.mjs            npx pmirror doctor: checks everything and says what to fix
+  render.mjs            JSX → sanitized static HTML, how frames adapt, and the preview's own script
   fonts.mjs             installed fonts: reads font folders, picks faces, serves them to the preview
   update.mjs            downloads a new helper from the site or npm, with progress
   install.mjs           LaunchAgent / scheduled task / Startup shortcut, launchers, uninstallers
@@ -84,7 +86,7 @@ web/                    the site's pages
   index.html            mirror page and setup page
   phone.html            phone page (not linked while phone preview is off)
   style.css
-  src/app.js            mirror page logic: find helper, stream, toolbar (phone sharing behind PHONE_PREVIEW)
+  src/app.js            mirror page logic: find helper, stream, toolbar, comments, agents (phone sharing behind PHONE_PREVIEW)
   src/toolbar.js        draggable toolbar
   src/popover.js        menus and tips, placed and animated with UI SDK
   src/morph.js          the liquid morph between a comment's box and its pin
@@ -98,6 +100,8 @@ scripts/
   build.mjs             builds web/dist (esbuild), injects CSP, bundles bridge.mjs, writes the npm package
   dev.mjs               local Vercel stand-in
 tests/                  Vitest tests
+.github/workflows/      ci.yml (tests and build), publish.yml (npm releases)
+CHANGELOG.md            what each version changes; the first line of a release shows in the update tip
 vercel.json             build settings, rewrites, headers
 ```
 
@@ -110,14 +114,14 @@ vercel.json             build settings, rewrites, headers
 3. Writes `index.html` and `phone.html` with a `Content-Security-Policy` meta tag. The policy includes the hashes of the scripts rendered frames are allowed to run.
 4. Bundles `bridge/cli.mjs` and its dependencies (Babel parser, React's server renderer) into one file, `web/dist/bridge.mjs`, with the local page embedded. The first line must stay `#!/usr/bin/env node`: the launchers check for it before replacing the helper.
 5. Writes `THIRD-PARTY-NOTICES.txt` with the licence of every npm package in those bundles, and appends the same text to `bridge.mjs` as a comment. The build fails if a bundled package has no licence file.
-6. Writes the npm package to `web/dist/npm/`: `bridge.mjs`, a `package.json` with no dependencies and the version from the root `package.json`, `npm/README.md`, the licence and the notices.
+6. Writes the npm package to `web/dist/npm/`: `bridge.mjs`, a `package.json` with no dependencies and the version from the root `package.json`, the release's first changelog line (`whatsNew`), `npm/README.md`, the licence and the notices.
 
 ## Publishing to npm
 
 Releases publish themselves from GitHub Actions (`.github/workflows/publish.yml`), with [provenance](https://docs.npmjs.com/generating-provenance-statements):
 
 1. Raise `"version"` in the root `package.json` (npm never accepts the same version twice) and `package-lock.json`.
-2. Add an entry at the top of `CHANGELOG.md`: `## 0.6.4 · 1 December 2026`, then bullets. Keep the **first** bullet short: its first sentence is the "What's new" line in installed helpers' update tip. A test fails if the current version has no entry.
+2. Add an entry at the top of `CHANGELOG.md`: `## 0.6.4 · 1 December 2026`, then bullets. Keep the **first** bullet short (under about 100 characters): its first sentence is the "What's new" line in installed helpers' update tip, and a longer one is cut off. A test fails if the current version has no entry.
 3. Push to `main`. The workflow runs the tests, builds, and publishes `web/dist/npm` if npm doesn't have that version yet. `npm view pmirror version` shows when it's live.
 
 npm trusts the workflow directly (trusted publishing), so no token is stored. Set it up once on npmjs.com: **pmirror → Settings → Trusted Publisher → GitHub Actions**, repository `maybepratikk/paper-mirror`, workflow `publish.yml`.
@@ -154,6 +158,8 @@ npm run test:watch
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, the page opening from links, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/store.test.ts` | The helper's data folder never keeps a design |
 | `tests/comments.test.ts` | Comments from draft to resolved, their routes and origin checks, the MCP server, Autopilot runs, finding and connecting agents |
+| `tests/doctor.test.ts` | What `npx pmirror doctor` says about each problem |
+| `tests/changelog.test.ts` | The current version has a changelog entry, and the update tip's line comes from it |
 | `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
@@ -163,13 +169,16 @@ The tests never talk to real Paper, never register login items, and never touch 
 
 ## Manual test checklist
 
-Run this before a release. Note which of these you could check.
+Run this before a release, on real Paper frames, and check the published version again afterwards. Note which of these you could check.
 
 **Desktop**
 - [ ] The setup page appears when the helper isn't running, and connects on its own after starting it
 - [ ] "Just this time" and "Install once" on Mac
 - [ ] "Just this time" and "Install once" on Windows, including the Startup-folder fallback
 - [ ] The preview follows edits. Selecting a layer inside the frame keeps it. A different frame switches.
+- [ ] The arrows and <kbd>F</kbd> on frames of different kinds (an app with a sidebar or icon rail, a page, a frame with a chart), narrower and wider than the design
+- [ ] Comments: place, edit, delete, send; the pins follow the layout and disappear when resolved
+- [ ] Autopilot, and each agent you can: connect, wait, send, resolve, disconnect
 - [ ] Pause and Resume (button and <kbd>Space</kbd>, including with focus inside the preview)
 - [ ] Closing the tab stops Paper reads (check `bridge.log`)
 - [ ] Killing the helper shows "The Paper Mirror helper stopped"
@@ -188,7 +197,7 @@ Run this before a release. Note which of these you could check.
 | Method & path | Response |
 |---|---|
 | `GET /status` | `{ app, version, allowed }` (`allowed` refers to the calling origin). Without an Origin header it also returns `sites` and `viewers`. |
-| `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, mode, notice, frames, target, updatedAt, usage, autopilot, agents }`, `frame` `{ etag, html }`, `comments` `{ fileId, comments }`, `autopilot`, `agents`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `open-paper`, `unavailable`, `limit`, `other-file`. |
+| `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, autoPaused, follows, mode, notice, frames, target, updatedAt, usage, update, autopilot, agents }`, `frame` `{ etag, html }`, `comments` `{ fileId, comments }`, `autopilot`, `agents`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `unavailable`, `limit`, `other-file`. |
 | `POST /control/pause`, `resume`, `refresh` | The `state` object |
 | `POST /control/activity` | A click or key press on the mirror; keeps it from pausing (sent at most every 15 s) |
 | `POST /control/update` | Restarts an installed helper into the new version the toolbar offers (404 unless one is offered and a launcher can restart it) |
@@ -233,7 +242,7 @@ Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_bas
 | Open a tab | 2 (the selection, then the frame) |
 | Pick a frame from the toolbar's frame menu (several frames selected) | 0 if shown before and the page hasn't changed, else 1 |
 | An edit that changes size, children or tokens (Saver) | 1, after it settles |
-| Come back to the tab, or press R | 1 |
+| Come back to the tab, press R, or resume | 1 or 2: the selection, then the frame (free if it's another frame already shown and the page hasn't changed) |
 | Live mode | selection every 1 s and the frame every 2–30 s while visible; both modes pause after 5 minutes without activity (`IDLE_PAUSE` in `watcher.mjs`) |
 
 ### Relay (`/api/relay` on your site, unused while phone preview is off)

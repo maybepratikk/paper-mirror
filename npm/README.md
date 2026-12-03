@@ -4,7 +4,11 @@
 
 **See the frame you're designing in [Paper](https://paper.design) as a live web page in your browser.**
 
-Select a frame in Paper Desktop, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits, including Paper shaders and web fonts.
+Select a frame in Paper Desktop, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at your window's size. It follows your edits, including Paper shaders and fonts. Comment on it, and your own AI agent makes the changes in Paper.
+
+[Website](https://www.p-mirror.com) · [Full guide](https://github.com/maybepratikk/paper-mirror#readme) · [Changelog](https://github.com/maybepratikk/paper-mirror/blob/main/CHANGELOG.md)
+
+You need [Paper Desktop](https://paper.design) and Node.js 20 or newer, on macOS or Windows. Paper in a browser tab doesn't work yet.
 
 ## Use it
 
@@ -30,18 +34,22 @@ Something not working? `npx pmirror doctor` checks everything and says what to f
 
 Press <kbd>C</kbd>, click anything in the preview and write. **Send to agent** hands your comments to your own agent, with the exact Paper layer each one is on. It makes the changes in Paper, and the mirror shows the result.
 
-- **Autopilot** runs Claude Code in the background when you send, with no chat or terminal open.
+- **Autopilot** runs your own Claude Code in the background when you send, with no chat or terminal open. It's off until you turn it on.
 - **Claude Code, Codex and Cursor** connect with one click from the plug in the toolbar. For any other agent, add the MCP server `npx pmirror mcp`.
+
+Tested with Claude Code on a Mac. Codex, Cursor and agents on Windows can connect, but we haven't run them start to finish yet.
 
 [How it works](https://github.com/maybepratikk/paper-mirror/blob/main/docs/getting-started.md#comments-for-your-agent)
 
-Needs Node.js 20 or newer, on macOS or Windows. No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https://github.com/maybepratikk/paper-mirror#readme).
+No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https://github.com/maybepratikk/paper-mirror#readme).
 
 ## Safety
 
 - The helper listens on `127.0.0.1` only. Run from npm, it answers only its own page at `localhost:47831`.
 - Paper is read only while a mirror tab is open. Close the tab and it stops.
 - Paper's export is never executed: it's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
+- Autopilot can change the open Paper file without asking first. It can't run commands, edit files or browse the web.
+- The preview keeps your designs on your computer. When you send comments, your agent sends what it reads to its own provider.
 - No accounts, telemetry, tracking or cookies.
 
 Details: [Security](https://github.com/maybepratikk/paper-mirror/blob/main/docs/security.md) · [Privacy](https://github.com/maybepratikk/paper-mirror/blob/main/docs/privacy.md)

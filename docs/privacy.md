@@ -1,6 +1,6 @@
 # Privacy
 
-Paper Mirror runs on your computer, from npm or from your own Vercel site. There's no Paper Mirror company, server, or account. Your designs only go to places you control, and only when you use the feature that needs them.
+Paper Mirror runs on your computer, from npm or from your own Vercel site. There's no Paper Mirror company, server, or account. The preview keeps your designs on your computer. Comments are the exception: when you send them, your AI agent sends what it reads to its own provider ([below](#what-an-agent-sees)).
 
 ## Where your design goes
 
@@ -10,11 +10,11 @@ Paper Mirror runs on your computer, from npm or from your own Vercel site. There
 | Safari preview (`localhost:47831`) | Paper → helper → Safari | **No** |
 | Comments sent to an agent or Autopilot | Helper → your agent → **the agent's provider** (for example Anthropic for Claude Code) | **Yes**, and only when you send ([below](#what-an-agent-sees)) |
 
-The mirror page itself is downloaded from your Vercel site, but your frames never go back to it.
+The mirror page itself comes from the helper (npm) or from your Vercel site. Your frames never go to Vercel.
 
 ## What's collected
 
-**Nothing is collected for analytics.** Paper Mirror has no telemetry, tracking, crash reporting, cookies, or third-party scripts. The pages load code only from your own site.
+**Nothing is collected for analytics.** Paper Mirror has no telemetry, tracking, crash reporting, cookies, or third-party scripts. The pages load code only from the helper or your own site.
 
 **Fonts installed on your computer stay on it.** If a frame uses a font installed on your computer (like in Paper), the helper reads it from your font folders and hands it to the preview at `127.0.0.1`. The helper reads font names and files only, and nothing is sent anywhere.
 
@@ -35,20 +35,21 @@ Nothing goes to an agent until you send, and nothing goes to Paper Mirror, which
 | What | Where | How long |
 |---|---|---|
 | Helper, Node.js copy, launcher, uninstaller | `~/.paper-mirror/` (Mac), `%LOCALAPPDATA%\paper-mirror\` (Windows) | Until you uninstall |
-| Helper log: start and stop times, "tab opened/closed" events, update notices | `bridge.log` in the same folder | Emptied when the helper restarts after it passes 1 MB, deleted on uninstall |
+| Helper log: start and stop times, "tab opened/closed" events, update notices, and error messages from Paper or Claude Code | `bridge.log` in the same folder | Emptied when the helper restarts after it passes 1 MB, deleted on uninstall |
 | Login item | LaunchAgent (Mac), scheduled task or Startup shortcut (Windows) | Until you uninstall |
-| How many Paper calls the mirror made each day (last 7 days), and Saver or Live | `usage.json` and `settings.json` in the same folder | Older days drop off automatically, deleted on uninstall |
-| Your comments: the text, the Paper file, frame and layer ids, the frame's name, and the HTML and text of the layer (up to 4,000 and 300 characters) | `comments-….json` in the same folder, one per Paper file | Until the agent resolves them or you delete them. Deleted on uninstall. |
-| Whether Autopilot is on | `settings.json` in the same folder | Until you uninstall |
+| How many Paper calls the mirror made each day (last 7 days) | `usage.json` in the same folder | Older days drop off automatically, deleted on uninstall |
+| Saver or Live, whether Autopilot is on, whether you seem to be on Paper Pro, and the last update it tried | `settings.json` in the same folder | Until you uninstall |
+| Your comments: what you wrote, when, and where on the layer you clicked; the Paper file, frame and layer ids; the frame's name; and the HTML and text of the layer (up to 4,000 and 300 characters) | `comments-….json` in the same folder, one per Paper file | Until the agent resolves them or you delete them. Deleted on uninstall. |
 | Paper Mirror's entry in an agent's settings, if you clicked **Connect**, and a copy of the old file (`.bak-pmirror`) | That agent's own settings file | Until you click **Disconnect** (the copy stays). Uninstalling Paper Mirror doesn't remove them. |
 
-**Frames are never stored.** The preview only exists in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log never contains your designs, file names, or frame contents. On Mac (and Linux) the folder is readable only by your user account.
+**Frames are never stored.** The preview only exists in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log doesn't record your designs, file names, or frame contents. If an Autopilot run fails, it records up to 200 characters of Claude Code's error message. On Mac (and Linux) the folder is readable only by your user account.
 
 ### In your browser
 
 | What | Where | How long |
 |---|---|---|
-| Toolbar position | Local storage | Until you clear site data |
+| Toolbar position, whether you turned on the design width, and whether you've read the two-screens tip | Local storage | Until you clear site data |
+| Your own site's address, if you open a Vercel install's helper at `localhost:47831` (so it can show the right command) | Local storage | Until you clear site data, or the helper is an npm install |
 
 ### At Vercel
 
@@ -60,11 +61,11 @@ Vercel keeps standard request logs for your project (time, path, status, and sim
 |---|---|---|
 | Your mirror site (Vercel) | When you open the mirror; the helper downloads itself at each start and checks for updates every 2 minutes | Your IP address and standard request details. Never your designs. |
 | nodejs.org | Once, when the start command downloads Node.js | Your IP address |
-| npm (`registry.npmjs.org`) | npm installs only: when you run `npx pmirror`, at each login, and every 2 minutes to check for updates | Your IP address and the package name. Never your designs. |
+| npm (`registry.npmjs.org`) | npm installs: when you run an `npx pmirror` command, at each login, and every 2 minutes to check for updates. Vercel installs: only if you use an `npx pmirror` command. | Your IP address and the package name. Never your designs. |
 | Bunny Fonts | When a frame uses web fonts | The viewer's IP address and the font names |
 | Paper (`app.paper.design/file-assets/`, `shaders.paper.design`) | When a frame contains images or shader images | The viewer's IP address and which images |
 
-Nothing else. No referrer is sent with any of these.
+Paper Mirror contacts nothing else. The pages send no referrer. An agent you send comments to has its own connections (its provider, and Paper).
 
 ## What the helper reads from Paper
 
@@ -81,7 +82,7 @@ It doesn't open other files or change your design; only an agent you send commen
 
 1. If you connected an agent, click **Disconnect** in the Agents menu first, and delete the `.bak-pmirror` copy next to its settings file.
 2. On each computer, run the uninstall line from [Getting started → Removing the helper](getting-started.md#removing-the-helper). It deletes the helper's folder, log, Node.js copy, and login item.
-3. Clear site data for your mirror site in your browser to remove the toolbar position.
+3. Clear site data for your mirror site in your browser to remove the toolbar position and other preferences.
 4. Delete the Vercel project, **after** step 2. [Security](security.md#if-you-stop-using-paper-mirror) explains why the order matters.
 
 ---

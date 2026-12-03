@@ -6,7 +6,7 @@ Thanks for helping with Paper Mirror. It's a small personal project, so every re
 
 | | How |
 |---|---|
-| **Try it on your setup** | Run it on your computer and [send a setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml), even if everything just worked. Windows reports are especially useful. |
+| **Try it on your setup** | Run it on your computer and [send a setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml), even if everything just worked. Reports about comments with Codex, Cursor, or any agent on Windows are especially useful. |
 | **Report a bug** | [Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml). Check [Troubleshooting](docs/troubleshooting.md) first. |
 | **Suggest a feature** | [Open a feature request](https://github.com/maybepratikk/paper-mirror/issues/new?template=feature_request.yml). Describe the problem first, then your idea. |
 | **Fix the docs** | Spotted something wrong or unclear? A pull request is welcome, no issue needed. |
@@ -16,7 +16,7 @@ Thanks for helping with Paper Mirror. It's a small personal project, so every re
 
 ## Working on the code
 
-You need Node.js 22 or newer. Paper Desktop is only needed to try changes end to end.
+You need Node.js 22.12 or newer (22 or 24 LTS). Paper Desktop is only needed to try changes end to end.
 
 ```bash
 npm install

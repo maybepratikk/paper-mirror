@@ -69,7 +69,7 @@ body:
     attributes:
       label: Paper Mirror version
       description: Open http://127.0.0.1:47831/status and copy the `version`. Leave it empty if the page doesn't open.
-      placeholder: "0.5.8"
+      placeholder: "0.7.2"
   - type: textarea
     id: doctor
     attributes:
@@ -86,7 +86,7 @@ body:
     attributes:
       label: Helper log
       description: |
-        The last 50 lines of the log. It never contains your designs.
+        The last 50 lines of the log. It has no designs in it. If Autopilot failed, it has Claude Code's error message, so read it before you paste it.
         - Mac: `tail -n 50 ~/.paper-mirror/bridge.log`
         - Windows: `Get-Content "$env:LOCALAPPDATA\paper-mirror\bridge.log" -Tail 50`
         - Run in a terminal (`npx pmirror` or Just this time): copy what the terminal shows.

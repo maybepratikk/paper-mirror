@@ -12,7 +12,7 @@ flowchart LR
 ```
 
 - **Paper Desktop** runs a local server (MCP) that programs on your computer can use to read your designs.
-- **The helper** is the only part that talks to Paper. It reads your selected frame, turns it into safe HTML, and streams it to your browser.
+- **The helper** is the only part of Paper Mirror that talks to Paper. It reads your selected frame, turns it into safe HTML, and streams it to your browser.
 - **Your mirror tab** shows the frame.
 - **Your Vercel site** serves the mirror page, the helper and the install scripts. Your frames never go to it.
 
@@ -22,7 +22,7 @@ Installed from npm (`npx pmirror install`), there's no Vercel site: the helper s
 
 Paper's MCP server deliberately rejects requests that come from web pages. Any request carrying a browser `Origin` header gets `403 Browser requests not allowed`. That's a good protection: without it, any website you visit could read your design files.
 
-It also means a website, including your mirror site, can't read from Paper directly, and Vercel's servers can't reach your computer at all. So something has to run on your computer. That's the helper: one JavaScript file (`bridge.mjs`, about 1 MB) run by Node.js.
+It also means a website, including your mirror site, can't read from Paper directly, and Vercel's servers can't reach your computer at all. So something has to run on your computer. That's the helper: one JavaScript file (`bridge.mjs`, about 3 MB, which includes the mirror page and its font) run by Node.js.
 
 The helper connects to Paper the way Paper documents for agents: through the `paper mcp` command that Paper Desktop installs (`~/.paper/bin/paper`). Older versions of Paper Desktop don't have it, so the helper then uses Paper's earlier local address, `http://127.0.0.1:29979/mcp`, which Paper still serves while a file is open.
 
@@ -48,7 +48,10 @@ The helper is a tiny local web server on **`127.0.0.1:47831`**. `127.0.0.1` mean
 |---|---|---|
 | `GET /status` | Any page | Says "a Paper Mirror helper is running" and whether the asking site is allowed. Nothing else. |
 | `GET /events` | Your site only | A live stream of status updates and rendered frames |
-| `POST /control/…` | Your site only | Pause and Resume, Refresh, Saver or Live, and whether the tab is visible |
+| `POST /control/…` | Your site only | Pause and Resume, Refresh, Saver or Live, which selected frame to show, and whether the tab is visible |
+| `/comments`, `/autopilot`, `/agents` | Your site only | Saving and sending comments, turning Autopilot on or off, and connecting an agent |
+| `/agent/…` | Programs on this computer | What `pmirror mcp` uses to hand your comments to your agent. Other websites are refused. |
+| `GET /fonts/…` | The preview | The installed fonts the frame uses |
 | `GET /` and the page's files | Anyone (they're public) | The mirror page itself, for `npx pmirror` and for Safari. Opens however you get there, including from a link. |
 
 [Security](security.md) explains how "your site only" is enforced.
@@ -131,31 +134,38 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 1. The JSX is parsed into a syntax tree. Anything that isn't plain, static markup is rejected or dropped.
 2. Only an allow-list of HTML and SVG tags is kept (layout, text, lists, images, buttons, and SVG shapes, gradients and filters). Anything else, including `<script>`, `<iframe>`, `<style>` and `<object>`, is removed, though the text inside is kept.
 3. Event handlers (`onClick` and friends) and React escape hatches are removed. Only literal values survive, never expressions like `{someVariable}`.
-4. Images are kept only if they come from Paper's own file storage (`app.paper.design/file-assets/`) or are inline `data:image` images. Links are kept only for in-document SVG references (`#gradient`).
+4. Images are kept only if they come from Paper's own file storage (`app.paper.design/file-assets/`), Paper's shader images (`shaders.paper.design`, for shaders only), or are inline `data:image` images. Links are kept only for in-document SVG references (`#gradient`).
 5. Your file's design tokens become CSS variables, so `var(--color-text)` works.
 6. Paper shaders become placeholders with their settings as plain data. The page fills them with Paper's own open-source shader package (`@paper-design/shaders-react`), shipped with your site as `/shader-runtime.js`. Layers the preview can't draw are replaced by Paper's screenshot of them.
 7. Fonts the frame uses are loaded the way Paper finds them: fonts installed on your computer come from the helper, and the rest from [Bunny Fonts](https://fonts.bunny.net) (the Google Fonts catalogue, without visitor logging).
-8. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images and fonts, and no scripts except a tiny known key script and, for frames with shaders, the shader runtime (allowed by its exact hash).
+8. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images and fonts, and no scripts except one small script of Paper Mirror's own (shortcuts, scroll position and comment pins) and, for frames with shaders, the shader runtime. Each is allowed by its exact hash.
 9. The page is shown in a **sandboxed iframe**, which can't reach the mirror page, your cookies, or the helper.
 
-### Adapting, and the original width
+### Adapting to the window
 
-A frame with auto layout fills the window, wider or narrower than its design: fills stretch, while text, images and fixed-width layers keep their real size. A frame without auto layout made of full-width layers stacked top to bottom (a header, a body) adapts the same way. Fixed layouts stay at their design size.
+Paper frames have a fixed width. The renderer looks at how each one is built, and decides whether it can adapt:
 
-**Show at 1440 px** (the arrows in the toolbar, or <kbd>F</kbd>; the label has the frame's own width) shows a top-level frame that adapts at its exact design width, unscaled: centered on wider windows, scrolling sideways on narrower ones. Smaller frames inside a frame (cards, buttons) always show at their real size. The setting is remembered per browser.
+| The frame | What the mirror does |
+|---|---|
+| Auto layout at the top: a column where no layer has a fixed width, or a row where at least one layer fills the space (or the widths add up to it exactly) | Fills the window, wider or narrower than the design |
+| No auto layout, but made of full-width layers (a header, a body) | The same |
+| A desktop app layout: one main area that fills, and 1 to 3 sidebars (120px to half the frame), with or without a title bar above | Fills the window. Below a set width, everything stacks with the main content first. |
+| Anything else (a fixed layout) | Stays at its design size, centered |
+| A frame inside another frame that's under 320px wide or tall (a card, a button) | Always at its real size, centered |
 
-### Responsive previews
+In frames that adapt:
 
-Paper frames have a fixed width. To make them useful in narrower windows, the renderer looks at the layout:
+- **Wider than the design,** fills stretch. Text, images and layers with a fixed width keep their real size.
+- **Layers drawn at exactly the size of the space around them** (a 1212px panel in 1212px, four 295px cards in 1180px) count as filling it, so they stretch and shrink too. Layers placed by hand inside them, like a chart's line and labels, keep their place in proportion. Next to something at least twice as wide, layers up to 280px (sidebars) keep their width.
+- **Narrower than the design,** things give way the way a developer would build them: side padding of 48px or more scales down, fixed-width layers of 160px or more can shrink, full-width bars follow the window, rows of three or more filling items wrap, and layers that hug their content (like a button) never shrink, so labels aren't clipped.
+- **In app layouts,** columns reach the bottom of a window taller than the design.
+- **At the design width,** nothing changes.
 
-- A frame built from flexible rows and columns keeps the authored width but may shrink to fit a narrow screen.
-- Inside such frames (and app shells), Paper exports some things at their exact size at the design width. Narrower than that, they give way the way a developer would build them: side padding of 48px or more scales with the window (`clamp`, exact at the design width), fixed-width blocks of 160px or more can shrink (`max-width: 100%`), full-width bars pinned at the left edge or centered follow the window, rows of three or more filling items wrap instead of squeezing, and layers that hug their content (like a button) never shrink, so labels aren't clipped. At the design width the preview is unchanged.
-- A desktop "shell" layout (a main column with fixed-width sidebars, 2 to 4 panels, also under a title bar) gets a breakpoint. Below it, the panels stack vertically with the main content first. The main area clips what doesn't fit, like an app's canvas.
-- Anything else is shown at its authored size and centered.
+**Show at 1440 px** (the arrows in the toolbar, or <kbd>F</kbd>; the label has the frame's own width) shows a frame that adapts at its exact design width, unscaled: centered in wider windows, scrolling sideways in narrower ones. Each browser remembers the choice. Frames that can't adapt don't have the button.
 
-- Layers drawn at exactly the size of the space around them (a 1212px panel in 1212px, four 295px cards in 1180px) count as filling it, so they stretch and shrink with the window. Layers placed by hand inside them, like a chart's line and labels, keep their place in proportion. Next to something at least twice as wide, layers up to 280px (sidebars) keep their width.
+**The ⓘ** at the toolbar's left end appears when the frame has a fixed layout, when three or more layers in it sit at fixed positions (the rest of the frame still adapts), or when the frame is wider than the window. Its tip says what to change in Paper.
 
-When a frame falls in the last group or has several layers at fixed positions, or ends up wider than the window (the preview measures itself), the toolbar shows an ⓘ at its left end with a short tip: use auto layout with fill width in Paper. Otherwise it stays hidden. This is a best-effort reading of the layout, not a full responsive design. Check important screens on a real device.
+This is a best guess from the layout, not a full responsive design. Check important screens on a real device.
 
 ## Comments and agents
 
@@ -176,7 +186,7 @@ flowchart LR
 
 **Knowing who's connected.** Each `pmirror mcp` tells the helper which agent started it, then keeps a request open. When that request closes, the agent drops off the list about 15 seconds later. The Agents menu also looks for Claude Code, Codex and Cursor on your computer, and whether Paper Mirror is in their settings. **Connect** writes that entry: a name, and the command that starts `pmirror mcp`.
 
-**Autopilot** skips all that. On Send, the helper runs `claude -p` with a fixed prompt and only two MCP servers, Paper's and Paper Mirror's. It steps aside if an agent is already waiting.
+**Autopilot** skips all that. On Send, the helper runs `claude -p` in your computer's temporary folder, with a fixed prompt and only two MCP servers, Paper's and Paper Mirror's. It steps aside if an agent is already waiting. [What it can and can't do](security.md#what-autopilot-can-and-cant-do).
 
 ## How the helper is installed and kept up to date
 
@@ -206,11 +216,12 @@ The Mac script wraps everything in a function that runs only on its last line, s
 | | Mac | Windows |
 |---|---|---|
 | Folder | `~/.paper-mirror/` | `%LOCALAPPDATA%\paper-mirror\` |
-| Node.js | `node-v24.x.y-darwin-<arch>/` | `node-v24.x.y-win-<arch>\` |
+| Node.js (Vercel installs only) | `node-v24.x.y-darwin-<arch>/` | `node-v24.x.y-win-<arch>\` |
 | Helper | `bridge.mjs` | `bridge.mjs` |
 | Launcher | `Paper Mirror Helper` | `launcher.ps1` |
 | Uninstaller | `uninstall.sh` | `uninstall.ps1` |
 | Log | `bridge.log` (cleared when over 1 MB) | `bridge.log` (cleared when over 1 MB) |
+| Settings, Paper call counts, open comments | `settings.json`, `usage.json`, `comments-….json` | The same |
 | Login item | `~/Library/LaunchAgents/app.papermirror.helper.plist` | Scheduled task "Paper Mirror", or a "Paper Mirror" shortcut in your Startup folder |
 
 ### Starting at login
@@ -228,7 +239,7 @@ While running, the helper checks for a new version 30 seconds after it starts, t
 
 - **No mirror tab on screen** (none open, or only tabs in the background, like a pinned tab): right away.
 - **A mirror tab is opened or reloaded:** right away. The page shows "Connecting…" for a few seconds and then the new version, with nothing to click.
-- **Someone keeps watching a mirror tab:** it waits, so the preview isn't interrupted. If it still hasn't updated an hour later, the toolbar shows a download icon in place of the ⓘ; clicking it updates. The icon turns into a ring that fills as the new version downloads, and the preview stays on screen meanwhile.
+- **Someone keeps watching a mirror tab:** it waits, so the preview isn't interrupted. If it still hasn't updated an hour later, the toolbar shows a download icon in place of the ⓘ, with what's new in its tip; clicking it updates. The icon turns into a ring that fills as the new version downloads, and the preview stays on screen meanwhile.
 - **An update didn't take** (for example the download failed, so it's still the old version after restarting): it doesn't retry by itself for an hour, and the toolbar shows the download icon straight away.
 
 Open tabs reconnect by themselves within a few seconds. A helper run in a terminal (`npx pmirror`, or the "just this time" command of a Vercel install) has no launcher, so it updates itself: it starts the new version in the same terminal (from npm, or downloaded from your site) and stays as its parent, so Ctrl+C and closing the window still stop it.
@@ -247,7 +258,8 @@ Only one helper can use port 47831.
 - **Screenshots:** layers shown as screenshots are images (not selectable text), and Paper can only capture frames on the page that's open in Paper.
 - **Frame size:** Paper exports over 4 MB are refused.
 - **One site per helper:** a helper only answers the site it was installed for (or, from npm, only its own `localhost` page). Several people can each install a helper for the same site on their own computers.
-- **Interactivity:** the preview is static. Buttons and inputs render as they look in Paper, but nothing happens when you click them.
+- **Interactivity:** the preview is static. Buttons and inputs render as they look in Paper, but nothing happens when you click them (in comment mode, a click places a comment).
+- **Paper Desktop only:** Paper in a browser tab isn't supported.
 
 ---
 

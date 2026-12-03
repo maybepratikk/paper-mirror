@@ -14,6 +14,15 @@ Find what you're seeing below. Most problems come down to one of three things: t
 - [It says "Paper couldn't render this frame"](#the-preview-says-paper-couldnt-render-this-frame-retrying)
 - [It doesn't update](#the-preview-doesnt-update)
 - [It looks different from Paper](#the-preview-looks-different-from-paper)
+- [There's no button to fit the window](#theres-no-button-to-fit-the-window)
+
+**Comments and agents**
+- [The Send button says "Connect an agent"](#the-send-button-says-connect-an-agent)
+- [The button stays on "Iterating"](#the-button-stays-on-iterating)
+- [Autopilot isn't in the Agents menu](#autopilot-isnt-in-the-agents-menu)
+- [Autopilot stopped, or couldn't do a comment](#autopilot-stopped-or-couldnt-do-a-comment)
+- [An agent says "Set up", but not "Connected"](#an-agent-says-set-up-but-not-connected)
+- [Codex stops waiting after a minute](#codex-stops-waiting-after-a-minute)
 
 **Installing and running**
 - [Install problems](#installing)
@@ -37,7 +46,7 @@ It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design fi
 
 ## Two quick checks
 
-**Is the helper running?** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.5.8","allowed":true,…}`. If the page doesn't load, the helper isn't running.
+**Is the helper running?** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.7.2","allowed":true,…}`. If the page doesn't load, the helper isn't running.
 
 **What does the helper's log say?**
 
@@ -73,7 +82,7 @@ The browser says "This site can't be reached", "Unable to connect" or `ERR_CONNE
 
 Chrome shows this when an older helper (before 0.5.8) refused to open its page from a link, for example a link in a chat, a README or the setup page. Typing the address worked; clicking a link didn't.
 
-- **Update the helper.** Run `npx pmirror@latest`. Installed helpers update by themselves within a few minutes, or straight away when you log out and back in.
+- **Update the helper.** Installed helpers update by themselves within a few minutes, or when you log out and back in. If you run it in a terminal, stop it and run `npx pmirror@latest`.
 - **Meanwhile,** type `localhost:47831` into the address bar instead of clicking a link.
 
 ### The mirror site keeps showing the setup page
@@ -121,16 +130,21 @@ Paper answered, but the export failed or wasn't static markup.
 ### The preview doesn't update
 
 - **Is it paused?** The toolbar shows a play button when it is. Press <kbd>Space</kbd> or click it. The mirror also pauses by itself after 5 minutes without activity: click anywhere on it to resume.
-- **Saver mode** shows colour and text-only edits when you come back to the mirror tab or press <kbd>R</kbd>. Switch to **Live** (click **Paper Mirror ●**) if you want them to follow on their own.
+- **Saver mode** shows colour and text-only edits when you come back to the mirror tab or press <kbd>R</kbd>. Switch to **Live** (click the leaf in the toolbar) if you want them to follow on their own.
 - **Paper's weekly limit.** If the toolbar says Paper's weekly MCP limit is used up, the mirror keeps the last frame until the limit resets (Paper's message gives the date). Paper Pro raises the limit.
-- **A different frame?** The preview stays on the frame you were working in until you select another top-level frame.
+- **A different frame?** The preview stays on the frame you were working in until you select another frame, and in Saver until you then come back to the mirror.
 
 ### The preview looks different from Paper
 
 - **Fonts:** fonts installed on your computer and fonts from the Google Fonts catalogue load, like in Paper. A font that's neither shows in Inter instead.
 - **Images:** only images stored in Paper (or inline images) are shown.
 - **Effects:** a few CSS effects Paper supports may look different, or be dropped, in a browser. Check on the device you care about.
-- **Layout on narrow screens:** see [Responsive previews](how-it-works.md#responsive-previews). Desktop layouts are stacked on narrow screens by a best-effort rule.
+- **Layout on narrow screens:** see [Adapting to the window](how-it-works.md#adapting-to-the-window). It's a best guess from how the frame is built.
+- **Not at your design's width?** Press <kbd>F</kbd> to see it at exactly the width you designed.
+
+### There's no button to fit the window
+
+The arrows are hidden when the frame can't adapt, so there's nothing to switch. That's a fixed layout, or a small frame inside another one, like a card. The ⓘ in the toolbar says what to change in Paper: usually auto layout with fill width. [Which frames adapt](how-it-works.md#adapting-to-the-window).
 
 ---
 
@@ -150,7 +164,9 @@ The comments were sent, and no agent has resolved them yet.
 
 ### Autopilot isn't in the Agents menu
 
-It's listed when the helper finds the `claude` command. Install [Claude Code](https://claude.com/claude-code), run `claude` once to sign in, then reload the mirror.
+It's listed when the helper finds Claude Code's `claude` command (`claude.exe` on Windows). Having only the Claude desktop app isn't enough. Install [Claude Code](https://claude.com/claude-code), run `claude` once to sign in, then reload the mirror.
+
+The helper looks in your `PATH` and in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`.
 
 ### Autopilot stopped, or couldn't do a comment
 
@@ -163,6 +179,8 @@ It reads its settings when it starts. Quit and reopen it. If it still doesn't co
 ### Codex stops waiting after a minute
 
 Its limit for one tool call is too short for a wait. **Connect** sets it for you. If you added the server by hand, add `tool_timeout_sec = 300` under `[mcp_servers.pmirror]` in `~/.codex/config.toml`.
+
+---
 
 ## Installing
 
@@ -229,7 +247,7 @@ That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmi
 - how you run it (installed from npm, `npx pmirror` in a terminal, or a Vercel site)
 - what `npx pmirror doctor` prints
 - the Paper Mirror version, from http://127.0.0.1:47831/status
-- the last 50 lines of `bridge.log` (no design content is in it)
+- the last 50 lines of `bridge.log` (it has no designs in it. If Autopilot failed, it has Claude Code's error message, so read it before you share it)
 - what the mirror page says
 
 ---

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Paper Mirror is new, and some setups haven't been tried yet, Windows especially. A short report, even "it just worked", helps fill in the [project status](https://github.com/maybepratikk/paper-mirror#project-status). If something broke, a [bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml) is better.
+        Paper Mirror is new, and some setups haven't been tried yet, especially comments with Codex or Cursor, and any agent on Windows. A short report, even "it just worked", helps fill in the [project status](https://github.com/maybepratikk/paper-mirror#project-status). If something broke, a [bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml) is better.
   - type: dropdown
     id: result
     attributes:
@@ -51,6 +51,8 @@ body:
         - label: It followed my edits and frame switches
         - label: It started by itself after a restart (installed only)
         - label: It updated itself (installed only)
+        - label: My agent made changes from my comments (say which agent below)
+        - label: Autopilot made changes from my comments
         - label: Uninstalling removed everything
   - type: textarea
     id: notes

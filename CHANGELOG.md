@@ -16,7 +16,7 @@ What each version of Paper Mirror changes, newest first. Installed helpers updat
 ## 0.7.0 · 2 December 2026
 
 - Comment on the preview, and your own agent makes the changes in Paper. Press C, click anything and write, then press Send to agent (Shift+S). Each comment carries the exact Paper layer it's on. Resolved comments disappear from the mirror.
-- Autopilot: Send runs Claude Code in the background, with no chat or terminal open. It's off until you turn it on, and can only use Paper and Paper Mirror.
+- Autopilot: Send runs Claude Code in the background, with no chat or terminal open. It's off until you turn it on. It can't run commands, edit files or browse the web.
 - The Agents menu (the plug in the toolbar) shows which agents are connected or waiting, and connects Claude Code, Codex or Cursor with one click.
 - New: `npx pmirror mcp`, an MCP server for any other agent. Claude Code can also be woken when you send, through its channels preview.
 - Comments open from the exact point you clicked, and flip near the window's edges. The box and its pin morph into each other like liquid.

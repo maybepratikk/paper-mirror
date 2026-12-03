@@ -2,7 +2,7 @@
 
 This guide takes you from nothing to a live preview of your Paper frame in your browser. There are two ways to set it up. Both use the same helper, and after setup you just open a bookmark.
 
-**On this page:** [From npm](#the-quick-way-from-npm) · [Your own copy on Vercel](#your-own-copy-on-vercel) · [Using it](#part-3-use-it) · [Saver and Live](#saver-and-live) · [Updating](#updating) · [Removing the helper](#removing-the-helper)
+**On this page:** [From npm](#the-quick-way-from-npm) · [Your own copy on Vercel](#your-own-copy-on-vercel) · [Using it](#part-3-use-it) · [Comments for your agent](#comments-for-your-agent) · [Saver and Live](#saver-and-live) · [Updating](#updating) · [Removing the helper](#removing-the-helper)
 
 | | From npm | Your own copy on Vercel |
 |---|---|---|
@@ -53,7 +53,7 @@ The rest of this guide sets up your own copy on Vercel.
 
 - [Paper Desktop](https://paper.design) on a Mac or Windows computer
 - A free [GitHub](https://github.com) account and a free [Vercel](https://vercel.com) account
-- Chrome, Edge, Firefox, or Safari
+- Chrome, Edge or Firefox. Safari works too, at `localhost:47831` instead of your own address ([why](#4-allow-the-connection)).
 
 You don't need Node.js, a terminal background, or an Apple or Microsoft developer account.
 
@@ -132,7 +132,7 @@ The page picks Mac or Windows for you. Choose **Install once**: you set it up on
 Go back to your mirror site. Within a couple of seconds it finds the helper and switches to the preview.
 
 - **Chrome and Edge** may ask to let the site "look for and connect to devices on your local network". Choose **Allow**. This lets the page reach the helper on your own computer. The helper doesn't accept connections from other devices.
-- **Safari** doesn't allow secure websites to reach programs on your computer. In Safari, open **http://localhost:47831** instead. It's the same page, served by the helper.
+- **Safari** doesn't allow secure websites to reach programs on your computer (checked in Safari 18.5), so your own address keeps showing the setup page. In Safari, open **http://localhost:47831** instead. It's the same page, served by the helper.
 
 ---
 
@@ -144,20 +144,20 @@ Go back to your mirror site. Within a couple of seconds it finds the helper and 
 2. Open your mirror site.
 3. Select a frame (or artboard) in Paper.
 
-The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Select one screen inside a section and the preview shows just that screen, adapting to the window like any other. Smaller frames inside a frame (a card, a button) show at their real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Click empty canvas in Paper (nothing selected) and the mirror goes back to "Select a frame in Paper".
+The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Select one screen inside a bigger frame (at least 320 × 320) and the preview shows just that screen, adapting to the window like any other. Smaller frames inside a frame (a card, a button) show at their real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Come back with nothing selected in Paper and the mirror shows "Select a frame in Paper". (In Live, both happen by themselves.)
 
 The floating toolbar in the corner:
 
-- **Plug:** your agents. Shows who's connected, connects one, and turns on Autopilot ([below](#comments-for-your-agent)). A green dot means someone can take your comments.
+- **Plug:** your agents. Shows who's connected, connects one, and turns on Autopilot ([below](#comments-for-your-agent)). The green dot means an agent is connected or Autopilot is on.
 - **Speech bubble** (or <kbd>C</kbd>): turns commenting on and off.
 - **Arrows** (or <kbd>F</kbd>): **Show at 1440 px** (with your frame's own width) shows a frame that adapts at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** turns adapting back on. Frames that can't adapt are always at their real size, so the button is hidden for them. It stays on until you turn it off.
 - **Leaf or bolt:** the current mode. Click it to choose **Saver** (leaf) or **Live** (bolt), below, or **Refresh now** (or press <kbd>R</kbd>).
-- **Send to agent:** appears when you have comments to send.
+- **Send to agent:** appears when you have comments to send, and says who gets them.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - **At the left end, one hint at a time** (the download icon first, then the ⓘ). Each tip opens from its icon.
-  - **Download icon:** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Click it to update: it turns into a ring that fills as the new version downloads, and the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
-  - **ⓘ:** appears when the frame won't adapt to other screen sizes (a fixed layout, or layers at fixed positions), or is wider than the window. Hover it for a short tip on making it adapt.
+  - **Download icon:** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Its tip says what's new. Click it to update: it turns into a ring that fills as the new version downloads, and the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
+  - **ⓘ:** appears when the frame has a fixed layout, when three or more layers in it sit at fixed positions (the rest still adapts), or when it's wider than the window. Hover it for a short tip on making it adapt. It's also where the two-screens tip shows ([below](#saver-and-live)).
 
 Drag the toolbar anywhere. It remembers its position.
 
@@ -196,19 +196,18 @@ Click the plug. It lists Autopilot and the agents on your computer, and the Send
 |---|---|
 | **Connect an agent** | Nobody can take them yet. Clicking opens the Agents menu. |
 | **Send 2 to Autopilot** | Autopilot is on |
-| **Send 2 to agent** | An agent is connected |
+| **Send 2 to agent** | An agent is waiting for comments, or one is connected and Autopilot is off |
 
-An agent that's waiting always goes first, so Autopilot never works on the same comments.
+An agent that's waiting always goes first, so Autopilot never works on the same comments. A connected agent that isn't waiting gets them when you next ask it to.
 
 #### Autopilot
 
-Turn it on in the Agents menu, where it's listed if [Claude Code](https://claude.com/claude-code) is installed. You need to have signed in to Claude Code once. After that, **Send** runs it in the background, and you don't need a chat or a terminal open. Paper Desktop does need to be open.
+Turn it on in the Agents menu, where it's listed if [Claude Code](https://claude.com/claude-code)'s `claude` command is installed. You need to have signed in to Claude Code once. After that, **Send** runs it in the background, and you don't need a chat or a terminal open. Paper Desktop does need to be open.
 
 - It runs only when you send, and uses your Claude plan.
-- It can use Paper's tools and Paper Mirror's. It has no shell, files or web access.
+- It can use Paper's tools and Paper Mirror's, and it changes your design without asking first. It can't run commands, edit files or browse the web. [Exactly what it can and can't do](security.md#what-autopilot-can-and-cant-do).
 - The Agents menu shows what it's doing.
 - Comments it couldn't do come back as drafts, and the reason is in the Send button's tooltip. A run stops after 15 minutes.
-- Undo in Paper takes back anything you don't like.
 
 #### Your own agent
 
@@ -235,14 +234,14 @@ On your computer, per Paper file, until they're resolved or you delete them. The
 
 ### Saver and Live
 
-Paper counts MCP calls against a weekly allowance: about **100 a week on the free plan** and 1 million on Pro. Other tools you connect to Paper, like AI agents, share the same allowance. So the mirror has two modes:
+Paper counts MCP calls against a weekly allowance: **100 a week on the free plan** and 1 million on Pro ([Paper's pricing](https://paper.design/pricing)). Other tools you connect to Paper, like AI agents, share the same allowance. So the mirror has two modes:
 
 | | Saver (default) | Live |
 |---|---|---|
 | **Switching frames** | When you come back to the mirror tab, or press <kbd>R</kbd>. On Paper Pro: within a few seconds while the mirror is on screen | Within about a second |
-| **Edits that change size or layers** | About a second after you stop editing | Within a couple of seconds |
+| **Edits that change size or layers** | A second or two after you stop editing, while the mirror is on screen | Within a few seconds |
 | **Colour or text-only edits** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within a few seconds |
-| **Paper calls** | About 1 per update you see, none while idle | Many: about one a second while the tab is visible. Pauses after 5 minutes without activity (below). |
+| **Paper calls** | 1 for an edit. Up to 2 when you open the mirror, come back to it or press <kbd>R</kbd> (your selection, then the frame). None while idle. | Many: about one a second while the tab is visible. Pauses after 5 minutes without activity (below). |
 | **Best for** | Paper's free plan | Paper Pro |
 
 **Two screens on Paper Pro.** Once the mirror has made more Paper calls in a week than the free plan allows (100) without Paper refusing one, it knows you're on Paper Pro. From then on Saver also follows what you select in Paper while the mirror is visible, for example on a second monitor: within about 3 seconds, slowing to every 30 seconds while nothing changes. On the free plan, Saver keeps waiting until you come back to the mirror (when the mirror sits unfocused on another screen, the ⓘ explains that Live follows Paper by itself, until you've read it once).
@@ -268,10 +267,10 @@ With **Install once**, there's nothing else to do.
 
 ## Updating
 
-When you update your fork (for example by syncing it on GitHub), Vercel redeploys your site. Installed helpers update themselves:
+Installed helpers update themselves. npm installs get new versions from npm, as soon as they're released. Vercel installs get them from your site, after you update your fork (for example by syncing it on GitHub) and Vercel redeploys it. They check:
 
 - each time they start (at login), and
-- within about 2 minutes of a new version when no mirror tab is on screen (a tab in the background is fine), and straight away when you open or reload the mirror tab. A preview you're looking at is never interrupted; if it hasn't updated after an hour, the download icon appears.
+- every 2 minutes. A new version goes in straight away when no mirror tab is on screen (a tab in the background is fine), or when you open or reload the mirror tab. A preview you're looking at is never interrupted; if it hasn't updated after an hour, the download icon appears.
 
 To update an installed helper right away on a Mac:
 
@@ -281,13 +280,17 @@ launchctl kickstart -k gui/$(id -u)/app.papermirror.helper
 
 On Windows, sign out and back in, or restart.
 
+[What each version changes](../CHANGELOG.md).
+
 ---
 
 ## Removing the helper
 
+**Connected an agent?** Click **Disconnect** next to it in the Agents menu first. Uninstalling doesn't change your agents' settings.
+
 Installed from npm? Run `npx pmirror uninstall`. It runs the same uninstaller as the lines below.
 
-The setup page has these lines under **Remove the helper**. Each one stops the helper, removes the login item, and deletes the helper's folder, including its copy of Node.js.
+The setup page has these lines under **Remove the helper**. Each one stops the helper, removes the login item, and deletes the helper's folder: its copy of Node.js, its log, and any comments that aren't resolved yet.
 
 **Mac**
 

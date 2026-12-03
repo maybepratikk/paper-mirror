@@ -14,7 +14,7 @@ Paper Mirror is a personal project maintained in spare time. Reports are read an
 
 ## What's in scope
 
-- the helper (`bridge/`), including the install and update scripts
+- the helper (`bridge/`), including the install and update scripts, comments, `pmirror mcp` and Autopilot
 - the site's pages and functions (`web/`, `api/`)
 - how frames from Paper are rebuilt and shown (`bridge/render.mjs`, the preview frame)
 

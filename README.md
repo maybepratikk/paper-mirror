@@ -19,12 +19,12 @@
   <a href="docs/getting-started.md">Guide</a> ·
   <a href="docs/troubleshooting.md">Troubleshooting</a> ·
   <a href="#get-help">Get help</a> ·
-  <a href="https://mirror.maybepratik.com">Website</a>
+  <a href="https://www.p-mirror.com">Website</a>
 </p>
 
 ---
 
-Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at real device sizes. It follows your edits as you work. Comment on the preview, and your own AI agent makes the changes in Paper. Free, open source, and nothing to sign up for.
+Select a frame in Paper, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at your window's size. It follows your edits as you work. Comment on the preview, and your own AI agent makes the changes in Paper. Free, open source, and nothing to sign up for.
 
 ## Quick start
 
@@ -44,43 +44,75 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 
 <sub>Just want to try it first? `npx pmirror` runs it without installing anything, until you close the terminal. No Node.js, or want your own web address? [Host your own copy on Vercel](#two-ways-to-run-it).</sub>
 
+## Good to know before you install
+
+- **You need Paper Desktop.** Paper in a browser tab doesn't work yet.
+- **It's a preview, not a prototype.** Buttons and inputs look right, but using them does nothing.
+- **Paper limits how often it can be read:** 100 calls a week on its free plan. Paper Mirror starts in **Saver**, which spends as few as it can. **Live**, which follows every change, is best on Paper Pro.
+- **Comments can send design content off your computer.** The preview never does. But when you send comments, your AI agent sends what it reads to its own provider, as it does whenever you use it.
+- **Comments and Autopilot are new.** They're tested with Claude Code on a Mac. Codex, Cursor and agents on Windows can connect, but we haven't run them start to finish yet.
+
 ## Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/features/real-web-pages.png" alt="A frame in Paper with a moving shader and a line of serif type, and the same frame in a browser">
-<h3>Real web pages, with shaders and fonts</h3>
-Frames are rebuilt as real HTML and CSS, so text is text. Paper shaders run just as they do on the canvas, and fonts load too: the ones installed on your computer, the rest from Google Fonts.
+<img src="docs/images/features/comments.png" alt="A comment, Make this bigger, being written on a headline in the browser, next to the same frame in Paper">
+<h3>Comments for your agent</h3>
+<p>Press <kbd>C</kbd>, click a layer and write. <b>Send to agent</b> hands your comments to Claude Code, Codex, Cursor or any MCP agent, and it makes the changes in Paper. Each comment carries the exact Paper layer it's on.</p>
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/features/follows-selection.png" alt="Two frames selected in Paper, and the frame menu in the browser switching between them">
-<h3>Follows what you select</h3>
-Pick a frame in Paper and the mirror switches to it. Shift-click several frames and it shows one, with a menu in the toolbar to switch between them.
+<img src="docs/images/features/autopilot.png" alt="The Agents menu with Autopilot turned on, and a button that says Send 2 to Autopilot">
+<h3>Autopilot</h3>
+<p>Turn it on once, and Send runs your own Claude Code in the background, with no chat or terminal open. It's off until you turn it on, and uses your Claude plan only when you send.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/features/real-web-pages.png" alt="A frame in Paper with a shader and a line of serif type, and the same frame in a browser">
+<h3>Real web pages, with shaders and fonts</h3>
+<p>Frames are rebuilt as real HTML and CSS, so text is text. Paper's shaders run as they do on the canvas. Fonts load too: the ones installed on your computer, and the Google Fonts catalogue.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/features/fits-the-window.png" alt="A browser window made narrower, with the sidebar moved under the main content">
+<h3>Fits the window</h3>
+<p>Frames built with auto layout fill the window, wider or narrower than the design, with text and images at their real size. App layouts stack their sidebars when it gets narrow. It's a best guess, so check key screens on a real device.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/features/design-width.png" alt="A frame shown at its design width, centered in a wider window, with a tip that says Fit to window, F">
+<h3>Design width</h3>
+<p>Press <kbd>F</kbd> to see the frame at exactly the width you designed it. Press it again to fit the window.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/features/frames-inside-frames.png" alt="A card selected inside a frame in Paper, shown on its own in the browser">
+<h3>Frames inside frames</h3>
+<p>Select one screen inside a bigger frame and it's shown on its own, adapting like any other. Smaller pieces, like a card or a button, show at their real size.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/features/several-frames.png" alt="Two frames selected in Paper, and the frame menu in the browser switching between them">
+<h3>Several frames</h3>
+<p>Shift-click frames in Paper and the mirror shows one, with a menu to switch between them. Going back to one it has already shown is free, as long as nothing on that Paper page has changed.</p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/features/pause.png" alt="A bar changed in Paper while the paused browser keeps showing the old one">
+<h3>Pause any time</h3>
+<p>Press <kbd>Space</kbd> and the preview stays as it is, and Paper isn't read until you press it again. After 5 minutes without any activity, it pauses by itself.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/features/install-once.png" alt="npx pmirror install in a terminal, and the mirror bookmarked in the browser">
 <h3>Install once, then open your bookmark</h3>
-<code>npx pmirror install</code> sets up a helper that starts by itself when you log in and keeps itself up to date. No terminal to keep open.
-</td>
-<td width="50%" valign="top">
-<img src="docs/images/features/fits-the-window.png" alt="A browser window narrowed until its sidebar stacks below the main content">
-<h3>Fits the window</h3>
-Frames built with auto layout shrink to fit a narrower window, and layouts with sidebars stack below a set width, main content first. When a frame can't adapt, a tip says why.
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="docs/images/features/pause.png" alt="A bar changed in Paper while the paused browser keeps showing the old one">
-<h3>Pause any time</h3>
-Press Space and the preview stays as it is, and Paper isn't read until you press it again. It also pauses by itself after 5 quiet minutes. Saver, the default, is easy on Paper's free plan, and Live follows every change.
+<p><code>npx pmirror install</code> sets up a helper that starts when you log in and keeps itself up to date. No terminal to keep open.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/features/private-by-design.png" alt="A browser address bar, close up, showing localhost:47831">
 <h3>Private by design</h3>
-Your designs go from Paper to the helper to your browser, all on your own computer. No accounts, no tracking. Works in Chrome, Edge, Firefox and Safari.
+<p>The preview goes from Paper to the helper to your browser, all on your own computer. No account, no tracking, and frames are never saved.</p>
 </td>
 </tr>
 </table>
@@ -91,13 +123,13 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 
 | Control | What it does |
 |---|---|
-| **Plug** | Your agents: who's connected, connecting one, and **Autopilot**. A green dot means someone can take your comments. |
+| **Plug** | Your agents: who's connected, connecting one, and **Autopilot**. The green dot means an agent is connected or Autopilot is on. |
 | **Speech bubble** | Turns commenting on and off |
 | **Arrows** | Shows the frame at its design width, or fits it back to the window. Hidden when the frame can't adapt. |
 | **Leaf or bolt** | Switches between **Saver** (leaf) and **Live** (bolt), and refreshes |
 | **Pause / Resume** | Stops reading Paper and keeps the preview on screen |
 | **Frame menu** | Appears when several frames are selected in Paper, to switch between them |
-| **ⓘ** | Appears when the frame won't adapt to other window sizes, with a tip to fix it |
+| **ⓘ** | Appears when the frame, or part of it, won't adapt to the window, with a tip on how to fix it in Paper |
 | **Download icon** | Appears when an update is waiting. Click it to update; it fills up as the update downloads. |
 | **Send to agent** | Appears when you have draft comments: hands them all to your agent. Shows **Iterating** until the agent resolves them. |
 
@@ -128,8 +160,8 @@ The agent isn't guessing from a screenshot. Each comment carries the exact Paper
 |---|---|---|
 | What happens on Send | Paper Mirror runs Claude Code in the background. No chat or terminal open. | The agent you have open picks the comments up |
 | Works with | Claude Code | Claude Code, Codex, Cursor, or any agent that supports MCP |
-| Set up | **Turn on** (needs Claude Code installed and signed in) | **Connect**, then restart the agent and ask it to wait for your comments. It also needs [Paper's MCP server](https://paper.design/docs/mcp). |
-| Can use | Paper and Paper Mirror only: no shell, files or web | Whatever you allow it |
+| Set up | **Turn on** (needs Claude Code installed and signed in, and Paper Desktop open) | **Connect**, then restart the agent and ask it to wait for your comments. It also needs [Paper's MCP server](https://paper.design/docs/mcp). |
+| Can use | Paper and your comments. It can't run commands, edit files or browse the web. ([exact limits](docs/security.md#what-autopilot-can-and-cant-do)) | Whatever you allow it |
 
 If an agent is already waiting, it gets the comments. Otherwise Autopilot does, if it's on. Both use your own plan with that agent; Paper Mirror has no account of its own.
 
@@ -140,9 +172,9 @@ Comments stay on your computer until they're resolved or you delete them. [More 
 | | Saver (default) | Live |
 |---|---|---|
 | Switching frames | When you come back to the mirror tab, or press <kbd>R</kbd> | Within about a second |
-| Edits | About a second after you stop editing. Colour and text-only edits when you come back or press <kbd>R</kbd>. | Within a few seconds |
-| Paper calls | About 1 per update you see, none while idle | About one a second while the tab is visible |
-| Best for | Paper's free plan (about 100 calls a week) | Paper Pro |
+| Edits | A second or two after you stop, while the mirror is on screen. Colour and text-only edits when you come back or press <kbd>R</kbd>. | Within a few seconds |
+| Paper calls | 1 for an edit. Up to 2 when you open the mirror, come back to it or press <kbd>R</kbd>. None while idle. | About one a second while the tab is visible |
+| Best for | Paper's free plan (100 calls a week) | Paper Pro (1 million a week) |
 
 On Paper Pro, Saver also follows your selection while the mirror is on screen, for example on a second monitor. [More about Saver and Live](docs/getting-started.md#saver-and-live).
 
@@ -192,7 +224,7 @@ Paper only shares designs with programs running on your own computer, and it blo
 - **The mirror keeps your designs on your computer.** Paper → helper → your browser tab. If you send comments to an AI agent, that agent reads the design through Paper and sends what it reads to its own provider, as it does whenever you use it.
 - **Paper is read only while a mirror tab is open.** No tab, no reads, even with the helper running.
 - **The helper only listens to your computer** (`127.0.0.1`) and refuses every other website.
-- **Autopilot is off until you turn it on.** It can use Paper and Paper Mirror, and nothing else on your computer.
+- **Autopilot is off until you turn it on.** It can change the open Paper file without asking first. It can't run commands, edit files or browse the web. [Exactly what it can and can't do](docs/security.md#what-autopilot-can-and-cant-do).
 - **Comments are the one thing it keeps.** Each is saved in the helper's folder with the HTML and text of the layer it's on, until it's resolved or you delete it. Frames themselves are never stored.
 - **Paper's export is never run as code.** It's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
 - **No telemetry, tracking, cookies or accounts.** The preview only fetches web fonts from [Bunny Fonts](https://fonts.bunny.net) and images from Paper's own servers. [Everything it contacts](docs/privacy.md#services-it-contacts).
@@ -206,13 +238,13 @@ Read more: [Security](docs/security.md) · [Privacy](docs/privacy.md)
 |---|---|---|
 | Chrome, Edge | `localhost:47831`, or your Vercel site | On your Vercel site, allow "local network access" when asked |
 | Firefox | `localhost:47831`, or your Vercel site | |
-| Safari (Mac) | `localhost:47831` | Safari doesn't let secure websites reach programs on your computer, so use this address even with a Vercel site |
+| Safari (Mac) | `localhost:47831` | Safari doesn't let secure websites reach programs on your computer (checked in Safari 18.5), so use this address even with a Vercel site |
 
 ## Get help
 
-- **Something isn't working?** Start with [Troubleshooting](docs/troubleshooting.md). It has a fix for each message the mirror shows.
+- **Something isn't working?** Run `npx pmirror doctor`: it checks everything and says what to fix. [Troubleshooting](docs/troubleshooting.md) covers each message the mirror shows.
 - **Found a bug?** [Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml).
-- **Tried it on your setup?** [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml), especially on Windows.
+- **Tried it on your setup?** [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml), especially with Codex, Cursor, or any agent on Windows.
 - **Have an idea?** [Suggest a feature](https://github.com/maybepratikk/paper-mirror/issues/new?template=feature_request.yml).
 - **Found a security problem?** [Report it privately](https://github.com/maybepratikk/paper-mirror/security/advisories/new), not in a public issue. See [SECURITY.md](SECURITY.md).
 - **Problem with Paper itself?** Contact [Paper](https://paper.design). Paper Mirror isn't made by Paper.
@@ -263,7 +295,7 @@ Tried it on another setup? A [setup report](https://github.com/maybepratikk/pape
 | Vercel, Mac | `sh ~/.paper-mirror/uninstall.sh` |
 | Vercel, Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\paper-mirror\uninstall.ps1"` |
 
-Each one stops the helper, removes the login item, and deletes the helper's folder.
+Each one stops the helper, removes the login item, and deletes the helper's folder, with any comments in it. If you connected an agent, click **Disconnect** in the Agents menu first: uninstalling doesn't change your agents' settings.
 
 ## Contributing
 
