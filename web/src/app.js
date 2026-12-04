@@ -2,9 +2,10 @@ import QRCode from 'qrcode';
 import './toolbar.js';
 import { animateIn, animateOut, bindLayer } from '@ui-sdk/core';
 import { createPopover, place } from './popover.js';
+import { atDesignWidth, keepDesignWidth } from './fit-memory.js';
 import { corners, fleshMorph } from './morph.js';
 import { gzipBase64, randomId } from './relay-codec.js';
-import { withRuntime } from './frame-runtime.js';
+import { hasShaders, shaderRuntime, withRuntime } from './frame-runtime.js';
 import { MAC_UNINSTALL, NPM_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
 
 const PORT = 47831;
@@ -12,7 +13,7 @@ const servedByBridge = location.port === String(PORT) && ['localhost', '127.0.0.
 const bridge = servedByBridge ? location.origin : `http://127.0.0.1:${PORT}`;
 
 const $ = (selector) => document.querySelector(selector);
-const frame = $('#design');
+let frame = $('#design'); // the preview on screen
 const status = $('#status');
 const setup = $('#setup');
 const empty = $('#empty');
@@ -38,14 +39,13 @@ let update = null; // a newer helper: { version, canInstall }
 let updatingUntil = 0; // while the helper restarts to update, keep the preview up
 let quietUpdate = false; // the helper is applying an update by itself: show nothing
 let autoPaused = false; // the helper paused itself after 5 minutes without activity
+let resumedAt = 0; // when that ended because you came back
 let follows = false; // the helper follows the Paper selection by itself (Live, or Saver on Paper Pro)
 let target = null;
-let scrolled = [0, 0]; // where the preview is scrolled to, kept across updates
-let scrolledFrame; // the frame that position belongs to
-
-const FIT_KEY = 'paper-mirror-fit';
-let fitted = false; // F: show the frame at its exact design width instead of adapting it
-try { fitted = localStorage.getItem(FIT_KEY) === '1'; } catch {}
+let frameId; // the frame html is of. Files can have frames with the same id.
+let scrolled = [0, 0]; // where it's scrolled to, kept across updates
+let fitted = false; // F: show it at its exact design width instead of adapting it
+let shownFitted = false; // so is the preview on screen
 
 // Tells the next preview, for its own script: where to scroll, and whether to
 // fit the frame to the window.
@@ -56,9 +56,98 @@ function framePage(page) {
   return meta ? page.replace('<meta charset="utf-8">', (head) => head + meta) : page;
 }
 
-function showFrame() {
-  const shown = html;
-  void withRuntime(framePage(shown)).then((ready) => { if (html === shown) frame.srcdoc = ready; });
+// An edit is put into the preview that's on screen: only the layers that are
+// different change (bridge/frame-update.mjs). A new preview is loaded only for
+// the first frame, and when the helper has another version, as a preview's rules
+// and scripts can't change once it's loaded. It loads out of sight and takes over
+// once it's ready. Either way, nothing blank shows in between.
+const LOADING = 1500; // a slow picture or font can come in after this…
+const FIRST = 1000; // …or this, with nothing on screen yet
+const STUCK = 6000; // as long as it gets to draw anything at all
+const ANSWER = 3000; // an edit shows within a second, or something's wrong
+let rules; // of the preview on screen
+let shading = false; // it has the shaders' script
+let loading = null; // the one that will take over: { view, page, node, heard, drawn, late, overflowing }
+let updateSeq = 0;
+let updateTimer;
+let toTop = false; // another frame, or another size, that isn't on screen yet
+let shownAt = 0;
+const rulesOf = (page) => /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(page)?.[0] + /<script>.*?<\/script>/s.exec(page)?.[0];
+
+function showFrame({ top = false } = {}) {
+  if (top) { toTop = true; scrolled = [0, 0]; }
+  // One that's loading takes in what came since when it takes over.
+  if (loading && loading.id === frameId && !top) return;
+  stopLoading();
+  if (rules !== rulesOf(html)) { loadFrame(); return; }
+  const message = { seq: ++updateSeq, page: html, fit: fitted, scroll: toTop ? [0, 0] : null };
+  const send = (runtime) => { if (message.seq === updateSeq) frame.contentWindow?.postMessage({ mirrorUpdate: { ...message, runtime } }, '*'); };
+  if (hasShaders(html) && !shading) void shaderRuntime().then((loaded) => send(loaded?.code)); else send();
+  updateTimer ??= setTimeout(loadFrame, ANSWER);
+}
+function answered(seq, worked) {
+  clearTimeout(updateTimer);
+  updateTimer = seq === updateSeq ? undefined : setTimeout(loadFrame, ANSWER);
+  if (seq !== updateSeq) return;
+  if (!worked) { loadFrame(); return; }
+  shading ||= hasShaders(html);
+  if (toTop) syncComments(); // another frame's pins
+  toTop = false;
+  if (shownFitted !== fitted) { shownFitted = fitted; renderFit(); }
+}
+
+function loadFrame() {
+  stopLoading();
+  const view = frame.cloneNode();
+  view.id = 'next-design';
+  view.hidden = false;
+  view.removeAttribute('srcdoc');
+  const page = html;
+  loading = { view, page, id: frameId, heard: false, drawn: false, late: false, overflowing: false };
+  void withRuntime(framePage(page)).then((ready) => {
+    if (loading?.view !== view) return;
+    view.srcdoc = ready;
+    view.addEventListener('load', () => {
+      syncComments(view);
+      // Its messages can come in after this (Safari). None: it won't say when it's ready.
+      setTimeout(() => { if (!loading?.heard) takeOver(view); }, 150);
+    });
+    frame.after(view);
+    setTimeout(() => {
+      if (loading?.view !== view) return;
+      if (loading.drawn) takeOver(view); else loading.late = true;
+    }, frame.hidden ? FIRST : LOADING);
+    setTimeout(takeOver, STUCK, view);
+  });
+}
+function stopLoading() {
+  clearTimeout(updateTimer);
+  updateTimer = undefined;
+  loading?.view.remove();
+  loading = null;
+}
+function takeOver(view) {
+  if (loading?.view !== view) return;
+  const { page, heard } = loading;
+  ({ overflowing } = loading);
+  loading = null;
+  // This page runs only the scripts it knows: with a helper of another version,
+  // the preview is just the frame, says nothing, and can't take edits in.
+  rules = heard ? rulesOf(page) : undefined;
+  shading = hasShaders(page);
+  toTop = false;
+  shownFitted = fitted;
+  const focused = document.activeElement === frame;
+  frame.remove();
+  view.id = 'design';
+  frame = view;
+  if (focused) view.focus();
+  shownAt = Date.now();
+  status.hidden = true;
+  hideEmpty();
+  renderFit();
+  syncComments();
+  if (html !== page) showFrame();
 }
 const viewerId = randomId().slice(0, 24);
 let etag;
@@ -135,6 +224,8 @@ addEventListener('keydown', (event) => {
 
 function showSetup() {
   closeEvents();
+  stopLoading();
+  rules = undefined; // load it again when the helper is back
   frame.hidden = true;
   toolbar.hidden = true;
   status.hidden = true;
@@ -212,13 +303,15 @@ function connect() {
   document.body.dataset.view = 'preview';
   toolbar.hidden = false;
   if (!html) showMessage(messages.waiting);
-  events = new EventSource(`${bridge}/events?c=${viewerId}&visible=${isVisible() ? 1 : 0}`);
+  events = new EventSource(`${bridge}/events?c=${viewerId}&visible=${isVisible() ? 1 : 0}&here=${isHere() ? 1 : 0}`);
   // Connecting while an update restarts the helper: this is the new one.
   let updated = Date.now() < updatingUntil;
   events.addEventListener('state', (event) => {
     if (updated) { updated = false; updatingUntil = 0; quietUpdate = false; }
     let state;
+    const wasPaused = paused && autoPaused;
     ({ state, paused, mode, usage, notice, frames = [], target = null, update = null, autoPaused = false, follows = false } = JSON.parse(event.data));
+    if (wasPaused && !paused) resumedAt = Date.now();
     // The helper is about to restart into a new version (this tab was just
     // opened or reloaded): wait for it quietly instead of showing the setup page.
     if (update?.installing) { updatingUntil = Date.now() + 60_000; quietUpdate = true; }
@@ -239,14 +332,13 @@ function connect() {
     const data = JSON.parse(event.data);
     etag = data.etag;
     html = data.html;
-    overflowing = false;
+    // An update to the same frame keeps where you'd scrolled; another frame starts
+    // at the top, and at its design width if that's how you left it.
+    const id = target ? `${target.fileId} ${target.nodeId}` : undefined;
+    const top = id !== frameId;
+    if (top) { frameId = id; fitted = atDesignWidth(id); }
     renderFit();
-    // An update to the same frame keeps where you'd scrolled; another frame starts at the top.
-    if (target?.nodeId !== scrolledFrame) { scrolledFrame = target?.nodeId; scrolled = [0, 0]; }
-    showFrame();
-    frame.hidden = false;
-    status.hidden = true;
-    hideEmpty();
+    showFrame({ top });
     pushToPhone();
   });
   events.addEventListener('ping', () => touchPhone());
@@ -259,8 +351,10 @@ function connect() {
 
 function showEmpty() {
   fitHint.hidden = true;
+  stopLoading();
   frame.hidden = true;
   frame.removeAttribute('srcdoc');
+  rules = undefined;
   html = undefined;
   etag = undefined;
   status.hidden = true;
@@ -304,10 +398,16 @@ function renderToolbar() {
 
 async function toggleUpdates() {
   if (controlling || !events) return;
+  // Coming back resumes it, so it may have while you went for the play button.
+  if (!paused && Date.now() - resumedAt < 1500) { resumedAt = 0; return; }
+  await control(paused ? 'resume' : 'pause');
+}
+
+async function control(action) {
   controlling = true;
   renderToolbar();
   try {
-    const response = await fetch(bridge + '/control/' + (paused ? 'resume' : 'pause'), { method: 'POST', signal: AbortSignal.timeout(5000) });
+    const response = await fetch(bridge + '/control/' + action, { method: 'POST', signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error('Control unavailable');
     ({ paused } = await response.json());
   } catch {
@@ -390,7 +490,7 @@ function frameFit(source) {
 //    layers) or is wider than the window (the preview reports it)
 // 2. two screens: Saver on the free plan, with the mirror on screen but not
 //    focused for a while (likely a second monitor), where Saver waits until
-//    you come back. Live follows Paper by itself. Shown until read once.
+//    you come back, or rest the pointer on it. Live follows Paper by itself. Shown until read once.
 let overflowing = false;
 let twoScreens = false;
 const TWO_SCREENS_KEY = 'paper-mirror-two-screens-tip';
@@ -398,13 +498,13 @@ const twoScreensRead = () => { try { return Boolean(localStorage.getItem(TWO_SCR
 function infoMessage() {
   const fit = html ? frameFit(html) : null;
   // At its design width (F), a frame wider than the window scrolls on purpose.
-  const overflows = overflowing && !fitted;
+  const overflows = overflowing && !fitted && !shownFitted;
   if (html && (overflows || fit)) {
     return (overflows
       ? 'This frame is wider than the window, so part of it is cut off or scrolls.'
       : fit.kind === 'pinned'
         ? 'Some layers sit at fixed positions, so they won’t move with the screen.'
-        : 'Fixed layout, so it stays the same size on every screen.')
+        : 'Fixed layout, so it only shrinks to fit smaller screens.')
       + ' To adapt, use auto layout with fill width in Paper.';
   }
   if (twoScreens && mode === 'saver' && !follows && !twoScreensRead()) return 'Working on two screens? Live follows Paper instantly (best on Paper Pro).';
@@ -488,11 +588,11 @@ const frameMenu = $('#frame-menu');
 const CHECK = '<svg class="check-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 const frameLabel = (frame) => frame.name || 'Untitled frame';
 
-function renderFrames() {
+function renderFrames(picked) {
   const show = frames.length > 1;
   picker.hidden = !show;
   if (!show) { setFrameMenu(false); return; }
-  const current = frames.find((frame) => frame.nodeId === target?.nodeId) ?? frames[0];
+  const current = frames.find((frame) => frame.nodeId === (picked ?? target?.nodeId)) ?? frames[0];
   $('#frame-name').textContent = frameLabel(current);
   frameButton.setAttribute('aria-label', `Frame: ${frameLabel(current)}. Choose another selected frame`);
   const key = JSON.stringify(frames);
@@ -525,8 +625,7 @@ frameButton.addEventListener('click', (event) => setFrameMenu(!framePopover?.ope
 frameMenu.addEventListener('click', (event) => {
   const option = event.target.closest('.frame-option');
   if (!option) return;
-  target = { nodeId: option.dataset.id };
-  renderFrames();
+  renderFrames(option.dataset.id); // the helper says so in a moment
   setFrameMenu(false);
   if (event.detail === 0) frameButton.focus(); // keyboard: keep focus on the button
   post('frame', { id: option.dataset.id });
@@ -541,22 +640,26 @@ frameMenu.addEventListener('keydown', (event) => {
 
 // ---------- Activity (the helper pauses after 5 minutes without any) ----------
 
-// Clicks and key presses on the mirror, including inside the preview, count as
-// activity. After the helper paused itself, any of them resumes it.
+// Using the mirror counts as activity, also inside the preview: clicks, key
+// presses, scrolling, and moving the pointer. After the helper paused itself, any
+// of them resumes it. Coming back to this tab does too: see reportView.
 let activitySent = 0;
-function noteActivity(event) {
+async function noteActivity() {
   if (!events) return;
   if (autoPaused && paused) {
-    if (event?.target?.closest?.('#toggle')) return; // the button resumes by itself
-    autoPaused = false;
-    void toggleUpdates();
+    if (controlling) return;
+    await control('resume');
+    if (!paused) resumedAt = Date.now();
     return;
   }
   if (Date.now() - activitySent < 15_000) return;
   activitySent = Date.now();
   post('activity');
 }
-for (const type of ['pointerdown', 'keydown']) addEventListener(type, noteActivity, true);
+// With another app in front, the pointer may only be crossing: see pointerCame.
+function noteMove() { if (document.hasFocus()) void noteActivity(); }
+for (const type of ['pointerdown', 'keydown', 'wheel']) addEventListener(type, noteActivity, { capture: true, passive: true });
+addEventListener('pointermove', noteMove, { capture: true, passive: true });
 
 // A toolbar button clicked with the mouse lets go of focus, so Space keeps
 // meaning pause and resume instead of pressing that button again. Keyboard
@@ -570,34 +673,35 @@ $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh');
 
 // ---------- Fit to window ----------
 
-// The row says what it will do, for the frame on screen: show a frame that
-// adapts at its design width, or fit it back to the window. Frames that can't
-// adapt (and frames inside frames) are always at their real size: no row. A
-// frame with some pinned layers still adapts, so it keeps the button.
+// The button's tip says what it will do, for the frame on screen: show it at its
+// design width, or fit it back to the window. Next to it, in grey, the width the
+// window has. No button when both look the same: for frames inside frames, which
+// are always at their real size, and for a frame that gets no wider than its
+// design (data-mirror-widest), in a window that has room for it.
 function designWidth() {
-  const root = /<div class="frame-layout[^"]*"[^>]*>/.exec(html ?? '')?.[0];
-  if (!root || frameFit(html)?.kind === 'fixed') return null;
-  return Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]) || null;
+  const root = /<div class="frame-layout[^"]*"[^>]*>/.exec(html ?? '')?.[0] ?? '';
+  const width = Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]) || null;
+  return root.includes(' data-mirror-widest') && innerWidth >= width ? null : width;
 }
 function renderFitToggle() {
   const fitToggle = $('#fit-toggle');
   const width = designWidth();
   $('#fit-hint').hidden = !width;
   fitToggle.classList.toggle('at-design', fitted);
-  if (width) $('#fit-label').textContent = fitted ? 'Fit to window' : `Show at ${width} px`;
+  if (!width) return;
+  $('#fit-label').textContent = fitted ? 'Fit to window' : `Show at ${width} px`;
+  $('#fit-now').textContent = fitted ? `${innerWidth} px` : `now ${innerWidth}`;
 }
 function toggleFit() {
   if (!designWidth()) return;
   fitted = !fitted;
-  try { localStorage.setItem(FIT_KEY, fitted ? '1' : '0'); } catch {}
-  renderFitToggle();
-  overflowing = false;
+  keepDesignWidth(frameId, fitted);
   renderFit();
   // Scroll positions differ at another scale: start the refit frame at the top.
-  scrolled = [0, 0];
-  if (html) showFrame();
+  if (html) showFrame({ top: true });
 }
 $('#fit-toggle').addEventListener('click', toggleFit);
+addEventListener('resize', renderFitToggle);
 renderFitToggle();
 addEventListener('keydown', (event) => {
   // ⇧S sends the drafts to the agent.
@@ -689,10 +793,10 @@ function handOver(done) {
   const timer = setTimeout(() => waiting.done(), 100);
   syncComments();
 }
-function syncComments() {
+function syncComments(view = frame) {
   // The box stands in for its pin while open, except a card beside its pin.
   const hidden = composing?.card ? composing.splitting ?? closing : composing?.comment?.id ?? closing;
-  frame.contentWindow?.postMessage({ mirrorComments: {
+  view.contentWindow?.postMessage({ mirrorComments: {
     on: commenting,
     seq: ++pinsSeq,
     pins: frameComments().map(({ id, node, at, n, state }) => ({ id, node, at, n, state, active: id === hidden, glow: id === glow })),
@@ -826,7 +930,6 @@ async function sendComments() {
   }
 }
 sendButton.addEventListener('click', () => void sendComments());
-frame.addEventListener('load', syncComments);
 
 function setCommenting(on) {
   commenting = on;
@@ -1227,25 +1330,57 @@ function onPin({ id, rect, flip }) {
   openComposer(inPage(rect), { comment, flip: [Boolean(flip?.[0]), Boolean(flip?.[1])] });
 }
 
-// The helper reads Paper less while this tab is hidden, and refreshes when you
-// come back to it (for example after editing in Paper).
+// The helper doesn't read Paper while this tab is hidden, and refreshes when you
+// come back to it (for example after editing in Paper), also if it had paused itself.
 function isVisible() { return document.visibilityState === 'visible'; }
-let awaySince = isVisible() && document.hasFocus() ? 0 : Date.now();
+function isHere() { return isVisible() && document.hasFocus(); }
+let awaySince = isHere() ? 0 : Date.now();
 function reportView() {
-  const here = isVisible() && document.hasFocus();
+  const here = isHere();
   const returned = here && awaySince > 0 && Date.now() - awaySince > 800;
   awaySince = here ? 0 : (awaySince || Date.now());
-  post('view', { c: viewerId, visible: isVisible() ? 1 : 0, returned: returned ? 1 : 0 });
+  post('view', { c: viewerId, visible: isVisible() ? 1 : 0, returned: returned ? 1 : 0, here: here ? 1 : 0, looking: looking ? 1 : 0 });
 }
 document.addEventListener('visibilitychange', reportView);
 addEventListener('focus', reportView);
 addEventListener('blur', reportView);
+// With Paper in front you look at the mirror without clicking it. Resting the
+// pointer on it says so, and the helper reads the frame once. A browser in the
+// background hears the pointer come and go, but not move (Safari not even that).
+const GLANCE = 400; // longer than crossing the window takes
+let glanceTimer;
+let pointerIn = false;
+let looking = false; // the helper knows the pointer rests here
+function pointerCame() {
+  // A new frame under a pointer that was there already isn't a visit.
+  const same = pointerIn && Date.now() - shownAt < 1500;
+  pointerIn = true;
+  if (same || document.hasFocus()) return;
+  clearTimeout(glanceTimer);
+  glanceTimer = setTimeout(() => { if (!document.hasFocus()) { looking = true; post('glance'); } }, GLANCE);
+}
+function pointerLeft() { pointerIn = false; looking = false; clearTimeout(glanceTimer); }
+// The preview covers the page and says it itself; this is for the other pages.
+document.documentElement.addEventListener('pointerenter', (event) => { if (!html && event.pointerType === 'mouse') pointerCame(); });
+document.documentElement.addEventListener('pointerleave', () => { if (!html) pointerLeft(); });
 addEventListener('message', (event) => {
+  if (loading && event.source === loading.view.contentWindow) {
+    loading.heard = true;
+    if (typeof event.data?.mirrorOverflow === 'boolean') loading.overflowing = event.data.mirrorOverflow;
+    if (event.data === 'mirror-drawn') loading.drawn = true;
+    if (event.data === 'mirror-ready' || (loading.drawn && loading.late)) takeOver(loading.view);
+    return;
+  }
   if (event.source !== frame.contentWindow) return;
+  if (event.data?.mirrorUpdated) { answered(event.data.mirrorUpdated, true); return; }
+  if (event.data?.mirrorFailed) { answered(event.data.mirrorFailed, false); return; }
   if (typeof event.data?.mirrorOverflow === 'boolean') { overflowing = event.data.mirrorOverflow; renderFit(); return; }
   const position = event.data?.mirrorScroll;
   if (Array.isArray(position) && position.length === 2 && position.every(Number.isFinite)) { scrolled = position; return; }
-  if (event.data === 'mirror-activity') { noteActivity(); return; }
+  if (event.data === 'mirror-activity') { void noteActivity(); return; }
+  if (event.data === 'mirror-move') { noteMove(); return; }
+  if (event.data === 'mirror-enter') { pointerCame(); return; }
+  if (event.data === 'mirror-leave') { pointerLeft(); return; }
   const pick = event.data?.mirrorPick;
   if (pick && typeof pick.node === 'string' && Array.isArray(pick.rect)) {
     if (commenting) onPick(pick);

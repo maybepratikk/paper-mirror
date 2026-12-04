@@ -2,6 +2,41 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.7.4 · 4 December 2026
+
+- Edits show without a flash, and frames fit narrow and tall windows.
+
+**Live updates**
+
+- Only the layers that changed are redrawn, also when you switch frames. The preview doesn't go blank any more, and scrolling and shaders carry on.
+- Live shows colour and text edits to what you have selected within about 2 seconds. It could take 15.
+- Saver shows colour and text edits too. On Paper Pro by itself, within about 5 seconds (that takes up to 45 Paper calls a minute while the mirror is on screen). On the free plan, rest your pointer on the mirror (1 call). In Safari, click it.
+- After the mirror paused by itself, it goes on when you come back: go to its tab or window, move the pointer over it, scroll, or wake your screen. A pause of your own stays.
+- When an agent marks a comment as done, the mirror shows the change right away.
+
+**Fit**
+
+- Narrow windows: words don't break and text doesn't overlap. Cards go under each other, tables keep their columns, long labels end in "…", and big headings get smaller.
+- App layouts open with their main panel on a narrow screen, instead of a nearly empty one.
+- Tall windows: panels, sidebars and drawers reach the bottom, what's in the middle stays in the middle, and footers stay at the bottom.
+- More frames adapt: auto layout with fixed widths (a login card, an 800px heading), and frames with one or two layers placed by hand. Frames that are all placed by hand are drawn smaller in a narrow window, so you see all of them.
+- F is remembered for each frame. Its tip says how wide the window is now, and the button is hidden when both look the same.
+
+**In Paper**
+
+- The robot next to your avatar stays still while the mirror is on, and goes within about 2 seconds when you pause the mirror, close it or can't see it.
+- A mirror you can't see (behind another tab, minimized, on another desktop) makes no Paper calls at all.
+
+**Fixed**
+
+- Layers that need a picture from Paper were missing since Paper 0.5.19. They're back, and in the right place.
+- Arrowheads, filters and other parts of vectors are drawn.
+- The main area of an app layout was cut off at its edges, so the line around a panel could be missing on one side.
+- A nav bar or another low frame sat in the middle of the window instead of at the top.
+- A dark frame whose background is a design token had white around it.
+- R could read the frame twice in Saver.
+- `npx pmirror doctor` says when a Paper update changed something the mirror needs.
+
 ## 0.7.3 · 3 December 2026
 
 - Autopilot can't read your files any more. It has Paper's tools and Paper Mirror's, and none of Claude Code's own.

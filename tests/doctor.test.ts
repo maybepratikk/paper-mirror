@@ -3,14 +3,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { diagnose, report } from '../bridge/doctor.mjs';
-import { ClosedError } from '../bridge/paper.mjs';
+import { ChangedError, ClosedError } from '../bridge/paper.mjs';
+import { paperProblems } from '../bridge/paper-tools.mjs';
+import { paperTools } from './fake-paper';
 
 const json = (body, ok = true) => ({ ok, json: async () => body });
 const offline = async () => { throw new Error('offline'); };
 
 // A fake computer: Paper's state, what answers on the port, npm's latest
 // version, and whether a login item is installed.
-function setup({ paper = 'open', port = { app: 'paper-mirror', version: '1.0.0', viewers: 1 }, latest = '1.0.0', login = 'npm', platform = 'darwin', paperCli = '/x/paper' } = {}) {
+function setup({ paper = 'open', port = { app: 'paper-mirror', version: '1.0.0', viewers: 1 }, latest = '1.0.0', login = 'npm', platform = 'darwin', paperCli = '/x/paper', tools = paperTools() } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'pm-doctor-'));
   const dataDir = join(home, '.paper-mirror');
   mkdirSync(join(home, 'Library', 'LaunchAgents'), { recursive: true });
@@ -23,7 +25,8 @@ function setup({ paper = 'open', port = { app: 'paper-mirror', version: '1.0.0',
   let closed = false;
   const connectPaper = () => ({
     async connect() { if (paper === 'unreachable') throw new Error('Paper API unavailable'); },
-    async basicInfo() { if (paper === 'closed') throw new ClosedError("Paper Desktop isn't running."); return {}; },
+    async basicInfo() { if (paper === 'closed') throw new ClosedError("Paper Desktop isn't running."); if (paper === 'changed') throw new ChangedError('Paper was updated'); return {}; },
+    async checkTools() { return tools && paperProblems(tools); },
     close() { closed = true; },
   });
   const fetch = async (url) => {
@@ -55,6 +58,22 @@ describe('pmirror doctor', () => {
   it('explains when Paper is closed or unreachable', async () => {
     expect((await run({ paper: 'closed' })).texts).toContain('fail Paper Desktop isn’t running, or has no design file open');
     expect((await run({ paper: 'unreachable' })).texts).toContain('fail Couldn’t reach Paper Desktop');
+  });
+
+  it('says when a Paper update changed something the mirror needs', async () => {
+    expect((await run()).texts).toContain('ok Paper accepts everything Paper Mirror asks for');
+    const tools = paperTools();
+    tools.find(({ name }) => name === 'get_jsx').inputSchema.required.push('pageId');
+    const changed = tools.filter(({ name }) => name !== 'get_screenshot');
+    const { results, texts } = await run({ tools: changed });
+    expect(texts).toContain('fail Paper changed get_jsx: it now needs “pageId”, so frames can’t be shown');
+    expect(texts).toContain('fail Paper changed get_screenshot: it’s gone, so layers the preview can’t draw itself are left out');
+    expect(results.find((result) => result.status === 'fail').fix).toContain('Update Paper Mirror');
+    expect(report(results, '1.0.0').text).toContain('2 problems found.');
+    // Also when Paper refuses even the first question.
+    expect((await run({ paper: 'changed' })).texts).toContain('fail Paper Desktop was updated, and Paper Mirror can’t read it yet');
+    expect((await run({ paper: 'changed', tools: changed })).texts).toContain('fail Paper changed get_jsx: it now needs “pageId”, so frames can’t be shown');
+    expect((await run({ tools: null })).texts).toContain('warn Paper didn’t say which requests it accepts');
   });
 
   it('warns when Paper’s paper command is missing', async () => {

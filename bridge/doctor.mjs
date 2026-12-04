@@ -1,14 +1,25 @@
 // `pmirror doctor`: checks everything Paper Mirror depends on and explains
-// what's wrong in plain words. It only reads, and asks Paper one free question
-// (get_basic_info), so it costs no Paper calls.
+// what's wrong in plain words. It only reads, and asks Paper two free questions
+// (get_basic_info, and which requests it accepts), so it costs no Paper calls.
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { LABEL } from './install.mjs';
-import { ClosedError, findPaperCli, PaperClient } from './paper.mjs';
+import { ChangedError, ClosedError, findPaperCli, PaperClient } from './paper.mjs';
+import { describeProblem } from './paper-tools.mjs';
 
 const TIMEOUT = 5000;
+
+// Paper Desktop updates itself, and its tools change with it.
+const NEEDS_UPDATE = 'Update Paper Mirror. If it’s already the newest version, please report this: github.com/maybepratikk/paper-mirror/issues';
+async function paperAccepts(paper, refused = false) {
+  const problems = await paper.checkTools().catch(() => null);
+  if (refused && !problems?.length) return [{ status: 'fail', text: 'Paper Desktop was updated, and Paper Mirror can’t read it yet', fix: NEEDS_UPDATE }];
+  if (!problems) return [{ status: 'warn', text: 'Paper didn’t say which requests it accepts', fix: 'If the mirror shows your frames, nothing is wrong.' }];
+  if (!problems.length) return [{ status: 'ok', text: 'Paper accepts everything Paper Mirror asks for' }];
+  return problems.map((problem) => ({ status: 'fail', text: describeProblem(problem), fix: NEEDS_UPDATE }));
+}
 
 // Each check gives { status: 'ok' | 'warn' | 'fail', text, fix? }.
 export async function diagnose({
@@ -26,8 +37,10 @@ export async function diagnose({
     await paper.connect();
     await paper.basicInfo();
     results.push({ status: 'ok', text: 'Paper Desktop is open with a design file' });
+    results.push(...await paperAccepts(paper));
   } catch (error) {
-    results.push(error instanceof ClosedError
+    if (error instanceof ChangedError) results.push(...await paperAccepts(paper, true));
+    else results.push(error instanceof ClosedError
       ? { status: 'fail', text: 'Paper Desktop isn’t running, or has no design file open', fix: 'Open Paper Desktop and a design file.' }
       : { status: 'fail', text: 'Couldn’t reach Paper Desktop', fix: 'Open Paper Desktop. If it’s already open, quit and reopen it.' });
   } finally {

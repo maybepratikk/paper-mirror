@@ -1,0 +1,132 @@
+[
+ {
+  "name": "finish_working_on_nodes",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "fileId": {
+     "type": "string"
+    },
+    "nodeIds": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "fileId"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_basic_info",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "fileId": {
+     "type": "string"
+    },
+    "pageId": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_jsx",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "fileId": {
+     "type": "string"
+    },
+    "format": {
+     "enum": [
+      "inline-styles",
+      "tailwind"
+     ],
+     "type": "string"
+    },
+    "includeNodeIds": {
+     "type": "boolean"
+    },
+    "includeRootPositioning": {
+     "type": "boolean"
+    },
+    "nodeId": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "nodeId",
+    "fileId"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_screenshot",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "fileId": {
+     "type": "string"
+    },
+    "nodeId": {
+     "type": "string"
+    },
+    "region": {
+     "additionalProperties": false,
+     "properties": {
+      "height": {
+       "exclusiveMinimum": 0,
+       "type": "number"
+      },
+      "width": {
+       "exclusiveMinimum": 0,
+       "type": "number"
+      },
+      "x": {
+       "minimum": 0,
+       "type": "number"
+      },
+      "y": {
+       "minimum": 0,
+       "type": "number"
+      }
+     },
+     "required": [
+      "x",
+      "y",
+      "width",
+      "height"
+     ],
+     "type": "object"
+    },
+    "scale": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "nodeId",
+    "fileId"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "get_selection",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "fileId": {
+     "type": "string"
+    }
+   },
+   "type": "object"
+  }
+ }
+]

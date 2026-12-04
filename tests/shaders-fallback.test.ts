@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderFrameDetailed, renderFrame, prepareJsx } from '../bridge/render.mjs';
+import * as Shaders from '@paper-design/shaders-react';
+import { renderFrameDetailed, renderFrame, prepareJsx, SHADERS } from '../bridge/render.mjs';
 import { PaperClient } from '../bridge/paper.mjs';
+import { fakePaper } from './fake-paper';
 
 const runtimeHash = "'sha256-abc='";
 const header = "/** @paper-design/shaders-react@0.0.82 */\nimport { MeshGradient, GodRays as Rays } from '@paper-design/shaders-react';\n\n";
@@ -76,6 +78,30 @@ describe('Paper shaders in the preview', () => {
   });
 });
 
+describe('shaders the preview doesn’t have yet', () => {
+  it('knows exactly the shaders in the package it ships', () => {
+    const shipped = Object.keys(Shaders).filter((name) => Array.isArray((Shaders as any)[name[0].toLowerCase() + name.slice(1) + 'Presets']) && /^[A-Z]/.test(name));
+    expect([...SHADERS].sort()).toEqual(shipped.sort());
+  });
+
+  it('shows Paper’s picture of a newer one, and its base colour until then', () => {
+    const frame = "import { MeshGradient, NextYearsShader } from '@paper-design/shaders-react';\n"
+      + '<div id="1-0"><MeshGradient id="2-0" /><NextYearsShader id="3-0" colorBack="#112233" style={{ width: 100, height: 50 }} /></div>';
+    const first = renderFrameDetailed(frame, { width: 390, height: 844 }, [], { shots: new Map() });
+    expect(first.missing.map(({ nodeId }) => nodeId)).toEqual(['3-0']);
+    expect(first.html).toContain('background-color:#112233');
+    const second = renderFrameDetailed(frame, { width: 390, height: 844 }, [], { shots: new Map([[first.missing[0].key, 'data:image/jpeg;base64,AAAA']]) });
+    expect(second.html).toContain('data:image/jpeg;base64,AAAA');
+    expect(shaderNodes(second.html).map(({ name }) => name)).toEqual(['MeshGradient']);
+  });
+
+  it('shows pictures of the shaders beyond the most a page can run', () => {
+    const names = Array.from({ length: 14 }, (_, i) => `<MeshGradient id="${i + 2}-0" colors={['#ff0080']} style={{ width: 10, height: 10 }} />`).join('');
+    const { missing, shaders } = renderFrameDetailed(`import { MeshGradient } from '@paper-design/shaders-react';\n<div id="1-0">${names}</div>`, { width: 390, height: 844 }, [], { shots: new Map() });
+    expect([shaders, missing.map(({ nodeId }) => nodeId)]).toEqual([12, ['14-0', '15-0']]);
+  });
+});
+
 describe('screenshot fallback', () => {
   const frame = `<div id="1-0" style={{ width: 200 }}><Video3D id="9-0" style={{ width: 120, height: 80 }}><p>inner</p></Video3D></div>`;
 
@@ -86,54 +112,55 @@ describe('screenshot fallback', () => {
     const shots = new Map([[first.missing[0].key, 'data:image/jpeg;base64,AAAA']]);
     const second = renderFrameDetailed(frame, { width: 200, height: 100 }, [], { shots });
     expect(second.missing).toEqual([]);
-    expect(second.html).toContain('src="data:image/jpeg;base64,AAAA"');
+    expect(second.html).toContain('srcSet="data:image/jpeg;base64,AAAA 2x"');
     expect(second.html).toContain('width:120px');
     expect(second.html).not.toContain('<p>inner</p>');
   });
-});
 
-// A fake Paper MCP endpoint that answers JSON-RPC like Paper Desktop.
-function fakePaperServer(jsx: string) {
-  const calls: string[] = [];
-  vi.stubGlobal('fetch', async (_url: string, init: any) => {
-    const message = JSON.parse(init.body);
-    const reply = (result: any) => new Response(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }), { headers: { 'content-type': 'application/json' } });
-    if (message.method === 'initialize') return reply({ protocolVersion: '2025-03-26' });
-    if (!message.id) return new Response(null, { status: 202 });
-    const { name } = message.params;
-    calls.push(name);
-    const fileHeader = { type: 'text', text: JSON.stringify({ file: { id: 'f' }, contentHash: {} }) };
-    if (name === 'get_jsx') return reply({ content: [fileHeader, { type: 'text', text: jsx }] });
-    if (name === 'get_screenshot') return reply({ content: [fileHeader, { type: 'image', data: 'QUJD', mimeType: 'image/jpeg' }] });
-    return reply({ content: [fileHeader, { type: 'text', text: '{}' }], isError: true });
+  // Draws one layer as Paper's picture and returns its markup.
+  function shown(style: string) {
+    const jsx = `<div id="1-0"><Video3D id="9-0" style={{ ${style} }} /></div>`;
+    const { missing } = renderFrameDetailed(jsx, { width: 200, height: 100 }, [], { shots: new Map() });
+    const { html } = renderFrameDetailed(jsx, { width: 200, height: 100 }, [], { shots: new Map([[missing[0].key, 'data:image/jpeg;base64,AAAA']]) });
+    return html.match(/<(img|div) id="9-0".*?(?=<\/div><\/div><script)/)![0];
+  }
+
+  it('doesn’t add what’s already in the picture a second time', () => {
+    const layer = shown("position: 'absolute', left: '20px', width: '120px', height: '80px', flexShrink: 0, padding: '16px', border: '6px solid red', borderRadius: '20px', opacity: '0.5', backgroundColor: '#fff', filter: 'blur(4px)', boxShadow: '0 4px 8px #000'");
+    for (const kept of ['position:absolute', 'left:20px', 'width:120px', 'height:80px', 'flex-shrink:0', 'border-radius:20px', 'box-shadow:0 4px 8px #000']) expect(layer).toContain(kept);
+    for (const inPicture of ['padding', 'border:', 'opacity', 'background', 'filter']) expect(layer).not.toContain(inPicture);
   });
-  return calls;
-}
+
+  it('shows a turned layer around the same middle, without turning it twice', () => {
+    const layer = shown("width: '200px', height: '80px', rotate: '12deg', borderRadius: '8px'");
+    expect(layer).toMatch(/^<div id="9-0"[^>]*style="position:relative;width:200px;height:80px"><img srcSet/);
+    expect(layer).toContain('top:50%;left:50%;translate:-50% -50%');
+    expect(layer).not.toContain('rotate');
+  });
+
+  it('keeps a layer’s place and contents when Paper gives no picture, and asks once for all of it', () => {
+    const jsx = '<div id="1-0"><Video3D id="9-0" style={{ width: 120 }}><p id="10-0">inner</p><Other id="11-0">deeper</Other></Video3D><p id="12-0">after</p></div>';
+    const { html, missing } = renderFrameDetailed(jsx, { width: 200, height: 100 }, [], { shots: new Map() });
+    expect(missing.map(({ nodeId }) => nodeId)).toEqual(['9-0']);
+    expect(html).toMatch(/<div id="9-0" data-mirror-shot="" style="width:120px"><p id="10-0">inner<\/p><div id="11-0"[^>]*>deeper<\/div><\/div><p id="12-0">after/);
+  });
+});
 
 describe('Paper client fallback', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('screenshots a layer once and reuses it until that layer changes', async () => {
-    const calls = fakePaperServer(`<div id="1-0"><Mystery id="7-0" style={{ width: 10, height: 10 }} /></div>`);
-    const client = new PaperClient(undefined, { paperCli: null });
-    await client.connect();
-    const first = await client.render({ fileId: 'f', nodeId: '1-0', width: 100, height: 100 });
-    expect(first.html).toContain('data:image/jpeg;base64,QUJD');
-    await client.render({ fileId: 'f', nodeId: '1-0', width: 100, height: 100 });
-    expect(calls.filter((c) => c !== 'finish_working_on_nodes')).toEqual(['get_jsx', 'get_screenshot', 'get_jsx']);
-    // Every counted read is followed by the free call that clears Paper's agent outline.
-    expect(calls).toEqual(['get_jsx', 'finish_working_on_nodes', 'get_screenshot', 'finish_working_on_nodes', 'get_jsx', 'finish_working_on_nodes']);
-  });
-
   it('shows a screenshot of the whole frame when the export cannot be rebuilt', async () => {
-    const calls = fakePaperServer('export default function () { return null }');
+    const fake = fakePaper({ jsx: 'export default function () { return null }' });
     const client = new PaperClient(undefined, { paperCli: null });
     await client.connect();
     const result = await client.render({ fileId: 'f', nodeId: '1-0', width: 390, height: 844 });
     expect(result.fallback).toBe('frame');
     expect(result.html).toContain('data-mirror-screenshot');
     expect(result.html).toContain('max-width:390px');
-    expect(calls.filter((c) => c !== 'finish_working_on_nodes')).toEqual(['get_jsx', 'get_screenshot']);
+    expect(fake.calls).toEqual([
+      { name: 'get_jsx', args: { fileId: 'f', nodeId: '1-0', includeNodeIds: true, format: 'inline-styles' } },
+      { name: 'get_screenshot', args: { fileId: 'f', nodeId: '1-0', scale: 2 } },
+    ]);
   });
 });
 

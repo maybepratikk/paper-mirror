@@ -46,7 +46,7 @@ No Node.js? Or want your own hosted copy on Vercel? See the [full guide](https:/
 ## Safety
 
 - The helper listens on `127.0.0.1` only. Run from npm, it answers only its own page at `localhost:47831`.
-- Paper is read only while a mirror tab is open. Close the tab and it stops.
+- Paper is read only while you can see a mirror tab. Close it or go to another tab and it stops.
 - Paper's export is never executed: it's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
 - Autopilot can change the open Paper file without asking first. It has no commands, files or web of its own.
 - The preview keeps your designs on your computer. When you send comments, your agent sends what it reads to its own provider.

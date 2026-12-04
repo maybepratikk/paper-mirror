@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#whats-new">What's new</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/getting-started.md">Guide</a> ·
   <a href="docs/troubleshooting.md">Troubleshooting</a> ·
@@ -52,6 +53,19 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 - **Comments can send design content off your computer.** The preview never does. But when you send comments, your AI agent sends what it reads to its own provider, as it does whenever you use it.
 - **Comments and Autopilot are new.** They're tested with Claude Code on a Mac. Codex, Cursor and agents on Windows can connect, but we haven't run them start to finish yet.
 
+## What's new
+
+**0.7.4 · 4 December 2026**
+
+- **No more flash.** Only the layers you changed are redrawn, so the preview never goes blank, and scrolling and shaders carry on.
+- **Faster colour and text edits.** Within about 2 seconds in Live. Saver shows them too now: by itself on Paper Pro, and when you rest your pointer on the mirror on the free plan.
+- **Narrow windows work.** Words stay whole, cards go under each other, tables keep their columns, and apps open with their main panel.
+- **Tall windows fill up.** Panels and sidebars reach the bottom, and footers stay there.
+- **It goes on when you come back,** after it paused by itself.
+- **Pictures from Paper are back,** and so are arrowheads and other parts of vectors that were missing.
+
+Installed helpers update themselves. [Everything in this version, and the ones before](CHANGELOG.md)
+
 ## Features
 
 <table>
@@ -76,14 +90,14 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 <td width="50%" valign="top">
 <img src="docs/images/features/fits-the-window.png" alt="A browser window made narrower, with the sidebar moved under the main content">
 <h3>Fits the window</h3>
-<p>Frames built with auto layout fill the window, wider or narrower than the design, with text and images at their real size. App layouts stack their sidebars when it gets narrow. It's a best guess, so check key screens on a real device.</p>
+<p>Frames built with auto layout fill the window, wider, narrower or taller than the design, with text and images at their real size. When it gets narrow, cards go under each other, long names end in "…", and app layouts stack their sidebars. When it's tall, panels reach the bottom. Frames placed by hand are drawn smaller, so you see all of them. It's a best guess, so check key screens on a real device.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/features/design-width.png" alt="A frame shown at its design width, centered in a wider window, with a tip that says Fit to window, F">
+<img src="docs/images/features/design-width.png" alt="A frame shown at its design width, centered in a wider window, with a tip that says Fit to window, 1920 px, F">
 <h3>Design width</h3>
-<p>Press <kbd>F</kbd> to see the frame at exactly the width you designed it. Press it again to fit the window.</p>
+<p>Press <kbd>F</kbd> to see the frame at exactly the width you designed it. Press it again to fit the window. The mirror remembers it for each frame, and the tip says how wide the window is now.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/features/frames-inside-frames.png" alt="A card selected inside a frame in Paper, shown on its own in the browser">
@@ -100,7 +114,7 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 <td width="50%" valign="top">
 <img src="docs/images/features/pause.png" alt="A bar changed in Paper while the paused browser keeps showing the old one">
 <h3>Pause any time</h3>
-<p>Press <kbd>Space</kbd> and the preview stays as it is, and Paper isn't read until you press it again. After 5 minutes without any activity, it pauses by itself.</p>
+<p>Press <kbd>Space</kbd> and the preview stays as it is, and Paper isn't read until you press it again. After 5 minutes without any activity it pauses by itself, and goes on when you come back to it.</p>
 </td>
 </tr>
 <tr>
@@ -125,7 +139,7 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 |---|---|
 | **Plug** | Your agents: who's connected, connecting one, and **Autopilot**. The green dot means an agent is connected or Autopilot is on. |
 | **Speech bubble** | Turns commenting on and off |
-| **Arrows** | Shows the frame at its design width, or fits it back to the window. Hidden when the frame can't adapt. |
+| **Arrows** | Shows the frame at its design width, or fits it back to the window. Hidden when that's the same. |
 | **Leaf or bolt** | Switches between **Saver** (leaf) and **Live** (bolt), and refreshes |
 | **Pause / Resume** | Stops reading Paper and keeps the preview on screen |
 | **Frame menu** | Appears when several frames are selected in Paper, to switch between them |
@@ -172,11 +186,11 @@ Comments stay on your computer until they're resolved or you delete them. [More 
 | | Saver (default) | Live |
 |---|---|---|
 | Switching frames | When you come back to the mirror tab, or press <kbd>R</kbd> | Within about a second |
-| Edits | A second or two after you stop, while the mirror is on screen. Colour and text-only edits when you come back or press <kbd>R</kbd>. | Within a few seconds |
-| Paper calls | 1 for an edit. Up to 2 when you open the mirror, come back to it or press <kbd>R</kbd>. None while idle. | About one a second while the tab is visible |
+| Edits | A second or two after you stop, while the mirror is on screen. Colour and text-only edits when you rest your pointer on the mirror, come back to it or press <kbd>R</kbd>. | Within about 2 seconds for what you have selected. Someone else's colour and text edits can take up to 30. |
+| Paper calls | 1 for an edit, or for resting your pointer on the mirror. Up to 2 when you open the mirror, come back to it or press <kbd>R</kbd>. None while idle. | A little more than one a second while the tab is visible |
 | Best for | Paper's free plan (100 calls a week) | Paper Pro (1 million a week) |
 
-On Paper Pro, Saver also follows your selection while the mirror is on screen, for example on a second monitor. [More about Saver and Live](docs/getting-started.md#saver-and-live).
+On Paper Pro, Saver also follows your selection while the mirror is on screen, for example on a second monitor, and shows every edit to it within about 5 seconds (someone else's colour and text edits can take up to 30). [More about Saver and Live](docs/getting-started.md#saver-and-live).
 
 ## Two ways to run it
 
@@ -222,7 +236,7 @@ Paper only shares designs with programs running on your own computer, and it blo
 ## Privacy and security
 
 - **The mirror keeps your designs on your computer.** Paper → helper → your browser tab. If you send comments to an AI agent, that agent reads the design through Paper and sends what it reads to its own provider, as it does whenever you use it.
-- **Paper is read only while a mirror tab is open.** No tab, no reads, even with the helper running.
+- **Paper is read only while you can see a mirror tab.** When it's closed, paused or behind another tab, nothing is read, even with the helper running.
 - **The helper only listens to your computer** (`127.0.0.1`) and refuses every other website.
 - **Autopilot is off until you turn it on.** It can change the open Paper file without asking first, and has no commands, files or web of its own. [Exactly what it can and can't do](docs/security.md#what-autopilot-can-and-cant-do).
 - **Comments are the one thing it keeps.** Each is saved in the helper's folder with the HTML and text of the layer it's on, until it's resolved or you delete it. Frames themselves are never stored.
@@ -254,6 +268,7 @@ Most problems are one of these:
 - **The browser can't connect to `localhost:47831`.** The helper isn't running. Run `npx pmirror install` so it runs in the background and starts at login. [More](docs/troubleshooting.md#localhost47831-doesnt-open)
 - **It says "Select a frame in Paper".** Paper Desktop needs a file open with a frame selected. [More](docs/troubleshooting.md#the-preview-says-select-a-frame-in-paper)
 - **The preview doesn't update.** It may be paused (press <kbd>Space</kbd>), or in Saver mode, which shows some edits when you come back to the tab. [More](docs/troubleshooting.md#the-preview-doesnt-update)
+- **Paper shows a robot next to your avatar.** That's Paper Mirror reading your frame. It never changes your design, and it goes when you pause the mirror, close it or switch to another tab. [More](docs/troubleshooting.md#paper-shows-a-robot-next-to-your-avatar)
 
 ## Documentation
 

@@ -51,10 +51,9 @@ describe('installed fonts', () => {
     expect(html).toContain('family=inter:400,500&');
   });
 
-  it('allows only the helper when every font is installed', () => {
+  it('asks only the helper when every font is installed', () => {
     const html = renderFrame(frame('Aspekta', 400), { width: 390, height: 300 }, [], { localFonts: localFonts({ aspekta: [face(400)] }) });
-    expect(html).not.toContain('fonts.bunny.net');
-    expect(html).toContain('font-src http://127.0.0.1:47831;');
+    expect(html).not.toContain('<link');
   });
 });
 
@@ -100,7 +99,7 @@ describe('Inter as the fallback', () => {
 
   it('leaves installed fonts, system fonts and Inter itself alone', () => {
     const installed = renderFrame(frame('Aspekta', 400), { width: 390, height: 300 }, [], { localFonts: localFonts({ aspekta: [face(400)] }) });
-    expect(installed).not.toContain('fonts.bunny.net');
+    expect(installed).not.toContain('<link');
     const system = renderFrame(`<div style={{ fontFamily: 'system-ui, sans-serif' }}><p>Hi</p></div>`, { width: 390, height: 300 });
     expect(system).not.toContain('Inter');
     const inter = renderFrame(frame('Inter', 400), { width: 390, height: 300 });

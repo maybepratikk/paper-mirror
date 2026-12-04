@@ -12,6 +12,7 @@ import { KNOWN, connectAgent, createAgentRegistry, disconnectAgent, scanAgents }
 
 export const PORT = 47831;
 const PING_MS = 15_000;
+const AGENT_AT_WORK = 3 * 60_000; // about how long an agent works on the comments it picked up
 
 function normalizeSite(site) {
   const url = new URL(site);
@@ -25,8 +26,8 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   const comments = createComments({
     store,
     onSent: (batch) => { onCommentsSent?.(batch); autopilot.sent(); },
-    // The agent resolved some: they leave every open tab.
-    onChange: ({ fileId, comments: list }) => broadcast('comments', { fileId, comments: list }),
+    // The agent resolved some: they leave every open tab, which shows what it did.
+    onChange: ({ fileId, comments: list }) => { broadcast('comments', { fileId, comments: list }); watcher.edited(fileId); },
   });
   const agents = createAgentRegistry({ onChange: () => broadcast('agents', agentsStatus()) });
   // Every agent that could pick up comments: live, installed, set up or not.
@@ -42,15 +43,17 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   const autopilot = createAutopilot({
     comments, store, log, ...autopilotOptions, agentWaiting: () => agents.waiting(),
     notify: (status) => broadcast('autopilot', status),
-    onRevert: (fileId) => broadcast('comments', { fileId, comments: comments.list(fileId) }),
+    onRevert: (fileId) => { broadcast('comments', { fileId, comments: comments.list(fileId) }); watcher.edited(fileId); },
   });
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
   const viewers = new Map(); // connection id -> response
+  let pickedUpAt = 0; // when an agent last picked up comments: its edits come next
   let watcher;
-  // Paper is only read while a preview tab is open and not paused.
-  const canRead = () => watcher?.active ?? false;
+  // Paper is only asked something while a preview tab is open and not paused (and
+  // the watcher only does while you can see it), or to take its marks away after.
+  const canRead = () => Boolean(watcher?.active || watcher?.unmarking);
   const onCall = () => store.recordCall();
   // Frames with shaders allow the inlined /shader-runtime.js by this hash.
   const runtimeAsset = assets.get('/shader-runtime.js');
@@ -69,7 +72,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return `http://127.0.0.1:${port}/fonts/${fontKey}/${id}`;
     },
   };
-  const paperOptions = { onCall, runtimeHash, fonts };
+  const paperOptions = { onCall, onProblem: log, runtimeHash, fonts };
   const paper = paperFactory ? paperFactory(canRead, paperOptions) : new PaperClient(canRead, paperOptions);
   let frame = null; // { etag, html }
   let server;
@@ -83,10 +86,13 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     for (const res of viewers.values()) send(res, event, data);
   }
 
-  function setFrame(html) {
+  let frameOf = null; // a copy of a file has the same frames, with the same ids
+  function setFrame(html, { fileId, nodeId }) {
     const etag = createHash('sha256').update(html).digest('base64url').slice(0, 22);
-    if (frame?.etag === etag) return false;
+    const id = `${fileId} ${nodeId}`;
+    if (frame?.etag === etag && frameOf === id) return false;
     frame = { etag, html };
+    frameOf = id;
     return true;
   }
 
@@ -99,13 +105,14 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   watcher = new Watcher({
     paper, store, log,
     mode: store.settings().mode,
+    busy: () => autopilot.running || Date.now() - pickedUpAt < AGENT_AT_WORK,
     onStatus: (status) => {
       // No frame (nothing selected, or Paper closed): new tabs and reloads must
       // not get the last frame either.
       if (!status.target) frame = null;
       broadcast('state', { ...status, update });
     },
-    onFrame: ({ html }) => { if (setFrame(html)) broadcast('frame', frame); },
+    onFrame: ({ html }) => { if (setFrame(html, watcher.target)) broadcast('frame', frame); },
   });
 
   function corsHeaders(origin) {
@@ -135,7 +142,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     const ping = setInterval(() => send(res, 'ping', { at: Date.now() }), PING_MS);
     if (wasIdle) log('A preview tab is open. Watching Paper.');
     onViewer?.();
-    watcher.addViewer(id, url.searchParams.get('visible') !== '0');
+    watcher.addViewer(id, url.searchParams.get('visible') !== '0', url.searchParams.get('here') === '1');
     req.on('close', () => {
       clearInterval(ping);
       viewers.delete(id);
@@ -151,6 +158,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       case 'activity': watcher.activity(); return true;
       case 'resume': watcher.resume(); return true;
       case 'refresh': watcher.refresh(); return true;
+      case 'glance': watcher.glance(); return true;
       case 'mode': watcher.setMode(url.searchParams.get('m')); return true;
       case 'frame': watcher.pick(url.searchParams.get('id') ?? ''); return true;
       case 'update':
@@ -159,7 +167,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
         setTimeout(() => onUpdate(), 100);
         return true;
       case 'view':
-        watcher.view(url.searchParams.get('c') ?? '', { visible: url.searchParams.get('visible') === '1', returned: url.searchParams.get('returned') === '1' });
+        watcher.view(url.searchParams.get('c') ?? '', { visible: url.searchParams.get('visible') === '1', returned: url.searchParams.get('returned') === '1', here: url.searchParams.get('here') === '1', looking: url.searchParams.get('looking') === '1' });
         return true;
       default: return false;
     }
@@ -316,7 +324,14 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     if (url.pathname.startsWith('/agent/')) {
       const reply = (body) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(body));
       // Listing counts as picking up, so wait_for_comments won't hand them over again.
-      if (url.pathname === '/agent/comments' && req.method === 'GET') { comments.wait(0).then(() => reply({ comments: comments.open() })); return; }
+      if (url.pathname === '/agent/comments' && req.method === 'GET') {
+        comments.wait(0).then(() => {
+          const open = comments.open();
+          if (open.length) pickedUpAt = Date.now();
+          reply({ comments: open });
+        });
+        return;
+      }
       if (url.pathname === '/agent/hello' && req.method === 'POST') {
         readJson(req, 2000).then((body) => { agents.hello(body?.id, body?.client?.name, body?.client?.version); reply({ ok: true }); }, () => res.writeHead(400, cors).end());
         return;
@@ -328,6 +343,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
         req.on('close', () => { done(); stop.abort(); });
         comments.wait(seconds * 1000, stop.signal).then((batch) => {
           if (stop.signal.aborted && !batch.length) return;
+          if (batch.length) pickedUpAt = Date.now();
           for (const fileId of new Set(batch.map((comment) => comment.file))) broadcast('comments', { fileId, comments: comments.list(fileId) });
           reply({ comments: batch });
         });
@@ -395,6 +411,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       autopilot.stop();
       for (const id of [...viewers.keys()]) watcher.removeViewer(id);
       store.flush();
+      await watcher.close();
       for (const res of viewers.values()) res.end();
       viewers.clear();
       if (!server) return;

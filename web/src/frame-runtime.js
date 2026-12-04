@@ -20,11 +20,19 @@ async function load() {
   return { code, hash: `'sha256-${await sha256(code)}'` };
 }
 
-export async function withRuntime(html) {
-  if (!html.includes(MARKER)) return html;
+export const hasShaders = (html) => html.includes(MARKER);
+
+// The runtime ({ code, hash }), or nothing when it can't be fetched.
+export async function shaderRuntime() {
   runtime ??= load().catch(() => null);
   const loaded = await runtime;
-  if (!loaded) { runtime = undefined; return html; }
+  if (!loaded) runtime = undefined;
+  return loaded;
+}
+
+export async function withRuntime(html) {
+  const loaded = hasShaders(html) && await shaderRuntime();
+  if (!loaded) return html;
   let page = html.replace(MARKER, () => `<script>${loaded.code}</script>`);
   if (!page.includes(loaded.hash)) page = page.replace(FRAME_SCRIPTS, (start) => `${start}${loaded.hash} `);
   return page;

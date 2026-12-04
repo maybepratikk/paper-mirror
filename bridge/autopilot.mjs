@@ -138,6 +138,7 @@ export function createAutopilot({ comments, store, agentWaiting = () => false, n
 
   return {
     status,
+    get running() { return Boolean(child); },
     setEnabled(value) {
       store.saveSettings({ autopilot: Boolean(value) });
       error = null;

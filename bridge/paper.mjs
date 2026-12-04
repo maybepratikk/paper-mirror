@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { describeProblem, paperProblems, readsLayers, REQUESTS } from './paper-tools.mjs';
 import { renderFrameDetailed, renderScreenshot } from './render.mjs';
 
 // Paper's documented way in: the `paper mcp` stdio relay that Paper Desktop
@@ -56,12 +57,21 @@ class StdioTransport {
     child.stdin.on('error', fail);
   }
 
-  close() {
+  // Hangs up, so Paper knows at once that nothing is reading any more. Killing
+  // the relay can't tell it, so that's only for one that doesn't leave.
+  async close() {
     const child = this.child;
     this.child = null;
-    child?.kill();
     for (const waiting of this.pending.values()) waiting.reject(new Error('Paper API unavailable'));
     this.pending.clear();
+    if (!child) return;
+    await new Promise((resolve) => {
+      const timer = setTimeout(() => child.kill(), 1000);
+      const gone = () => { clearTimeout(timer); resolve(); };
+      child.once('exit', gone);
+      child.once('error', gone);
+      child.stdin.end();
+    });
   }
 
   send(message) {
@@ -81,17 +91,18 @@ class StdioTransport {
     });
   }
 }
-// Layers the preview can't draw are shown as Paper screenshots. Each costs a
-// counted call, so there's a cap per frame and they're reused until that
-// layer's JSX changes.
+// Layers the preview can't draw are shown as Paper's pictures of them. Each costs
+// a counted call, so there's a cap per frame, and they're reused until that
+// layer's JSX changes. One Paper couldn't give isn't asked for again for a while.
 const MAX_LAYER_SHOTS = 4;
 const SHOT_CACHE = 64;
+const SHOT_RETRY = 5 * 60_000;
 
 // Paper counts tool calls against a weekly allowance (100 a week on the free
-// plan, 1M on Pro). get_basic_info and get_guide are not counted, so the mirror
-// uses get_basic_info to notice edits and spends counted calls only to read
-// the selection (get_selection) or the frame itself (get_jsx).
-const FREE_TOOLS = new Set(['get_basic_info']);
+// plan, 1M on Pro). These are not counted, so the mirror uses get_basic_info to
+// notice edits and spends counted calls only to read the selection
+// (get_selection) or the frame itself (get_jsx).
+const FREE_TOOLS = new Set(['get_basic_info', 'finish_working_on_nodes']);
 
 // Paper refused the call because the weekly allowance is used up. Refused calls
 // are not counted.
@@ -100,17 +111,24 @@ export class LimitError extends Error {}
 export class ClosedError extends Error {}
 // Paper answered with an error it explains (no edit access, file closed, ...).
 export class PaperError extends Error {}
+// Paper doesn't take the request in this form any more: an update changed the tool.
+export class ChangedError extends PaperError {}
 
 export class PaperClient {
-  constructor(canRead = () => true, { onCall = () => {}, runtimeHash = null, paperCli = findPaperCli(), fonts = null } = {}) {
+  constructor(canRead = () => true, { onCall = () => {}, onProblem = () => {}, runtimeHash = null, paperCli = findPaperCli(), fonts = null } = {}) {
     this.canRead = canRead;
     this.fonts = fonts; // installed fonts the helper serves: { prepare, lookup, url, origin }
     this.onCall = onCall;
+    this.onProblem = onProblem; // told once about each thing that stopped working with Paper
     this.runtimeHash = runtimeHash;
     this.#stdio = paperCli ? new StdioTransport(paperCli) : null;
   }
+  layers = false; // whether Paper can export one layer as it is inside its frame
   #stdio;
   #shots = new Map(); // key -> a layer's data URL, or a whole-frame screenshot page
+  #noShot = new Map(); // key -> when to ask again for a picture Paper couldn't give
+  #reported = new Set();
+  #wasClosed = false;
   #session;
   #protocol;
   #id = 0;
@@ -145,6 +163,11 @@ export class PaperClient {
     if (!payload || payload.error) throw new Error('Paper request unavailable');
     if (payload.result?.isError) {
       const text = payload.result.content?.map((item) => item.text).filter(Boolean).at(-1) ?? '';
+      // First, because Paper adds the tool's whole schema to it. The page shows
+      // the message, the log the detail.
+      if (/^(Invalid arguments for tool|Unknown tool)/i.test(text)) {
+        throw Object.assign(new ChangedError('Paper was updated and Paper Mirror can’t read this frame yet. It needs an update too.'), { detail: text.split('\n\nInput schema')[0].replace(/\s+/g, ' ').slice(0, 300) });
+      }
       if (/MCP limit reached/i.test(text)) throw new LimitError(text);
       // No file open, or Paper Desktop quit (the paper mcp relay still answers).
       if (/Open a Paper file|Paper Desktop isn.t running|not running/i.test(text)) throw new ClosedError(text);
@@ -153,8 +176,10 @@ export class PaperClient {
     return payload.result;
   }
 
-  // Stops the relay while no tab is open. connect() starts it again.
-  close() { this.#stdio?.close(); }
+  // Ends the connection, which also takes the mirror's robot out of Paper.
+  // Not in the middle of a read: Paper would then show it for 40 more seconds.
+  // connect() starts a new one.
+  async close() { await this.#stdio?.close(); }
 
   async connect() {
     this.#stdio?.start();
@@ -166,31 +191,70 @@ export class PaperClient {
     });
     this.#protocol = result.protocolVersion;
     await this.#request('notifications/initialized', {}, true);
+    this.#noShot.clear();
+    this.#watchTools();
   }
 
-  async #tool(name, args) {
+  // Free. Paper's tools and what each accepts, or null if it doesn't say.
+  async tools() {
+    const tools = [];
+    for (let cursor, page = 0; page < 10 && (page === 0 || cursor); page++) {
+      const result = await this.#request('tools/list', cursor ? { cursor } : {});
+      if (!Array.isArray(result?.tools)) return null;
+      tools.push(...result.tools);
+      cursor = result.nextCursor;
+    }
+    return tools;
+  }
+
+  // What changed in Paper that the mirror's requests don't fit, or null if Paper
+  // didn't say. Nothing waits for it: each request still goes out as it is.
+  async checkTools() {
+    const tools = await this.tools();
+    if (tools) this.layers = readsLayers(tools);
+    return tools && paperProblems(tools);
+  }
+
+  #watchTools() {
+    this.checkTools().then((problems) => {
+      for (const problem of problems ?? []) this.#report(describeProblem(problem));
+    }).catch(() => {});
+  }
+
+  // Once per kind of problem, whichever layer or file it's about.
+  #report(text) {
+    const kind = text.replace(/"[^"]*"/g, '');
+    if (this.#reported.has(kind)) return;
+    this.#reported.add(kind);
+    this.onProblem(text);
+  }
+
+  async #tool(request, values = {}) {
+    const { tool: name = request, args } = REQUESTS[request];
     const metered = !FREE_TOOLS.has(name);
     try {
-      const result = await this.#request('tools/call', { name, arguments: args });
-      if (metered) {
-        this.onCall(name);
-        // Paper marks nodes an agent reads as "being worked on" (an outline
-        // and a name tag, also shown to collaborators). The mirror only looks,
-        // so clear that straight away. finish_working_on_nodes is free.
-        await this.#request('tools/call', { name: 'finish_working_on_nodes', arguments: {} }).catch(() => {});
-      }
-      return result.content;
+      const { content } = await this.#request('tools/call', { name, arguments: args(values) });
+      // Back after being closed: Paper may have updated itself meanwhile.
+      if (this.#wasClosed) { this.#wasClosed = false; this.#watchTools(); }
+      if (metered) this.onCall(name);
+      return content;
     } catch (error) {
+      if (error instanceof ClosedError) this.#wasClosed = true;
+      if (error instanceof ChangedError) this.#report(`Paper refused ${name}: ${error.detail}`);
       // Paper counts a call once it starts running it, even if it then fails.
-      if (metered && error instanceof PaperError) this.onCall(name);
+      else if (metered && error instanceof PaperError) this.onCall(name);
       throw error;
     }
   }
 
+  // Free. Takes the mirror's "agent is working" dots off a frame it has left, or
+  // off all of them. Other agents' stay.
+  async release(fileId, nodeId) { await this.#tool('finish_working_on_nodes', { fileId, nodeId }); }
+
   // Free. Lists the page's frames with their sizes and child counts, the page's
   // node count, and the design tokens: enough to notice most edits.
   async basicInfo(pageId) {
-    const [header, info] = await this.#tool('get_basic_info', pageId ? { pageId } : {});
+    const [header, info] = await this.#tool('get_basic_info', { pageId });
     const { file, contentHash } = JSON.parse(header.text);
     const data = JSON.parse(info.text);
     return {
@@ -205,15 +269,15 @@ export class PaperClient {
 
   // Counted (1 call).
   async selection() {
-    const [header, selection] = await this.#tool('get_selection', {});
+    const [header, selection] = await this.#tool('get_selection');
     const { file } = JSON.parse(header.text);
     const { selectedNodes } = JSON.parse(selection.text);
     return { fileId: file?.id, selectedNodes };
   }
 
   // Counted (1 call). Returns a JPEG of one node, as Paper draws it.
-  async screenshot(nodeId, scale = 1) {
-    const content = await this.#tool('get_screenshot', { nodeId, scale });
+  async screenshot(fileId, nodeId, scale = 1) {
+    const content = await this.#tool('get_screenshot', { fileId, nodeId, scale });
     const image = content.find((item) => item.type === 'image');
     if (!image?.data) throw new PaperError('Paper returned no screenshot');
     return { data: image.data, mimeType: image.mimeType ?? 'image/jpeg' };
@@ -225,10 +289,29 @@ export class PaperClient {
     if (this.#shots.size > SHOT_CACHE) this.#shots.delete(this.#shots.keys().next().value);
   }
 
-  // Counted: 1 call for the JSX, plus 1 per new layer the preview can't draw.
-  async render({ fileId, nodeId, width, height, tokens = [], nested = false }) {
-    const [, jsx] = await this.#tool('get_jsx', { fileId, nodeId, includeNodeIds: true, format: 'inline-styles' });
-    const text = jsx?.text;
+  // Asks again for pictures Paper couldn't give (the viewer pressed R).
+  retryPictures() { this.#noShot.clear(); }
+
+  // Counted (1 call). The code of one layer, written as inside its frame.
+  async layer(fileId, nodeId) {
+    try {
+      const [, jsx] = await this.#tool('layer', { fileId, nodeId });
+      return jsx?.text ?? '';
+    } catch (error) {
+      if (error instanceof ChangedError) this.layers = false;
+      throw error;
+    }
+  }
+
+  // Counted: 1 call for the JSX, plus what draw() needs. Also returns the
+  // frame's code, to draw it again with an edited layer.
+  async render({ fileId, nodeId, ...frame }) {
+    const [, jsx] = await this.#tool('get_jsx', { fileId, nodeId });
+    return this.draw(jsx?.text, { fileId, nodeId, ...frame });
+  }
+
+  // The preview of a frame's code. Counted: 1 call per new layer it can't draw.
+  async draw(text, { fileId, nodeId, width, height, tokens = [], nested = false }) {
     await this.fonts?.prepare().catch(() => {});
     const options = { runtimeHash: this.runtimeHash, shots: new Map(), localFonts: this.fonts, nested };
     let result;
@@ -239,28 +322,32 @@ export class PaperClient {
       const key = 'frame:' + nodeId + ':' + createHash('sha256').update(String(text)).digest('base64url');
       let html = this.#shots.get(key);
       if (!html) {
-        html = renderScreenshot(await this.screenshot(nodeId, width && width <= 800 ? 2 : 1), { width });
+        html = renderScreenshot(await this.screenshot(fileId, nodeId, width && width <= 800 ? 2 : 1), { ...options, width });
         this.#remember(key, html);
       }
-      return { html, fallback: 'frame' };
+      return { html, code: null, fallback: 'frame' };
     }
     if (result.missing.length) {
-      for (const { nodeId: layer, key } of result.missing) {
-        const cached = this.#shots.get(key);
-        if (cached) { options.shots.set(key, cached); continue; }
-        if (options.shots.size >= MAX_LAYER_SHOTS) continue;
-        try {
-          const shot = await this.screenshot(layer, 2);
-          const url = `data:${shot.mimeType};base64,${shot.data}`;
-          this.#remember(key, url);
-          options.shots.set(key, url);
-        } catch (error) {
-          if (error instanceof LimitError) throw error;
-          // Not on the open page, or Paper couldn't capture it: leave a gap.
+      for (const { nodeId: layer, key } of result.missing.slice(0, MAX_LAYER_SHOTS)) {
+        let url = this.#shots.get(key);
+        if (!url && !(this.#noShot.get(key) > Date.now())) {
+          try {
+            const shot = await this.screenshot(fileId, layer, 2);
+            url = `data:${shot.mimeType};base64,${shot.data}`;
+            this.#remember(key, url);
+            this.#noShot.delete(key);
+          } catch (error) {
+            if (error instanceof LimitError || error instanceof ClosedError || !this.canRead()) throw error;
+            // Not on the open page, or Paper couldn't capture it: the layer
+            // keeps its place and shows what the preview can draw of it.
+            this.#noShot.set(key, Date.now() + SHOT_RETRY);
+            if (!(error instanceof ChangedError)) this.#report(`Paper gave no picture of a layer the preview can’t draw: ${error.message.slice(0, 300)}`);
+          }
         }
+        if (url) options.shots.set(key, url);
       }
       result = renderFrameDetailed(text, { width, height }, tokens, options);
     }
-    return { html: result.html };
+    return { html: result.html, code: text };
   }
 }

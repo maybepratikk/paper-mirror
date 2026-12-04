@@ -21,6 +21,8 @@ function fakePaper(canRead) {
       return { fileId: 'file', selectedNodes: [{ id: 'frame', component: 'Frame', artboardId: null, width: 390, height: 844 }] };
     },
     async render() { guard('render'); return { html: '<!doctype html><p>Hi</p>' }; },
+    async release() { guard('release'); },
+    async close() { calls.push('close'); },
   };
 }
 
@@ -31,8 +33,10 @@ async function start() {
   return { port, paper, base: `http://127.0.0.1:${port}` };
 }
 
+const post = (base, path) => fetch(base + path, { method: 'POST', headers: { Origin: site } });
+
 // Reads server-sent events until `count` arrive or `until(event)` is true, then closes the stream.
-function readEvents(port, count, headers = { Origin: site }, until = (_event) => false) {
+function readEvents(port, count, headers = { Origin: site }, until = (_event, _data) => false) {
   return new Promise((resolve, reject) => {
     const events = [];
     const req = request({ host: '127.0.0.1', port, path: '/events', headers }, (res) => {
@@ -47,7 +51,7 @@ function readEvents(port, count, headers = { Origin: site }, until = (_event) =>
           const event = /^event: (.*)$/m.exec(block)?.[1];
           const data = /^data: (.*)$/m.exec(block)?.[1];
           if (event) events.push({ event, data: JSON.parse(data) });
-          if (events.length >= count || (event && until(event))) {
+          if (events.length >= count || (event && until(event, events.at(-1).data))) {
             resolve({ status: 200, events, cors: res.headers['access-control-allow-origin'] });
             req.destroy();
             return;
@@ -61,6 +65,26 @@ function readEvents(port, count, headers = { Origin: site }, until = (_event) =>
 }
 
 describe('bridge', () => {
+  // In Saver, where the free check doesn't see colours and text.
+  it('reads the frame again when an agent resolves a comment, and when the pointer rests on the mirror', async () => {
+    const { base, port, paper } = await start();
+    const headers = { Origin: site, 'Content-Type': 'application/json' };
+    const reads = () => paper.calls.filter((name) => name === 'render').length;
+    const read = (count) => vi.waitFor(() => expect(reads()).toBe(count), { timeout: 5000 });
+    const tab = request({ host: '127.0.0.1', port, path: '/events', headers: { Origin: site } });
+    tab.on('error', () => {}).end();
+    await read(1);
+    await fetch(`${base}/comments?file=file`, { method: 'PUT', headers, body: JSON.stringify({ comment: { id: 'c1', frame: 'frame', frameName: 'Home', node: 'n', at: [0, 0], n: 1, text: 'Red', state: 'draft', html: '', label: '' } }) });
+    await fetch(`${base}/comments/send?file=file`, { method: 'POST', headers });
+    const resolved = await fetch(`${base}/agent/resolve`, { method: 'POST', body: JSON.stringify({ ids: ['c1'] }) });
+    expect(await resolved.json()).toEqual({ resolved: 1 });
+    await read(2);
+    await new Promise((resolve) => setTimeout(resolve, 3100)); // it was only just read
+    expect((await fetch(`${base}/control/glance`, { method: 'POST', headers })).status).toBe(200);
+    await read(3);
+    tab.destroy();
+  }, 15_000);
+
   it('lets any page see that it is running, but tells other sites they are not allowed', async () => {
     const { base } = await start();
     const mine = await fetch(base + '/status', { headers: { Origin: site } });
@@ -142,6 +166,26 @@ describe('bridge', () => {
     expect(paper.calls).toContain('render');
   });
 
+  it('takes its marks off Paper when you pause and when the last tab closes, and then asks nothing', async () => {
+    const { base, port, paper } = await start();
+    const tab = request({ host: '127.0.0.1', port, path: '/events', headers: { Origin: site } });
+    tab.on('error', () => {}).end();
+    const read = () => vi.waitFor(() => expect(paper.calls.at(-1)).toBe('render'), { timeout: 5000 });
+    const leaves = async () => {
+      await vi.waitFor(() => expect(paper.calls.at(-1)).toBe('close'), { timeout: 5000 });
+      const last = paper.calls.slice(paper.calls.lastIndexOf('render') + 1);
+      expect(last.slice(0, 2)).toEqual(['basic', 'release']);
+      expect(last.filter((name) => !['basic', 'release', 'close'].includes(name))).toEqual([]);
+    };
+    await read();
+    await fetch(base + '/control/pause', { method: 'POST', headers: { Origin: site } });
+    await leaves();
+    await fetch(base + '/control/resume', { method: 'POST', headers: { Origin: site } });
+    await read();
+    tab.destroy();
+    await leaves();
+  });
+
   it('pauses and resumes for the allowed site', async () => {
     const { base } = await start();
     const paused = await fetch(base + '/control/pause', { method: 'POST', headers: { Origin: site } });
@@ -165,7 +209,6 @@ describe('updates offered in the toolbar', () => {
     const port = await bridge.listen(0);
     return `http://127.0.0.1:${port}`;
   }
-  const post = (base, path) => fetch(base + path, { method: 'POST', headers: { Origin: site } });
 
   it('reports an available update in the state', async () => {
     const base = await startWith(() => {});
@@ -215,6 +258,41 @@ describe('applying updates when a tab opens', () => {
   });
 });
 
+describe('a copy of a Paper file', () => {
+  it('sends its frame, also when it’s the same as in the first file', async () => {
+    let fileId = 'file';
+    const paper = (canRead) => {
+      const base = fakePaper(canRead);
+      const here = (read) => async () => ({ ...await read(), fileId });
+      return { ...base, basicInfo: here(base.basicInfo), selection: here(base.selection) };
+    };
+    bridge = createBridge({ sites: [site], paperFactory: paper });
+    const port = await bridge.listen(0);
+    let frames = 0;
+    const { events } = await readEvents(port, 60, undefined, (event) => {
+      if (event !== 'frame') return false;
+      if (++frames === 1) { fileId = 'copy'; void post(`http://127.0.0.1:${port}`, '/control/refresh'); }
+      return frames === 2;
+    });
+    // Each comes after the state that says which frame it is.
+    const ofFrame = (n) => events.slice(0, events.indexOf(events.filter((e) => e.event === 'frame')[n])).findLast((e) => e.event === 'state').data.target;
+    expect([ofFrame(0), ofFrame(1)]).toMatchObject([{ fileId: 'file', nodeId: 'frame' }, { fileId: 'copy', nodeId: 'frame' }]);
+  }, 10_000);
+
+  it('doesn’t send the same frame twice', async () => {
+    const { port, base, paper } = await start();
+    let frames = 0;
+    void readEvents(port, 60, undefined, (event) => { if (event === 'frame') frames++; return false; });
+    const reads = () => paper.calls.filter((call) => call === 'render').length;
+    await vi.waitFor(() => expect(reads()).toBe(1), 5000);
+    await new Promise((done) => setTimeout(done, 1200)); // sooner, it's what opening the tab has just read
+    await post(base, '/control/refresh');
+    await vi.waitFor(() => expect(reads()).toBe(2), 5000);
+    await new Promise((done) => setTimeout(done, 100));
+    expect(frames).toBe(1);
+  }, 10_000);
+});
+
 describe('after Paper closes', () => {
   it('a reloaded tab gets "Select a frame", not the last frame', async () => {
     const { ClosedError } = await import('../bridge/paper.mjs');
@@ -233,7 +311,7 @@ describe('after Paper closes', () => {
     const watching = readEvents(port, 20, undefined, (event) => event === 'state');
     await watching;
     await new Promise((done) => setTimeout(done, 3500)); // the next free check notices Paper is gone
-    const reload = await readEvents(port, 3, undefined, (event) => event === 'ping');
+    const reload = await readEvents(port, 10, undefined, (event, data) => data.state === 'select');
     expect(reload.events.every((e) => e.event !== 'state' || e.data.target === null)).toBe(true);
     expect(reload.events.some((e) => e.event === 'state' && e.data.state === 'select')).toBe(true);
     expect(reload.events.some((e) => e.event === 'frame')).toBe(false);

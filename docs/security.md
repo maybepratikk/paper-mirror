@@ -50,7 +50,7 @@ The helper reads Paper only while a mirror tab from your site holds an open conn
 
 Paper's export is never executed. The helper parses it and rebuilds the page from an allow-list of static HTML and SVG ([details](how-it-works.md#from-jsx-to-a-safe-web-page)):
 
-- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are one small script of Paper Mirror's own (shortcuts, scroll position and comment pins) and, for frames with shaders, Paper's shader package. Each is allowed by its exact hash
+- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are one small script of Paper Mirror's own (shortcuts, scroll position, comment pins and showing edits) and, for frames with shaders, Paper's shader package. Each is allowed by its exact hash
 - shader settings are plain data (numbers, colours, text), never code
 - images only from Paper's own storage, Paper's screenshots, or inline data
 - a strict Content Security Policy on every frame

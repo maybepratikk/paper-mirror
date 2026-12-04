@@ -144,20 +144,20 @@ Go back to your mirror site. Within a couple of seconds it finds the helper and 
 2. Open your mirror site.
 3. Select a frame (or artboard) in Paper.
 
-The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. Select one screen inside a bigger frame (at least 320 × 320) and the preview shows just that screen, adapting to the window like any other. Smaller frames inside a frame (a card, a button) show at their real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Come back with nothing selected in Paper and the mirror shows "Select a frame in Paper". (In Live, both happen by themselves.)
+The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. It fills your browser window, also when that's wider, narrower or taller than the design ([how](how-it-works.md#adapting-to-the-window)). Select one screen inside a bigger frame (at least 320 × 320) and the preview shows just that screen, adapting to the window like any other. Smaller frames inside a frame (a card, a button) show at their real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Come back with nothing selected in Paper and the mirror shows "Select a frame in Paper". (In Live, both happen by themselves.)
 
 The floating toolbar in the corner:
 
 - **Plug:** your agents. Shows who's connected, connects one, and turns on Autopilot ([below](#comments-for-your-agent)). The green dot means an agent is connected or Autopilot is on.
 - **Speech bubble** (or <kbd>C</kbd>): turns commenting on and off.
-- **Arrows** (or <kbd>F</kbd>): **Show at 1440 px** (with your frame's own width) shows a frame that adapts at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** turns adapting back on. Frames that can't adapt are always at their real size, so the button is hidden for them. It stays on until you turn it off.
+- **Arrows** (or <kbd>F</kbd>): **Show at 1440 px** (with your frame's own width) shows the frame at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** fits it to the window again. Its tip also says how wide the window is now. The button is hidden when both look the same. The mirror remembers it for each frame.
 - **Leaf or bolt:** the current mode. Click it to choose **Saver** (leaf) or **Live** (bolt), below, or **Refresh now** (or press <kbd>R</kbd>).
 - **Send to agent:** appears when you have comments to send, and says who gets them.
 - **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - **At the left end, one hint at a time** (the download icon first, then the ⓘ). Each tip opens from its icon.
   - **Download icon:** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Its tip says what's new. Click it to update: it turns into a ring that fills as the new version downloads, and the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
-  - **ⓘ:** appears when the frame has a fixed layout, when three or more layers in it sit at fixed positions (the rest still adapts), or when it's wider than the window. Hover it for a short tip on making it adapt. It's also where the two-screens tip shows ([below](#saver-and-live)).
+  - **ⓘ:** appears when the frame has a fixed layout (placed by hand, so it can only be drawn smaller), when three or more layers in it sit at fixed positions (the rest still adapts), or when it's wider than the window. Hover it for a short tip on making it adapt. It's also where the two-screens tip shows ([below](#saver-and-live)).
 
 Drag the toolbar anywhere. It remembers its position.
 
@@ -239,14 +239,20 @@ Paper counts MCP calls against a weekly allowance: **100 a week on the free plan
 | | Saver (default) | Live |
 |---|---|---|
 | **Switching frames** | When you come back to the mirror tab, or press <kbd>R</kbd>. On Paper Pro: within a few seconds while the mirror is on screen | Within about a second |
-| **Edits that change size or layers** | A second or two after you stop editing, while the mirror is on screen | Within a few seconds |
-| **Colour or text-only edits** | When you come back to the mirror tab, or press <kbd>R</kbd> | Within a few seconds |
-| **Paper calls** | 1 for an edit. Up to 2 when you open the mirror, come back to it or press <kbd>R</kbd> (your selection, then the frame). None while idle. | Many: about one a second while the tab is visible. Pauses after 5 minutes without activity (below). |
+| **Edits that change size or layers** | A second or two after you stop editing, while the mirror is on screen | Within about 3 seconds |
+| **Colour or text-only edits** | When you rest your pointer on the mirror, come back to it, or press <kbd>R</kbd>. On Paper Pro, while the mirror is on screen: within about 5 seconds for what you have selected, and 30 for anything else | Within about 2 seconds for what you have selected in Paper. Up to 30 seconds for anything else, like an edit by someone else in the file (about 4 while an agent works on your comments). |
+| **Paper calls** | 1 for an edit, or for resting your pointer on the mirror. Up to 2 when you open the mirror, come back to it or press <kbd>R</kbd> (your selection, then the frame). None while idle. On Paper Pro: up to 45 a minute while the mirror is on screen. | Many: a little more than one a second while the tab is visible. Pauses after 5 minutes without activity (below). |
 | **Best for** | Paper's free plan | Paper Pro |
 
-**Two screens on Paper Pro.** Once the mirror has made more Paper calls in a week than the free plan allows (100) without Paper refusing one, it knows you're on Paper Pro. From then on Saver also follows what you select in Paper while the mirror is visible, for example on a second monitor: within about 3 seconds, slowing to every 30 seconds while nothing changes. On the free plan, Saver keeps waiting until you come back to the mirror (when the mirror sits unfocused on another screen, the ⓘ explains that Live follows Paper by itself, until you've read it once).
+**Two screens on Paper Pro.** Once the mirror has made more Paper calls in a week than the free plan allows (100) without Paper refusing one, it knows you're on Paper Pro. From then on Saver also follows what you select in Paper while the mirror is visible, for example on a second monitor, and shows your edits to it, colours and text included. That takes up to 3 seconds while you work, and 5 when nothing has happened for a while. On the free plan, Saver keeps waiting until you come back to the mirror (when the mirror sits unfocused on another screen, the ⓘ explains that Live follows Paper by itself, until you've read it once).
 
-**The mirror pauses when you do.** After 5 minutes with no change in Paper, no frame switch and no click or key press on the mirror, it pauses by itself (in Saver and Live): the toolbar shows the play button, and nothing reads Paper at all. Click anywhere on the mirror, or press a key, to resume. So a tab left open over lunch costs nothing and doesn't use up your week.
+**Two screens on the free plan.** You don't have to click the mirror to see a new colour or text: rest your pointer on it, and it reads the frame once (1 Paper call). Just crossing it costs nothing. Safari doesn't tell the mirror where your pointer is while Paper is in front, so click the mirror there.
+
+**When an agent changes something,** the mirror shows it as soon as the agent marks the comment as done, in both modes (1 Paper call in Saver).
+
+**The mirror pauses when you do.** After 5 minutes with no change in Paper, no frame switch and nobody using the mirror, it pauses by itself (in Saver and Live): the toolbar shows the play button, and the mirror doesn't read Paper at all. In Live, and in Saver on Paper Pro, selecting another layer in Paper also keeps it going. So a tab left open over lunch costs nothing and doesn't use up your week.
+
+**And goes on when you come back.** Go back to its tab or window, wake your screen, move the pointer over it, scroll, click or press a key, and it shows what's in Paper now. That costs no more Paper calls than coming back always does. If Paper is in front and the mirror is beside it, rest your pointer on the mirror for a moment (in Safari, click it): it can't tell that you're working in Paper again without reading it. A pause of your own, with the button or <kbd>Space</kbd>, stays until you end it.
 
 **Closing Paper clears the preview.** When Paper quits or has no file open, the mirror goes back to "Select a frame in Paper" within a few seconds, and shows your selection again when Paper is back.
 
@@ -254,7 +260,7 @@ Saver notices edits with a Paper call that isn't counted, and only spends a coun
 
 Paper shows a brief shimmer on anything an agent reads. To turn it off, enable **Reduce agent animations** in Paper's menus (next to Layout guides and Multiplayer cursors).
 
-**Close the tab when you're done.** The helper stops reading from Paper as soon as no mirror tab is open.
+**Out of sight, nothing is read.** With another tab in front of the mirror, its window minimized or on another desktop, or the tab closed, the helper leaves Paper within a second or two, and the robot next to your avatar goes. When you look at the mirror again, it catches up by itself.
 
 ### Every day after that
 

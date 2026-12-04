@@ -1,6 +1,6 @@
 {
   "name": "paper-mirror",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -10,7 +10,8 @@
     "dev": "node scripts/dev.mjs",
     "bridge": "node bridge/cli.mjs",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "check:paper": "node scripts/check-paper.mjs"
   },
   "dependencies": {
     "@babel/parser": "7.29.15",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "happy-dom": "21.0.4",
     "vitest": "5.1.2"
   },
   "engines": {

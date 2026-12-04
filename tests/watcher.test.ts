@@ -8,19 +8,19 @@ afterEach(() => vi.useRealTimers());
 // A fake Paper file. `edit()` changes what get_basic_info reports (free);
 // `restyle()` changes only the frame's content, which only get_jsx can see.
 function fakePaper() {
-  const state: any = { childCount: 3, nodeCount: 40, version: 1, selected: 'home', limit: false };
+  const state: any = { childCount: 3, nodeCount: 40, version: 1, selected: 'home', limit: false, file: 'file' };
   const calls: string[] = [];
   const paper = {
     calls,
     state,
-    metered: () => calls.filter((name) => name !== 'basic' && name !== 'connect').length,
+    metered: () => calls.filter((name) => name === 'selection' || name === 'jsx').length,
     async connect() { calls.push('connect'); if (state.closed) throw new Error('connect ECONNREFUSED'); },
     async basicInfo() {
       calls.push('basic');
       if (state.closed) throw new Error('fetch failed');
       if (state.noFile) throw new ClosedError('Open a Paper file to use this tool.');
       return {
-        fileId: 'file', pageId: 'p1', tokenHash: 't', nodeCount: state.nodeCount, tokens: [],
+        fileId: state.file, pageId: 'p1', tokenHash: 't', nodeCount: state.nodeCount, tokens: [],
         artboards: [
           { id: 'home', name: 'Home', width: 390, height: 844, childCount: state.childCount },
           { id: 'about', name: 'About', width: 390, height: 844, childCount: 2 },
@@ -32,13 +32,15 @@ function fakePaper() {
       if (state.noFile) throw new ClosedError('Open a Paper file to use this tool.');
       if (state.limit) throw new LimitError('Weekly MCP limit reached. It resets Monday.');
       const ids = Array.isArray(state.selected) ? state.selected : state.selected ? [state.selected] : [];
-      return { fileId: 'file', selectedNodes: ids.map((id) => ({ id, component: 'Frame', artboardId: null, width: 390, height: 844 })) };
+      return { fileId: state.file, selectedNodes: ids.map((id) => ({ id, component: 'Frame', artboardId: null, width: 390, height: 844 })) };
     },
     async render({ nodeId }) {
       calls.push('jsx');
       if (state.limit) throw new LimitError('Weekly MCP limit reached. It resets Monday.');
       return { html: `<p>${nodeId} v${state.version}</p>` };
     },
+    async release(fileId: string, nodeId?: string) { calls.push(`release ${nodeId ?? `all in ${fileId}`}`); },
+    async close() { calls.push('close'); },
     edit() { state.childCount++; state.nodeCount++; },
     restyle() { state.version++; },
   };
@@ -103,6 +105,126 @@ describe('Saver mode', () => {
     expect(frames.at(-1)).toBe('<p>home v2</p>');
   });
 
+  it('a colour-only edit shows when you rest the pointer on the mirror, for one call', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    paper.restyle();
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    expect(paper.metered()).toBe(3);
+    watcher.glance(); // again right after
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(paper.metered()).toBe(3);
+  });
+
+  it('a click right after that costs one more call, and still switches frames', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(2000);
+    watcher.view('a', { visible: true, returned: true, here: true, looking: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(paper.metered()).toBe(4); // get_jsx, then get_selection
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(2000);
+    paper.state.selected = 'about';
+    watcher.view('a', { visible: true, returned: true, here: true, looking: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>about v1</p>');
+  });
+
+  it('looking, changing a colour in Paper and looking again shows it, however quick', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(1500);
+    paper.restyle();
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    paper.restyle();
+    watcher.view('a', { visible: true, returned: true, here: true }); // this time with a click
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>home v3</p>');
+  });
+
+  it('R reads the frame once, also while coming back is still being read', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    paper.restyle();
+    const answer = paper.selection;
+    paper.selection = async () => { const selection = await answer.call(paper); await new Promise((resolve) => { setTimeout(resolve, 300); }); return selection; };
+    watcher.view('a', { visible: true, returned: true, here: true });
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.refresh();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    expect(paper.metered()).toBe(4);
+    paper.restyle();
+    watcher.refresh(); // on its own
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(frames.at(-1)).toBe('<p>home v3</p>');
+    expect(paper.metered()).toBe(6);
+  });
+
+  it('resting the pointer on the "Select a frame" page shows the frame you selected', async () => {
+    const { paper, watcher, frames } = setup();
+    paper.state.selected = null;
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(5000);
+    paper.state.selected = 'about';
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames).toEqual(['<p>about v1</p>']);
+  });
+
+  it('the pointer reads nothing while the mirror is paused, hidden, or at the weekly limit', async () => {
+    const { paper, watcher } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(5000);
+    watcher.pause();
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(paper.metered()).toBe(2);
+    watcher.resume();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(paper.metered()).toBe(4); // the resume alone
+    watcher.view('a', { visible: false, returned: false });
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(5000);
+    watcher.view('a', { visible: true, returned: false });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(paper.metered()).toBe(4);
+    paper.state.limit = true;
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(5000);
+    watcher.glance();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(paper.metered()).toBe(5); // refused once, then not asked again
+  });
+
+  it('a colour an agent changed shows when it says it’s done, for one call', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    paper.restyle();
+    watcher.edited('another file');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(paper.metered()).toBe(2);
+    watcher.edited('file');
+    await vi.advanceTimersByTimeAsync(500);
+    watcher.edited('file'); // two comments, one after the other
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    expect(paper.metered()).toBe(3);
+  });
+
   it('shows the "Select a frame" page when you deselect in Paper and come back', async () => {
     const { paper, watcher, statuses } = setup();
     watcher.addViewer('a');
@@ -128,14 +250,33 @@ describe('Saver mode', () => {
     expect(frames.at(-1)).toBe('<p>about v1</p>');
   });
 
+  it('shows the new colours of a frame it has shown before', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    const come = async (selected: string) => {
+      watcher.view('a', { visible: true, returned: false });
+      await vi.advanceTimersByTimeAsync(10_000);
+      paper.state.selected = selected;
+      watcher.view('a', { visible: true, returned: true, here: true });
+      await vi.advanceTimersByTimeAsync(100);
+      return frames.at(-1);
+    };
+    await come('about');
+    paper.restyle();
+    expect(await come('home')).toBe('<p>home v2</p>');
+  });
+
   it('stops reading Paper when the last tab closes', async () => {
     const { paper, watcher } = setup();
     watcher.addViewer('a');
     await vi.advanceTimersByTimeAsync(100);
     watcher.removeViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(paper.calls.at(-1)).toBe('close');
     const before = paper.calls.length;
     await vi.advanceTimersByTimeAsync(minutes(5));
     expect(paper.calls.length).toBe(before);
+    expect(paper.metered()).toBe(2);
   });
 
   it('stops spending calls after Paper reports the weekly limit, and says when it resets', async () => {
@@ -219,6 +360,27 @@ describe('Several frames selected', () => {
     expect(paper.metered()).toBe(afterEdit + 1); // the page changed: read it again
   });
 
+  it('switching back reads the frame again once you’ve been in Paper, for its colours', async () => {
+    const { paper, watcher, frames } = setup();
+    paper.state.selected = ['home', 'about'];
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.pick('about');
+    await vi.advanceTimersByTimeAsync(10_000);
+    paper.restyle();
+    watcher.view('a', { visible: true, returned: true, here: true });
+    await vi.advanceTimersByTimeAsync(100);
+    const before = paper.metered();
+    watcher.pick('home');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    watcher.pick('about');
+    await vi.advanceTimersByTimeAsync(100);
+    watcher.pick('home');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(paper.metered()).toBe(before + 1);
+  });
+
   it('keeps the frame on screen when it is still selected, and hides the list for one frame', async () => {
     const { paper, watcher, statuses } = setup('live');
     paper.state.selected = ['home', 'about'];
@@ -286,6 +448,92 @@ describe('Pausing after 5 minutes without activity', () => {
     watcher.pause();
     expect(statuses.at(-1)).toMatchObject({ paused: true, autoPaused: false });
   });
+
+  // ---------- Coming back to a mirror that paused by itself ----------
+
+  const at = { tab: { visible: true, returned: false }, window: { visible: true, returned: true, here: true }, away: { visible: true, returned: false }, hidden: { visible: false, returned: false } };
+  const ways: Record<string, (watcher: Watcher) => void> = {
+    'the tab shows again': (watcher) => { watcher.view('a', at.hidden); watcher.view('a', at.tab); },
+    'its window is in front again': (watcher) => watcher.view('a', at.window),
+    'the pointer rests on it': (watcher) => watcher.glance(),
+    'you click it, which also brings its window to the front': (watcher) => { watcher.view('a', at.window); watcher.resume(); },
+    'you press R': (watcher) => { watcher.resume(); watcher.refresh(); },
+    'you open another one': (watcher) => watcher.addViewer('b'),
+    'you go to another one, with this one still in sight': (watcher) => watcher.view('b', at.tab),
+  };
+  // Paused by itself, and then you selected another frame and changed its colour.
+  async function pausedWhileAway(mode: string, pro: boolean) {
+    const made = setup(mode, storeWith(0, { pro }));
+    made.watcher.addViewer('a');
+    made.watcher.addViewer('b', false);
+    await vi.advanceTimersByTimeAsync(minutes(6));
+    expect(made.statuses.at(-1)).toMatchObject({ paused: true, autoPaused: true });
+    made.paper.state.selected = 'about';
+    made.paper.restyle();
+    await vi.advanceTimersByTimeAsync(minutes(60));
+    return { ...made, before: made.paper.calls.length, counted: made.paper.metered() };
+  }
+
+  for (const [way, come] of Object.entries(ways)) {
+    it(`goes on when ${way}`, async () => {
+      for (const [mode, pro] of [['live', true], ['saver', true]] as const) {
+        const { paper, watcher, frames, statuses, before } = await pausedWhileAway(mode, pro);
+        come(watcher);
+        expect(statuses.at(-1)).toMatchObject({ paused: false, autoPaused: false });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(frames.at(-1)).toBe('<p>about v2</p>');
+        expect(paper.calls.slice(before)).toEqual(['connect', 'basic', 'selection', 'basic', 'jsx']);
+        // And not just for a moment.
+        paper.restyle();
+        await vi.advanceTimersByTimeAsync(minutes(1));
+        expect(frames.at(-1)).toBe('<p>about v3</p>');
+      }
+    });
+  }
+
+  it('costs no more on the free plan than coming back to one that isn’t paused', async () => {
+    const cost = { 'the tab shows again': 0, 'its window is in front again': 2, 'the pointer rests on it': 1, 'you click it, which also brings its window to the front': 2, 'you press R': 2, 'you open another one': 2, 'you go to another one, with this one still in sight': 0 };
+    for (const [way, come] of Object.entries(ways)) {
+      const { paper, watcher, frames, statuses, counted } = await pausedWhileAway('saver', false);
+      come(watcher);
+      expect(statuses.at(-1)).toMatchObject({ paused: false, autoPaused: false });
+      await vi.advanceTimersByTimeAsync(minutes(1));
+      expect([way, paper.metered() - counted]).toEqual([way, cost[way as keyof typeof cost]]);
+      // The free check is back too.
+      paper.edit();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(paper.metered() - counted).toBe(cost[way as keyof typeof cost] + 1);
+      expect(frames.at(-1)).toContain('v2');
+    }
+  });
+
+  it('stays paused when you leave it, or a tab opens out of sight', async () => {
+    const { paper, watcher, statuses, before } = await pausedWhileAway('live', true);
+    watcher.view('a', at.away);
+    watcher.view('a', at.hidden);
+    watcher.glance();
+    watcher.addViewer('c', false);
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(statuses.at(-1)).toMatchObject({ paused: true, autoPaused: true });
+    expect(paper.calls.slice(before).filter((name) => name !== 'close')).toEqual([]);
+  });
+
+  it('a pause of your own stays until you end it', async () => {
+    for (const [way, come] of Object.entries(ways)) {
+      if (way.includes('click') || way.includes('press')) continue;
+      const { paper, watcher, statuses } = setup('live');
+      watcher.addViewer('a');
+      watcher.addViewer('b', false);
+      await vi.advanceTimersByTimeAsync(minutes(1));
+      watcher.pause();
+      await vi.advanceTimersByTimeAsync(minutes(10));
+      const before = paper.calls.length;
+      come(watcher);
+      await vi.advanceTimersByTimeAsync(minutes(1));
+      expect(statuses.at(-1)).toMatchObject({ paused: true, autoPaused: false });
+      expect(paper.calls.slice(before).filter((name) => name !== 'close')).toEqual([]);
+    }
+  });
 });
 
 describe('Saver on Paper Pro follows the selection', () => {
@@ -310,13 +558,22 @@ describe('Saver on Paper Pro follows the selection', () => {
     expect(statuses.at(-1).frames).toHaveLength(2);
   });
 
-  it('slows down to every 30 seconds while the selection stays the same', async () => {
+  it('checks less often when nothing happens in Paper, and hardly while you’re on the mirror', async () => {
     const { paper, watcher } = setup('saver', storeWith(0, { pro: true }));
+    const checks = async () => {
+      const before = paper.calls.filter((c) => c === 'selection').length;
+      await vi.advanceTimersByTimeAsync(minutes(1));
+      return paper.calls.filter((c) => c === 'selection').length - before;
+    };
     watcher.addViewer('a');
-    await vi.advanceTimersByTimeAsync(minutes(1));
-    const before = paper.calls.filter((c) => c === 'selection').length;
-    await vi.advanceTimersByTimeAsync(minutes(2));
-    expect(paper.calls.filter((c) => c === 'selection').length - before).toBeLessThanOrEqual(5);
+    await checks();
+    expect(await checks()).toBe(12);
+    watcher.view('a', { visible: true, returned: true, here: true });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await checks()).toBeLessThanOrEqual(2);
+    watcher.view('a', { visible: true, returned: false, here: false });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await checks()).toBeGreaterThan(10);
   });
 
   it('only while the mirror is on screen', async () => {
@@ -372,27 +629,111 @@ describe('Live mode', () => {
     expect(statuses.at(-1)).toMatchObject({ state: 'select', target: null });
   });
 
-  it('shows colour-only edits within a few seconds, and backs off while nothing changes', async () => {
+  it('shows colour-only edits to the selected frame within a few seconds, however long nothing had changed', async () => {
     const { paper, watcher, frames } = setup('live');
     watcher.addViewer('a');
     await vi.advanceTimersByTimeAsync(100);
     paper.restyle();
     await vi.advanceTimersByTimeAsync(2300);
     expect(frames.at(-1)).toBe('<p>home v2</p>');
-    const jsxBefore = paper.calls.filter((c) => c === 'jsx').length;
-    await vi.advanceTimersByTimeAsync(minutes(5));
-    const idleFetches = paper.calls.filter((c) => c === 'jsx').length - jsxBefore;
-    expect(idleFetches).toBeLessThan(15); // about every 30 s once idle
+    await vi.advanceTimersByTimeAsync(minutes(4));
+    paper.restyle();
+    await vi.advanceTimersByTimeAsync(3300);
+    expect(frames.at(-1)).toBe('<p>home v3</p>');
   });
 
-  it('slows down while the tab is hidden', async () => {
+});
+
+describe('a mirror you can’t see', () => {
+  const hide = (watcher: Watcher, id = 'a') => watcher.view(id, { visible: false, returned: false });
+  const uncover = (watcher: Watcher, id = 'a') => watcher.view(id, { visible: true, returned: false });
+  const pro = () => storeWith(0, { pro: true });
+
+  it('reads nothing and leaves Paper, and shows what’s there now when you see it again', async () => {
+    for (const mode of ['live', 'saver']) {
+      const { paper, watcher, frames } = setup(mode, pro());
+      watcher.addViewer('a');
+      await vi.advanceTimersByTimeAsync(3000);
+      hide(watcher);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(paper.calls.at(-1)).toBe('close');
+      const before = paper.calls.length;
+      paper.restyle();
+      paper.state.selected = 'about';
+      await vi.advanceTimersByTimeAsync(minutes(20));
+      expect(paper.calls.length).toBe(before);
+      expect(watcher.paused).toBe(false); // so it needs no click either
+      uncover(watcher);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(paper.calls.slice(before)).toEqual(['connect', 'basic', 'selection', 'basic', 'jsx']);
+      expect(frames.at(-1)).toBe('<p>about v2</p>');
+      await vi.advanceTimersByTimeAsync(minutes(1));
+      expect(watcher.paused).toBe(false);
+      hide(watcher);
+      await vi.advanceTimersByTimeAsync(5000);
+      paper.restyle(); // a colour, in the same frame
+      uncover(watcher);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(frames.at(-1)).toBe('<p>about v3</p>');
+    }
+  });
+
+  it('costs nothing on the free plan until you click it, but shows a size that changed', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    hide(watcher);
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    uncover(watcher);
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(paper.metered()).toBe(2);
+    hide(watcher);
+    paper.edit();
+    paper.restyle();
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    uncover(watcher);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    expect(paper.metered()).toBe(3);
+  });
+
+  it('stays connected when it’s back in a moment', async () => {
     const { paper, watcher } = setup('live');
     watcher.addViewer('a');
-    await vi.advanceTimersByTimeAsync(100);
-    watcher.view('a', { visible: false, returned: false });
-    const before = paper.metered();
+    await vi.advanceTimersByTimeAsync(3000);
+    for (let i = 0; i < 5; i++) {
+      hide(watcher);
+      await vi.advanceTimersByTimeAsync(200);
+      uncover(watcher);
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(paper.calls.filter((name) => name.startsWith('release') || name === 'close')).toEqual([]);
+  });
+
+  it('is read while one of its tabs is on screen', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    watcher.addViewer('b');
+    await vi.advanceTimersByTimeAsync(3000);
+    hide(watcher, 'a');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(paper.calls).not.toContain('close');
+    watcher.removeViewer('b');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(paper.calls.at(-1)).toBe('close');
+    const before = paper.calls.length;
     await vi.advanceTimersByTimeAsync(minutes(1));
-    expect(paper.metered() - before).toBeLessThanOrEqual(13); // selection every 6 s, frame every 30 s
+    expect(paper.calls.length).toBe(before);
+  });
+
+  it('isn’t read when its tab opens in the background, until you look at it', async () => {
+    const { paper, watcher, frames } = setup();
+    watcher.addViewer('a', false);
+    await vi.advanceTimersByTimeAsync(minutes(10));
+    expect(paper.calls.filter((name) => name !== 'close')).toEqual([]);
+    uncover(watcher);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames).toEqual(['<p>home v1</p>']);
   });
 });
 
@@ -433,6 +774,224 @@ describe('frame from selection', () => {
 
   it('keeps the frame when it is selected again', () => {
     expect(pick({ id: 'main', component: 'Frame', artboardId: null })).toBe(active);
+  });
+});
+
+// Paper shows a robot next to your avatar and dots on the frame while an agent
+// reads it, and for 40 seconds after, unless it says it's done or hangs up.
+describe('the robot in Paper', () => {
+  // Makes Paper's next answer to the selection wait until it's let go.
+  function hold(paper: ReturnType<typeof fakePaper>) {
+    const selection = paper.selection.bind(paper);
+    let letGo: () => void = () => {};
+    paper.selection = async () => { paper.selection = selection; await new Promise<void>((done) => { letGo = done; }); return selection(); };
+    return () => letGo();
+  }
+  const ends = (paper: ReturnType<typeof fakePaper>) => paper.calls.filter((name) => name === 'close').length;
+  const all = 'release all in file';
+
+  it('stays while the mirror follows you', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    for (const selected of ['about', null, 'home']) {
+      await vi.advanceTimersByTimeAsync(minutes(1));
+      paper.state.selected = selected;
+    }
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(paper.metered()).toBeGreaterThan(200);
+    expect(ends(paper)).toBe(0);
+    expect(paper.calls.filter((name) => name === 'connect')).toHaveLength(1);
+  });
+
+  it('goes as soon as you pause, and the mirror connects again when you resume', async () => {
+    const { paper, watcher, frames } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    const before = paper.calls.length;
+    watcher.pause();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(paper.calls.slice(before)).toEqual(['basic', all]);
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(paper.calls.at(-1)).toBe('close');
+    paper.restyle();
+    watcher.resume();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(paper.calls.slice(paper.calls.lastIndexOf('close') + 1)).toEqual(['connect', 'basic', 'selection', 'jsx']);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+  });
+
+  it('goes when the mirror pauses by itself', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(6));
+    expect(watcher.paused).toBe(true);
+    expect(paper.calls.at(-1)).toBe('close');
+    expect(ends(paper)).toBe(1);
+  });
+
+  it('goes when the last tab closes, not when one of two does', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    watcher.addViewer('b');
+    await vi.advanceTimersByTimeAsync(3000);
+    watcher.removeViewer('a');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ends(paper)).toBe(0);
+    watcher.removeViewer('b');
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(ends(paper)).toBe(1);
+  });
+
+  // Paper only draws a window you can't see while it's answering something.
+  it('its dots fade out while Paper is kept drawing, and then the connection ends', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    const before = paper.calls.length;
+    watcher.pause();
+    for (let ms = 0; ms < 400; ms += 50) {
+      const asked = paper.calls.length;
+      await vi.advanceTimersByTimeAsync(50);
+      expect(paper.calls.slice(asked).filter((name) => name === all).length).toBeGreaterThan(0);
+      expect(ends(paper)).toBe(0);
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    expect(paper.calls.at(-1)).toBe('close');
+    expect(paper.calls.slice(before).filter((name) => ['selection', 'jsx'].includes(name))).toEqual([]);
+  });
+
+  it('is back at once when you resume while they fade', async () => {
+    const { paper, watcher, frames } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    paper.restyle();
+    watcher.pause();
+    await vi.advanceTimersByTimeAsync(200);
+    watcher.resume();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    const before = paper.calls.length;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ends(paper)).toBe(0);
+    expect(paper.calls.slice(before)).not.toContain(all);
+    watcher.pause();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ends(paper)).toBe(1);
+  });
+
+  it('there’s nothing to fade when the last read was a while ago', async () => {
+    const { paper, watcher } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    const before = paper.calls.length;
+    watcher.pause();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(paper.calls.slice(before)).toEqual(['close']);
+  });
+
+  // Naming a file makes Paper open it, also one you've just closed.
+  it('never names a file you’ve left', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    paper.state.file = 'other';
+    watcher.pause();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(paper.calls.at(-1)).toBe('close');
+    paper.state.file = 'file';
+    watcher.resume();
+    await vi.advanceTimersByTimeAsync(3000);
+    Object.assign(paper.state, { file: 'other', selected: 'about' });
+    watcher.refresh();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(watcher.target).toMatchObject({ fileId: 'other', nodeId: 'about' });
+    expect(paper.calls.filter((name) => name.startsWith('release'))).toEqual([]);
+  });
+
+  it('doesn’t blink when a tab reloads', async () => {
+    const { paper, watcher, frames } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    watcher.removeViewer('a');
+    paper.restyle();
+    await vi.advanceTimersByTimeAsync(700);
+    expect(watcher.status()).toMatchObject({ state: 'waiting', target: null });
+    watcher.addViewer('b');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(frames.at(-1)).toBe('<p>home v2</p>');
+    await vi.advanceTimersByTimeAsync(minutes(1));
+    expect(ends(paper)).toBe(0);
+  });
+
+  it('never ends the connection in the middle of a read: Paper would keep it for 40 seconds', async () => {
+    for (const stop of ['pause', 'close the tab', 'hide it']) {
+      const { paper, watcher } = setup('live');
+      watcher.addViewer('a');
+      await vi.advanceTimersByTimeAsync(3000);
+      const answer = hold(paper);
+      await vi.advanceTimersByTimeAsync(1500); // asks for the selection, and Paper takes its time
+      if (stop === 'pause') watcher.pause();
+      else if (stop === 'hide it') watcher.view('a', { visible: false, returned: false });
+      else watcher.removeViewer('a');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(ends(paper)).toBe(0);
+      answer();
+      await vi.advanceTimersByTimeAsync(600);
+      expect(paper.calls.at(-1)).toBe('close');
+      expect(paper.calls.slice(paper.calls.lastIndexOf('selection') + 1).filter((name) => !['basic', all].includes(name))).toEqual(['close']);
+    }
+  });
+
+  it('stays when you resume before the last read is done', async () => {
+    const { paper, watcher, statuses } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    const answer = hold(paper);
+    await vi.advanceTimersByTimeAsync(1500);
+    watcher.pause();
+    watcher.resume();
+    answer();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ends(paper)).toBe(0);
+    expect(statuses.at(-1)).toMatchObject({ state: 'ready', paused: false });
+  });
+
+  it('goes when the helper stops, after the read it’s on', async () => {
+    const { paper, watcher } = setup('live');
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    const answer = hold(paper);
+    await vi.advanceTimersByTimeAsync(1500);
+    watcher.removeViewer('a');
+    const closed = watcher.close();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ends(paper)).toBe(0);
+    answer();
+    await closed;
+    expect(paper.calls.at(-1)).toBe('close');
+  });
+
+  it('leaves its dots only on the frame you’re on, once that one has them', async () => {
+    const { paper, watcher } = setup('live');
+    const released = () => paper.calls.filter((name) => name.startsWith('release'));
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    paper.state.selected = 'about';
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(released()).toEqual(['release home']);
+    expect(paper.calls[paper.calls.indexOf('release home') - 1]).toBe('selection');
+
+    // Both selected, then nothing: nothing to take off.
+    paper.state.selected = ['home', 'about'];
+    await vi.advanceTimersByTimeAsync(1500);
+    watcher.pick('home');
+    await vi.advanceTimersByTimeAsync(1500);
+    paper.state.selected = null;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(released()).toEqual(['release home']);
+    paper.state.selected = 'home';
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(released()).toEqual(['release home', 'release about']);
   });
 });
 

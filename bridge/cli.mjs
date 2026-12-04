@@ -331,7 +331,7 @@ if (values.background) {
   if (!local) say(`  Using Safari? Open ${LOCAL_URL} instead.`);
   else if (!values['no-open']) openBrowser(LOCAL_URL);
   say('');
-  say('  Closing this window stops it. Paper is only read while a preview tab is open.');
+  say('  Closing this window stops it. Paper is only read while you can see a preview tab.');
   if (local) say('  To keep it running and start it at login, run: npx pmirror install');
   say('  Press Ctrl+C to stop.');
   say('');

@@ -1,41 +1,81 @@
+import { FrameCode } from './frame-code.mjs';
 import { ClosedError, LimitError, PaperError } from './paper.mjs';
 
 // Decides when to read Paper. Free calls (get_basic_info) watch for edits;
 // counted calls (get_selection, get_jsx) run only when they're likely to show
-// something new. Everything stops while no preview tab is open or it's paused.
+// something new. Everything stops while you can't see the mirror (no tab is open,
+// or it's hidden), or it's paused.
 //
 // saver (default, for the free plan's 100 calls a week)
-//   - get_basic_info every 2.5 s while a tab is visible (free)
+//   - get_basic_info every 2.5 s (free)
 //   - one get_jsx after an edit settles
 //   - the selection (and then the frame) when a tab opens, when you come back
 //     to it from Paper, or on R
+//   - colours and text don't show in the free check, so also one get_jsx when you
+//     rest the pointer on the mirror without clicking it (two screens), and when
+//     an agent says it's done with a comment
 // live (Pro)
-//   - follows the Paper selection every second while a tab is visible
-//   - get_jsx soon after an edit, then less often while nothing changes
+//   - follows the Paper selection every second
+//   - every other time, reads what's selected too, so an edit to it shows within
+//     about two seconds, however long nothing had changed. For a layer that's
+//     only the layer, which is then put into the frame
+//   - reads the whole frame once such an edit is over, and now and then for
+//     edits elsewhere
 //
-// On Paper Pro, saver also follows the selection while a mirror tab is on
-// screen (for two-screen setups): every 3 s, slowing to 10 s and 30 s while it
-// doesn't change. Pro is assumed once the mirror's own count passes 100 calls
-// in 7 days without Paper refusing one (the free plan stops at 100 a week),
-// and dropped as soon as Paper reports the limit.
+// Paper greys out what's read for a moment each time. So what's selected is read
+// right after the selection itself, which greys it out anyway, and the whole
+// frame as little as possible.
+//
+// On Paper Pro, saver also follows the selection and reads what's selected with
+// it, like live: every 3 s while you work in Paper, every 5 s when nothing
+// happens there. While you're on the mirror itself, hardly ever. Once you've
+// stopped clicking around, it reads the whole frame, for what you edited and left
+// in between. And every 30 s anyway, for what it can't notice, like an edit by
+// someone else.
+// Pro is assumed once the mirror's own count passes 100 calls in 7 days without
+// Paper refusing one (the free plan stops at 100 a week), and dropped as soon as
+// Paper reports the limit.
 //
 // Both modes pause by themselves after 5 minutes with no activity (no change
-// in Paper, no frame switch, no click or key press on the mirror). Paused
-// means no Paper reads at all; a click or key press on the mirror resumes.
+// in Paper, no frame switch, and you're not using the mirror). Paused means no
+// Paper reads at all, until you use the mirror again or come back to it. That
+// costs no more than coming back to one that isn't paused. A pause of your own
+// stays until you end it.
 
 const MODES = ['saver', 'live'];
 const TICK = 250;
-const PROBE = { visible: 2500, hidden: 15_000, editing: 600 };
+const PROBE = { idle: 2500, editing: 600 };
 const EDITING = 10_000; // check faster for this long after an edit
 const SETTLE = 1200; // wait for edits to stop before spending a call
 const MIN_GAP = 2500; // never fetch the frame twice within this time
-const FOCUS_STALE = 3000; // returning to the tab re-checks Paper if older than this
-const LIVE_SELECTION = { visible: 1000, hidden: 6000 };
-const LIVE_BACKOFF = [2000, 4000, 8000, 15_000, 30_000];
-const LIVE_HIDDEN = 30_000;
-const SAVER_FOLLOW = [3000, 10_000, 30_000]; // Paper Pro: saver's selection checks while on screen
+const VISIT = { new: 1000, same: 3000 }; // coming to the mirror reads what's older than this (same: the pointer was resting on it already)
+const LIVE_SELECTION = 1000;
+const LIVE_LAYER = 2000; // how often it reads the selected layers
+const FEW_LAYERS = 3; // one by one, up to this many
+// How long Live waits before it reads the whole frame again, the longer nothing
+// changes. It depends on what's selected in Paper:
+const LIVE_FRAME = {
+  frame: [2000, 3000], // the frame on screen
+  layers: [2000, 3000, 5000], // layers that can't be read one by one, or many
+  elsewhere: [2000, 4000, 8000, 15_000, 30_000], // anything else: this is for edits by someone else
+};
+const LIVE_GAP = 2000; // at least this long between two readings of the whole frame, when an edit is known
+const LIVE_CLICKED = 2; // selecting another layer brings the wait back to this step
+const LIVE_BUSY = 1; // and an agent at work keeps it at this one
+const CONFIRM = { live: 5000, saver: 8000, within: 30_000 }; // the whole frame is read this long after the last edit to a layer, or while they go on
+const REST = 4; // Paper is left alone this many times as long as its last answer took
+// Paper Pro: how often saver reads what's selected: while you work in Paper, when
+// nothing has happened for a while, and while the mirror is the window you're in.
+const SAVER_FOLLOW = { working: 3000, quiet: 5000, here: 30_000 };
+const WORKING = 30_000;
+const SAVER_FRAME = 30_000; // and the whole frame, at the latest
 const PRO_CALLS = 100; // more than the free plan allows in a week
 const LIMIT_RETRY = 30 * 60_000;
+// How long the connection to Paper is kept once you can't see the mirror: a tab
+// that closed may be a reload, and one that's hidden may be back in a moment.
+const KEEP = { closed: 2000, hidden: 300 };
+const MARKED = 40_000; // how long Paper marks what was read
+const FADE = 450; // and how long it takes to take a mark away
 const IDLE_PAUSE = Number(process.env.PAPER_MIRROR_IDLE_PAUSE_MS) || 5 * 60_000; // pause after this long with no activity
 
 // What the mirror shows for a selected layer:
@@ -85,12 +125,12 @@ export function framesFromSelection(selection) {
 const RENDER_CACHE = 12; // frames kept to switch back to without a Paper call
 
 export class Watcher {
-  constructor({ paper, store, onStatus = () => {}, onFrame = () => {}, log = () => {}, mode = 'saver' }) {
-    Object.assign(this, { paper, store, onStatus, onFrame, log });
+  constructor({ paper, store, onStatus = () => {}, onFrame = () => {}, log = () => {}, busy = () => false, mode = 'saver' }) {
+    Object.assign(this, { paper, store, onStatus, onFrame, log, busy });
     this.mode = MODES.includes(mode) ? mode : 'saver';
     this.paused = false;
     this.autoPaused = false; // paused by itself after no activity
-    this.viewers = new Map(); // id -> { visible }
+    this.viewers = new Map(); // id -> { visible, here }
     this.state = 'waiting';
     this.notice = null;
     this.limitUntil = 0;
@@ -98,31 +138,45 @@ export class Watcher {
     this.info = null; // last get_basic_info result
     this.target = null; // { fileId, pageId, nodeId, artboardId, name, width, height }
     this.frame = null; // { html, at }
+    this.text = null; // the frame's code, as Paper exported it
+    this.code = undefined; // the same, to put edited layers in (made when it's needed)
+    this.selected = null; // layer id -> what Live knows of it, for the layers selected in Paper
+    this.pace = 'elsewhere'; // which LIVE_FRAME applies
+    this.editedAt = 0; // when a layer was last put into the frame (saver: or selected), until the whole frame is read
+    this.editedFrom = 0; // and when the first one was
+    this.took = { follow: 0, layer: 0, fetch: 0 }; // how long Paper's last answers took
     this.fingerprint = null;
     this.changedAt = 0; // when the fingerprint last changed (edits in progress)
     this.dirty = false; // an edit happened since the last frame fetch
     this.lastProbe = 0;
     this.lastSelection = 0;
+    this.selectionFrom = 0; // when it was last asked for
     this.lastFetch = 0;
+    this.want = { selection: 0, frame: 0 }; // read them on the next tick if the last reading began before this
     this.liveStep = 0;
-    this.followStep = 0;
     this.activeAt = Date.now(); // last edit, frame change or action on the mirror
-    this.followPending = false; // read Paper's selection on the next tick
+    this.backAt = 0; // when you last came back to the mirror
     this.frames = []; // the frames selected in Paper, when there are several
     this.picked = null; // a frame chosen in the toolbar, shown on the next tick
-    this.renders = new Map(); // nodeId -> { html, fingerprint }
+    this.renders = new Map(); // nodeId -> { html, text, fingerprint, at }
+    this.marked = new Map(); // artboardId -> fileId: frames Paper shows its dots on because of the mirror
     this.timer = undefined;
     this.running = false;
+    this.unmarking = false; // taking the marks away, to leave Paper after
     this.retryAt = 0;
   }
 
   get active() { return this.viewers.size > 0 && !this.paused; }
   get visible() { return [...this.viewers.values()].some((viewer) => viewer.visible); }
+  // Paper is only read while you can see the mirror.
+  get reading() { return this.active && this.visible; }
+  // You're in a mirror window, so not in Paper.
+  get here() { return [...this.viewers.values()].some((viewer) => viewer.visible && viewer.here); }
   #touch() { this.activeAt = Date.now(); }
   // Paper Pro (assumed from the call count): saver follows the selection too.
   get pro() { return this.store?.settings().pro === true; }
   get followsSelection() { return this.mode === 'live' || this.pro; }
-  // A click or key press on the mirror (the page reports them).
+  // You're using the mirror (the page reports it).
   activity() { this.#touch(); }
 
   status() {
@@ -149,48 +203,149 @@ export class Watcher {
   }
 
 
-  addViewer(id, visible = true) {
-    const wasIdle = this.viewers.size === 0;
-    this.viewers.set(id, { visible });
+  addViewer(id, visible = true, here = false) {
+    const first = this.viewers.size === 0;
+    const hidden = !this.visible;
+    this.viewers.set(id, { visible, here });
     this.#touch();
-    if (wasIdle) {
-      // A new tab shows what's selected in Paper now.
-      this.followPending = true;
-      this.#kick();
-    }
+    const back = visible && this.#back();
+    // A new tab shows what's selected in Paper now.
+    if (first || back || (hidden && visible)) this.#read();
+    if (back || hidden) this.#seen(KEEP.hidden);
+  }
+
+  // Paused by itself while you were away, and you're back.
+  #back() {
+    if (!this.autoPaused) return false;
+    this.paused = this.autoPaused = false;
+    this.#emit();
+    return true;
+  }
+
+  // Starts reading when you can see the mirror, and leaves Paper when you can't.
+  #seen(keep) {
+    clearTimeout(this.leaving);
+    this.leaving = undefined;
+    if (this.reading) { this.#kick(); return; }
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.leaving = setTimeout(() => this.#disconnect(), keep);
   }
 
   removeViewer(id) {
-    this.viewers.delete(id);
+    if (!this.viewers.delete(id)) return;
     if (this.viewers.size === 0) {
       this.#stop();
-      this.paused = false; // opening the link again starts a fresh live session
+      this.paused = this.autoPaused = false; // opening the link again starts a fresh live session
       // Forget the frame: the next tab shows what Paper shows then, never a
       // leftover from before (Paper may have closed meanwhile).
       this.target = null;
-      this.frame = null;
+      this.#forget();
       this.frames = [];
       this.renders.clear();
       this.fingerprint = null;
-      this.connected = false;
-      this.paper.close?.();
+      this.#set('waiting');
+      this.#seen(KEEP.closed);
+    } else if (!this.visible) this.#seen(KEEP.hidden);
+  }
+
+  // Paper shows a robot next to your avatar while an agent reads your design,
+  // and for 40 seconds after. The mirror's stays while the mirror follows you:
+  // clearing it after every read made it blink. It goes when the mirror stops
+  // reading, but not in the middle of a read, so that finishes first.
+  async #disconnect() {
+    clearTimeout(this.leaving);
+    this.leaving = undefined;
+    if (this.reading || this.running || this.unmarking) return; // #tick comes back here when it's done
+    this.unmarking = true;
+    await this.#unmark().catch(() => {});
+    this.unmarking = false;
+    if (this.reading || this.running) return; // you're back already
+    this.connected = false;
+    this.marked.clear();
+    await this.paper.close?.();
+  }
+
+  // Paper fades its dots out on the canvas, but it doesn't draw while you can't
+  // see its window: they'd still be there, standing still, when you come back to
+  // it. It does draw while it's answering, so it's kept busy (for free) until
+  // they're gone.
+  async #unmark() {
+    if (!this.connected || Date.now() - Math.max(this.lastSelection, this.lastFetch) > MARKED) return;
+    const { fileId } = await this.paper.basicInfo();
+    if (![...this.marked.values()].includes(fileId)) return; // naming a file that was closed opens it again
+    for (const until = Date.now() + FADE; Date.now() < until && !this.reading;) {
+      await Promise.all([this.paper.release(fileId), new Promise((resolve) => { setTimeout(resolve, 20); })]);
     }
   }
 
-  view(id, { visible, returned }) {
+  // The helper is stopping.
+  async close() {
+    this.#stop();
+    await Promise.race([this.ticking, new Promise((resolve) => { setTimeout(resolve, 1000).unref?.(); })]);
+    clearTimeout(this.leaving);
+    await this.paper.close?.();
+  }
+
+  // Asks for the selection and the frame on screen, unless they were read since.
+  #read(since = Date.now(), what = ['selection', 'frame']) {
+    for (const name of what) this.want[name] = Math.max(this.want[name], since);
+  }
+
+  // `looking`: the pointer has been resting on the mirror since the last glance.
+  view(id, { visible, returned, here = false, looking = false }) {
     const viewer = this.viewers.get(id);
     if (!viewer) return;
-    viewer.visible = visible;
+    const hidden = !this.visible;
+    const came = visible && (!viewer.visible || (here && !viewer.here));
+    Object.assign(viewer, { visible, here });
+    const back = came && this.#back();
+    if (back || (hidden && visible)) {
+      this.#touch();
+      // As it would have, had you seen it.
+      if (this.followsSelection || (back && here)) this.#read();
+    }
     if (returned && visible) {
       this.#touch();
+      this.backAt = Date.now();
       // Back from Paper: show what's selected there now, and its latest look.
-      if (Date.now() - Math.max(this.lastFetch, this.lastSelection) > FOCUS_STALE) this.followPending = true;
+      this.#read(this.backAt - VISIT[looking ? 'same' : 'new']);
     }
+    if (this.visible) this.#seen();
+    else if (!hidden) this.#seen(KEEP.hidden);
+  }
+
+  // The pointer rests on a mirror that isn't the window you're in: you're
+  // looking at it, so show the frame's latest look.
+  glance() {
+    if (this.visible && this.#back()) {
+      this.#touch();
+      if (this.followsSelection) this.#read();
+    }
+    if (!this.reading) return;
+    this.#read(Date.now() - VISIT.new, [this.target ? 'frame' : 'selection']);
     this.#kick();
   }
 
-  pause(auto = false) { this.paused = true; this.autoPaused = auto; this.#stop(); this.#emit(); }
-  resume() { this.paused = false; this.autoPaused = false; this.#touch(); this.followPending = true; this.#kick(); this.#emit(); }
+  // An agent changed something in this file. The free check sees that only if it
+  // changes a size, a layer or a token.
+  edited(fileId) {
+    if (!this.target || this.target.fileId !== fileId) return;
+    this.dirty = true;
+    this.changedAt = Date.now();
+    this.#touch();
+  }
+
+  pause(auto = false) { this.paused = true; this.autoPaused = auto; this.#stop(); this.#emit(); this.#disconnect(); }
+  resume() {
+    this.#touch();
+    if (!this.paused) return; // coming back to it did that already
+    this.paused = this.autoPaused = false;
+    this.backAt = Date.now();
+    this.#read();
+    this.#kick();
+    this.#emit();
+  }
 
   setMode(mode) {
     if (!MODES.includes(mode) || mode === this.mode) return;
@@ -211,27 +366,33 @@ export class Watcher {
     this.#kick();
   }
 
-  refresh() { this.limitUntil = 0; this.#touch(); this.followPending = true; this.#kick(); }
+  refresh() {
+    this.limitUntil = 0;
+    this.paper.retryPictures?.();
+    this.#touch();
+    // Right after coming back, it's what coming back has just read.
+    this.#read(Date.now() - this.backAt < VISIT.new ? this.backAt : undefined);
+    this.#kick();
+  }
 
-
-  // What the selection points at, to tell whether it changed.
-  #selectionKey() { return JSON.stringify([this.target?.nodeId ?? null, this.frames.map((frame) => frame.nodeId)]); }
 
   #stop() {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.followPending = false;
+    this.want = { selection: 0, frame: 0 };
   }
 
   #kick() {
-    if (!this.active || this.running) return;
+    if (!this.reading || this.running) return;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.#tick(), 0);
+    this.#next(0);
   }
+
+  #next(wait) { this.timer = setTimeout(() => { this.ticking = this.#tick(); }, wait); }
 
   async #tick() {
     this.timer = undefined;
-    if (!this.active) return;
+    if (!this.reading) return;
     this.running = true;
     try {
       await this.#step();
@@ -239,7 +400,8 @@ export class Watcher {
       this.#failed(error);
     } finally {
       this.running = false;
-      if (this.active && !this.timer) this.timer = setTimeout(() => this.#tick(), Math.max(TICK, this.retryAt - Date.now()));
+      if (!this.reading) { if (!this.leaving) this.#disconnect(); }
+      else if (!this.timer) this.#next(Math.max(TICK, this.retryAt - Date.now()));
     }
   }
 
@@ -261,14 +423,15 @@ export class Watcher {
     // Paper had no file open: only the free check runs until one is open again.
     if (this.closed) { await this.#probe(); this.closed = false; }
     const now = Date.now();
-    const visible = this.visible;
     if (now - this.activeAt >= IDLE_PAUSE) { this.log('No activity for 5 minutes. Paused.'); this.pause(true); return; }
 
-    if (this.picked) { const frame = this.picked; this.picked = null; await this.#show(frame); return; }
-    if (this.followPending) { this.followPending = false; await this.#follow(); return; }
+    if (this.picked) { const frame = this.picked; this.picked = null; await this.#show(frame, { picked: true }); return; }
+    if (!this.#limited()) {
+      if (this.want.selection > this.selectionFrom) { await this.#follow(); return; }
+      if (this.#wantsFrame() && this.target && this.state !== 'other-file') { await this.#fetch(); return; }
+    }
 
-    const probeEvery = !visible ? PROBE.hidden : now - this.changedAt < EDITING ? PROBE.editing : PROBE.visible;
-    if (now - this.lastProbe >= probeEvery) { await this.#probe(); return; }
+    if (now - this.lastProbe >= PROBE[now - this.changedAt < EDITING ? 'editing' : 'idle']) { await this.#probe(); return; }
 
     // More than the free plan allows, and Paper hasn't refused: Paper Pro.
     if (!this.pro && !this.#limited() && (this.store?.usage().week ?? 0) > PRO_CALLS) {
@@ -277,29 +440,40 @@ export class Watcher {
       this.#emit();
     }
 
-    // Follow the selection: Live always, Saver on Paper Pro while on screen.
-    // Also while no frame is shown, so selecting one in Paper shows it.
+    // Follow the selection: Live always, Saver on Paper Pro. Also while no frame is shown, so selecting one in Paper shows it.
     const live = this.mode === 'live';
-    const follows = live || (this.pro && visible);
-    const followEvery = live ? (visible ? LIVE_SELECTION.visible : LIVE_SELECTION.hidden) : SAVER_FOLLOW[this.followStep];
-    if (follows && !this.#limited() && this.state !== 'other-file' && now - this.lastSelection >= followEvery) {
-      const before = this.#selectionKey();
-      await this.#follow({ quiet: true });
-      this.followStep = before === this.#selectionKey() ? Math.min(this.followStep + 1, SAVER_FOLLOW.length - 1) : 0;
+    const followEvery = live ? LIVE_SELECTION : SAVER_FOLLOW[this.here ? 'here' : now - this.activeAt < WORKING ? 'working' : 'quiet'];
+    if (this.followsSelection && !this.#limited() && this.state !== 'other-file' && now - this.lastSelection >= Math.max(followEvery, REST * this.took.follow)) {
+      await this.#follow();
       return;
     }
     if (!this.target || this.#limited() || this.state === 'other-file') return;
 
+    if (live) {
+      // What's selected is read right after the selection, in #follow.
+      if ((this.dirty || this.editedAt || this.pace === 'elsewhere') && this.#frameDue()) await this.#fetch();
+      return;
+    }
 
     // An edit was seen and has settled: one counted call shows it.
     // "Settled" means a later free check saw no further change.
-    if (this.dirty && visible && now - this.changedAt >= SETTLE && this.lastProbe > this.changedAt && now - this.lastFetch >= MIN_GAP) { await this.#fetch(); return; }
-
-    // Live mode also catches edits the free check can't see (colours, text).
-    if (live) {
-      const wait = visible ? LIVE_BACKOFF[Math.min(this.liveStep, LIVE_BACKOFF.length - 1)] : LIVE_HIDDEN;
-      if (now - this.lastFetch >= wait) await this.#fetch();
+    if (this.dirty) {
+      if (now - this.changedAt >= SETTLE && this.lastProbe > this.changedAt && now - this.lastFetch >= MIN_GAP) await this.#fetch();
+      return;
     }
+    // Paper Pro: the edits you made in the frame are over, or it's been a while.
+    if (this.pro && (this.editedAt ? this.#frameDue() : now - this.lastFetch >= Math.max(SAVER_FRAME, REST * this.took.fetch))) await this.#fetch();
+  }
+
+  #wantsFrame() { return this.want.frame > this.lastFetch; }
+
+  // Whether it's time to read the whole frame again.
+  #frameDue() {
+    const now = Date.now();
+    const steps = LIVE_FRAME[this.pace];
+    if (this.editedAt && !this.dirty && now - this.editedAt < CONFIRM[this.mode] && now - this.editedFrom < CONFIRM.within) return false;
+    const wait = this.dirty || this.editedAt ? LIVE_GAP : steps[Math.min(this.liveStep, steps.length - 1, this.busy() ? LIVE_BUSY : Infinity)];
+    return now - this.lastFetch >= Math.max(wait, REST * this.took.fetch);
   }
 
   // Paper isn't running. Don't keep showing a frame from a file that's closed:
@@ -309,7 +483,7 @@ export class Watcher {
     this.renders.clear();
     if (this.target || this.frame) this.#setTarget(null);
     this.closed = true;
-    this.followPending = true;
+    this.#read();
   }
 
   #failed(error) {
@@ -354,7 +528,7 @@ export class Watcher {
       this.fingerprint = null;
       return;
     }
-    if (this.state === 'other-file') { this.#set(this.frame ? 'ready' : 'rendering'); this.followPending = true; }
+    if (this.state === 'other-file') { this.#set(this.frame ? 'ready' : 'rendering'); this.#read(); }
     const artboard = info.artboards.find((item) => item.id === target.artboardId);
     if (!artboard) {
       // The frame was deleted, or the page has more frames than Paper lists.
@@ -372,12 +546,13 @@ export class Watcher {
     this.fingerprint = fingerprint;
   }
 
-  async #follow({ quiet = false } = {}) {
-    if (this.#limited()) return;
+  async #follow() {
+    this.selectionFrom = Date.now();
     const selection = await this.paper.selection();
     // The last tab may have closed while Paper answered: keep nothing.
     if (!this.active) return;
     this.lastSelection = Date.now();
+    this.took.follow = this.lastSelection - this.selectionFrom;
     const frames = framesFromSelection(selection);
     for (const frame of frames) {
       const artboard = this.info?.artboards.find((item) => item.id === frame.nodeId);
@@ -397,8 +572,10 @@ export class Watcher {
       this.#set('select');
       return;
     }
+    this.#release([next, ...frames]);
     if (this.target && next.nodeId === this.target.nodeId && next.fileId === this.target.fileId) {
-      if (!quiet) await this.#fetch();
+      if (this.#wantsFrame()) await this.#fetch();
+      else if (this.followsSelection) await this.#followLayers(selection.selectedNodes);
       return;
     }
     if (!next.width) {
@@ -409,21 +586,121 @@ export class Watcher {
     await this.#show(next);
   }
 
-  // Shows a frame: from the frames already rendered if nothing changed on the
-  // page since (no Paper call), otherwise with one get_jsx.
-  async #show(next) {
+  // An edit to what's selected in the frame on screen shows by reading it again.
+  // If that's a layer, only the layer, which is then put into the frame.
+  async #followLayers(nodes) {
+    const target = this.target;
+    const before = this.selected;
+    this.selected = new Map(nodes.map(({ id }) => [id, before?.get(id) ?? { readAt: 0 }]));
+    if (before && (before.size !== this.selected.size || nodes.some(({ id }) => !before.has(id)))) {
+      this.#touch(); // clicking around in the frame counts as activity
+      this.liveStep = Math.min(this.liveStep, LIVE_CLICKED);
+      // It may have missed some: a layer you selected, edited and left in between.
+      if (this.mode === 'saver') this.#unsure();
+    }
+    if (!this.reading) return;
+
+    const code = this.#code();
+    if (nodes.some(({ id }) => id === target.nodeId)) this.pace = 'frame';
+    else if (code ? !nodes.some(({ id, parentId }) => code.has(id) || code.has(parentId)) : !nodes.some(({ artboardId }) => artboardId === target.artboardId)) this.pace = 'elsewhere';
+    else this.pace = code && this.paper.layers && nodes.length <= FEW_LAYERS ? 'elsewhere' : 'layers';
+
+    if (this.pace === 'elsewhere') {
+      for (const node of nodes) if (!await this.#readLayer(node.id, this.selected.get(node.id), node)) return;
+    }
+    // The ones you just left, for what you did to them last.
+    for (const [id, layer] of before ?? []) {
+      if (layer.text !== undefined && !this.selected.has(id) && !await this.#readLayer(id, layer)) return;
+    }
+    if (this.pace !== 'elsewhere' && this.#frameDue()) await this.#fetch();
+  }
+
+  // False when the mirror has moved on meanwhile.
+  async #readLayer(id, layer, node) {
+    const target = this.target;
+    if (!this.#code()?.has(id)) {
+      // In another frame, or else new, or one Paper leaves out (hidden).
+      if (!this.code?.has(node?.parentId)) return true;
+      if (!layer.missing) this.dirty = true;
+      layer.missing = true;
+    }
+    if (layer.missing && !this.code.has(id) || layer.refused) { if (node) this.pace = 'layers'; return true; }
+
+    // Moved among its neighbours, or into another layer: that's in the frame's
+    // code, not in the layer's own.
+    const place = node && [node.parentId, node.x, node.y, node.width, node.height].join();
+    const moved = node && layer.place !== undefined && layer.place !== place;
+    const adopted = moved && layer.parent !== node.parentId;
+    Object.assign(layer, node && { place, parent: node.parentId });
+    if (node && !moved && Date.now() - layer.readAt < Math.max(LIVE_LAYER, REST * this.took.layer)) return true;
+    layer.readAt = Date.now();
+    let text;
+    try {
+      text = await this.paper.layer(target.fileId, id);
+    } catch (error) {
+      if (!(error instanceof PaperError)) throw error;
+      layer.refused = true; // deleted, or Paper has another reason
+      this.dirty = true;
+      return true;
+    }
+    if (!this.active || this.target !== target) return false;
+    this.took.layer = Date.now() - layer.readAt;
+    // Compared with the last reading too, in case Paper writes this layer
+    // differently on its own: then it would look edited every time.
+    const code = text === layer.text ? this.code : this.code.with(id, text);
+    layer.text = text;
+    if (!code || adopted || (moved && code === this.code)) this.dirty = true;
+    if (!code || code === this.code) return true;
+    layer.place = undefined; // the edit itself can change its size
+    const { html } = await this.paper.draw(code.text, { ...target, tokens: this.info?.tokens ?? [] });
+    if (!this.active || this.target !== target) return false;
+    this.text = code.text;
+    this.code = code;
+    this.#unsure();
+    this.#touch();
+    if (this.frame?.html !== html) this.#present(html, true);
+    return true;
+  }
+
+  // The whole frame may have more to show than these layers.
+  #unsure() {
+    const now = Date.now();
+    if (!this.editedAt) this.editedFrom = now;
+    this.editedAt = now;
+  }
+
+  // The frame's code, ready to put layers in, or null if it's shown as a picture.
+  #code() {
+    if (this.code === undefined) {
+      try { this.code = new FrameCode(this.text); } catch { this.code = null; }
+    }
+    return this.code;
+  }
+
+  // Paper also shows moving dots by the name of every frame an agent has read in
+  // the last 40 seconds. They go from the ones you've left, but only now that
+  // the new one has them: with none at all, the robot would blink. Ones in another
+  // file keep them: if you've closed it, naming it would open it again.
+  #release(frames) {
+    const now = new Map(frames.map(({ artboardId, fileId }) => [artboardId, fileId]));
+    for (const [id, fileId] of this.marked) if (!now.has(id) && fileId === frames[0].fileId) this.paper.release?.(fileId, id).catch(() => {});
+    this.marked = now;
+  }
+
+  // Shows a frame: at once if it's one already rendered and no edit was seen on
+  // the page since. It's read again all the same (one get_jsx), for its colours
+  // and text, unless you picked it on the mirror and weren't in Paper since.
+  async #show(next, { picked = false } = {}) {
     next = { ...next, pageId: this.info?.fileId === next.fileId ? this.info.pageId : undefined };
     this.#setTarget(next);
     await this.#probe();
     if (!this.active || this.target !== next) return;
     const cached = this.renders.get(next.nodeId);
     if (cached && cached.fingerprint === this.fingerprint && this.target === next) {
-      this.frame = { html: cached.html, at: Date.now() };
-      this.state = 'ready';
-      this.notice = null;
-      this.onFrame(this.frame, true);
-      this.#emit();
-      return;
+      this.#keep(cached.text);
+      this.#present(cached.html, true, cached.at);
+      // Live gets to it by itself.
+      if (this.mode === 'live' || (picked && cached.at >= this.backAt)) return;
     }
     await this.#fetch();
   }
@@ -433,8 +710,34 @@ export class Watcher {
     this.fingerprint = null;
     this.dirty = false;
     this.liveStep = 0;
-    if (!target) this.frame = null;
+    this.selected = null;
+    this.pace = 'elsewhere';
+    this.editedAt = 0;
+    if (!target) this.#forget();
     else if (this.frame) this.#set('rendering');
+    this.#emit();
+  }
+
+  #keep(text = null) {
+    if (text === this.text) return;
+    this.text = text;
+    this.code = undefined;
+  }
+  #forget() {
+    this.frame = null;
+    this.#keep(null);
+    this.selected = null;
+    this.editedAt = 0;
+  }
+
+  #present(html, changed, at = Date.now()) {
+    this.frame = { html, at: Date.now() };
+    this.renders.delete(this.target.nodeId);
+    this.renders.set(this.target.nodeId, { html, text: this.text, fingerprint: this.fingerprint, at });
+    if (this.renders.size > RENDER_CACHE) this.renders.delete(this.renders.keys().next().value);
+    this.state = 'ready';
+    this.notice = null;
+    this.onFrame(this.frame, changed);
     this.#emit();
   }
 
@@ -443,19 +746,18 @@ export class Watcher {
     if (!target || this.#limited()) return;
     if (!this.frame) this.#set('rendering');
     this.dirty = false;
+    this.editedAt = 0;
     this.lastFetch = Date.now();
-    const { html } = await this.paper.render({ ...target, tokens: this.info?.tokens ?? [] });
+    const { html, code } = await this.paper.render({ ...target, tokens: this.info?.tokens ?? [] });
     if (!this.active || this.target !== target) return;
+    this.took.fetch = Date.now() - this.lastFetch;
     const changed = this.frame?.html !== html;
-    this.liveStep = changed ? 0 : this.liveStep + 1;
+    const before = this.code;
+    this.#keep(code);
+    // An edit to the layers it reads anyway is no reason to read the frame more.
+    const own = changed && this.pace === 'elsewhere' && before && this.selected && this.#code()?.without(this.selected.keys()) === before.without(this.selected.keys());
+    this.liveStep = changed && !own ? 0 : this.liveStep + 1;
     if (changed) this.#touch();
-    this.frame = { html, at: Date.now() };
-    this.renders.delete(target.nodeId);
-    this.renders.set(target.nodeId, { html, fingerprint: this.fingerprint });
-    if (this.renders.size > RENDER_CACHE) this.renders.delete(this.renders.keys().next().value);
-    this.state = 'ready';
-    this.notice = null;
-    this.onFrame(this.frame, changed);
-    this.#emit();
+    this.#present(html, changed);
   }
 }

@@ -15,6 +15,8 @@ Find what you're seeing below. Most problems come down to one of three things: t
 - [It doesn't update](#the-preview-doesnt-update)
 - [It looks different from Paper](#the-preview-looks-different-from-paper)
 - [There's no button to fit the window](#theres-no-button-to-fit-the-window)
+- [Everything gets tiny in a narrow window](#everything-gets-tiny-in-a-narrow-window)
+- [Paper shows a robot next to your avatar](#paper-shows-a-robot-next-to-your-avatar)
 
 **Comments and agents**
 - [The Send button says "Connect an agent"](#the-send-button-says-connect-an-agent)
@@ -46,7 +48,7 @@ It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design fi
 
 ## Two quick checks
 
-**Is the helper running?** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.7.3","allowed":true,…}`. If the page doesn't load, the helper isn't running.
+**Is the helper running?** Open http://127.0.0.1:47831/status in your browser. If it's running, you'll see something like `{"app":"paper-mirror","version":"0.7.4","allowed":true,…}`. If the page doesn't load, the helper isn't running.
 
 **What does the helper's log say?**
 
@@ -129,8 +131,9 @@ Paper answered, but the export failed or wasn't static markup.
 
 ### The preview doesn't update
 
-- **Is it paused?** The toolbar shows a play button when it is. Press <kbd>Space</kbd> or click it. The mirror also pauses by itself after 5 minutes without activity: click anywhere on it to resume.
-- **Saver mode** shows colour and text-only edits when you come back to the mirror tab or press <kbd>R</kbd>. Switch to **Live** (click the leaf in the toolbar) if you want them to follow on their own.
+- **Is it paused?** The toolbar shows a play button when it is. Press <kbd>Space</kbd> or click it. The mirror also pauses by itself after 5 minutes without activity, and goes on when you come back to it. With Paper in front and the mirror beside it, rest your pointer on the mirror or click it.
+- **Saver mode** shows colour and text-only edits when you rest your pointer on the mirror (not in Safari), come back to it or press <kbd>R</kbd>. On Paper Pro, edits to what you have selected show by themselves within about 5 seconds while the mirror is on screen, and anything else within 30. Switch to **Live** (click the leaf in the toolbar) if you want them to follow on their own.
+- **Live mode** shows edits to what you have selected within about 2 seconds. Someone else's colour and text edits can take up to 30: press <kbd>R</kbd> to see them now.
 - **Paper's weekly limit.** If the toolbar says Paper's weekly MCP limit is used up, the mirror keeps the last frame until the limit resets (Paper's message gives the date). Paper Pro raises the limit.
 - **A different frame?** The preview stays on the frame you were working in until you select another frame, and in Saver until you then come back to the mirror.
 
@@ -144,7 +147,20 @@ Paper answered, but the export failed or wasn't static markup.
 
 ### There's no button to fit the window
 
-The arrows are hidden when the frame can't adapt, so there's nothing to switch. That's a fixed layout, or a small frame inside another one, like a card. The ⓘ in the toolbar says what to change in Paper: usually auto layout with fill width. [Which frames adapt](how-it-works.md#adapting-to-the-window).
+The arrows are hidden when there's nothing to switch. That's a small frame inside another one, like a card, or a frame that doesn't get wider than its design, in a window that has room for it. Make the window narrower than the design and they're there. To let a frame fill a wider window, use auto layout with fill width in Paper. [Which frames adapt](how-it-works.md#adapting-to-the-window).
+
+### Everything gets tiny in a narrow window
+
+The frame is placed by hand, without auto layout, so nothing says what should go where when there's less room. The mirror draws all of it smaller instead. Press <kbd>F</kbd> for its real size, with scrolling. To make it adapt, use auto layout with fill width in Paper.
+
+### Paper shows a robot next to your avatar
+
+While the mirror is on, Paper shows a robot next to your avatar, and moving dots by the name of the frame you're on. That's Paper Mirror reading your frame, and it never changes your design. Anyone else in the file sees it too.
+
+- **It goes within a second or two** when you pause the mirror, when you close it or can't see it (another tab in front, its window minimized or on another desktop), and when it pauses by itself after 5 minutes without activity.
+- **In Saver on the free plan it can come and go.** Saver reads less often there, and Paper takes the robot away 40 seconds after the last read.
+- **What you've selected turns grey for a moment** each time it's read, which is often in Live, and every 3 to 5 seconds in Saver on Paper Pro. To turn that off, turn on **Reduce agent animations** in Paper, next to Layout guides and Multiplayer cursors in its menu.
+- **Still there with the mirror paused or closed?** Then another agent is working in your file.
 
 ---
 

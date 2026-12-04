@@ -73,8 +73,8 @@ sequenceDiagram
     H-->>Tab: frame
     loop while the tab is connected
       H->>P: get_basic_info (free: frame sizes, layer counts, tokens)
-      Note over H: something changed and settled? (Saver)<br/>or every few seconds (Live)
-      H->>P: get frame JSX
+      Note over H: something changed and settled? (Saver)<br/>or every couple of seconds (Live)
+      H->>P: get the frame's JSX, or only the selected layer's (Live)
       H-->>Tab: frame (only when it changed)
     end
   end
@@ -84,21 +84,24 @@ sequenceDiagram
 
 1. The page asks the helper `GET /status`. If nothing answers, it shows the setup page and keeps checking every 2 seconds, so it connects by itself as soon as the helper starts.
 2. Once found, the page opens a live connection (`/events`, a standard [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events) stream).
-3. **That open connection is what allows the helper to read Paper.** The first connection starts the refresh loop, and closing the last one stops it.
+3. **That open connection is what allows the helper to read Paper.** The first connection starts the refresh loop, and closing the last one stops it. The page also says when you can't see it, which stops it too.
 
 ## When Paper is read
 
-Paper is read **only while at least one mirror tab is connected and not paused.** That's the whole rule.
+Paper is read **only while you can see at least one mirror tab, and it isn't paused.** That's the whole rule.
 
 - Opening a mirror tab starts reading immediately.
 - Only one Paper request runs at a time, so a slow one never causes a pile-up.
 - How often it reads depends on the mode (**Saver** or **Live**, below).
 - **Pause** (or <kbd>Space</kbd>) stops reading. The preview stays on screen.
+- **A mirror you can't see** isn't updated: another tab in front of it, its window minimized, fully covered or on another desktop, or (in Chrome and browsers built on it) the screen asleep. When you see it again it catches up, usually within a second.
 - **Closing the tab** closes the connection, and the helper stops right away. If a refresh is halfway through, its remaining Paper calls are refused.
 - If the browser crashes or the computer sleeps, the operating system closes the connection, with the same result.
-- A paused session resumes automatically the next time you open the page.
+- A paused session resumes automatically the next time you open the page, if you had closed every mirror tab.
 
-An idle helper with no tabs open makes **no Paper calls at all**.
+An idle helper, with no mirror tab in sight, makes **no Paper calls at all**.
+
+While the mirror is on, Paper shows a robot next to your avatar. That's Paper Mirror reading your frame, and it never changes your design. When you pause the mirror, close it or can't see it, it takes its marks off your file and ends its connection to Paper, and the robot goes. [More about the robot](troubleshooting.md#paper-shows-a-robot-next-to-your-avatar)
 
 ### What it reads, and what it costs
 
@@ -107,12 +110,30 @@ Paper counts MCP tool calls against a weekly allowance (about 100 on the free pl
 | Call | Counted? | Why the mirror uses it |
 |---|---|---|
 | `get_basic_info` | No | Frame sizes, layer counts and design tokens. Polled every 2.5 s (faster right after an edit) to notice changes. |
-| `finish_working_on_nodes` | No | Clears Paper's "agent is working on this" outline right after each counted read |
-| `get_selection` | Yes | Which frame you have selected: when a tab opens, when you come back to the tab, on <kbd>R</kbd>, and every second in Live |
-| `get_jsx` | Yes | The frame itself, only when there's something new to show |
+| `finish_working_on_nodes` | No | Takes Paper's "agent is working" dots off a frame you've left, and off the whole file when the mirror stops reading |
+| `get_selection` | Yes | Which frame you have selected: when a tab opens, when you come back to the tab, on <kbd>R</kbd>, every second in Live, and every few seconds in Saver on Paper Pro |
+| `get_jsx` | Yes | The frame itself, when there may be something new to show. In Live, and in Saver on Paper Pro, also the layer you have selected, on its own. |
 | `get_screenshot` | Yes | Only for layers the preview can't draw (at most 4 per frame, reused until they change), or a frame it can't rebuild |
+| The list of Paper's tools | No | When it connects, to notice that a Paper update changed something the mirror uses. It says so in the log and in `npx pmirror doctor`. |
 
-**Saver** (default) spends a counted call only when a free check sees an edit settle, when you come back to the tab, or when you press <kbd>R</kbd>. Idle costs nothing. On Paper Pro (assumed once the mirror's own count passes 100 calls in 7 days without Paper refusing one, and dropped as soon as Paper reports the limit), Saver also reads the selection while a mirror tab is on screen: every 3 seconds, slowing to 10 and 30 seconds while it doesn't change. **Live** follows the selection every second and re-reads the frame every 2–30 seconds, depending on how recently it changed. It slows down when the tab is hidden. In both modes, the mirror pauses by itself after 5 minutes with no change in Paper, no frame switch and no click or key press on the mirror (including inside the preview): no Paper calls at all, free or counted, until a click or key press on the mirror resumes it. When Paper quits or has no file open, the preview goes back to "Select a frame in Paper" at the next free check. If Paper reports the weekly limit, the helper switches to Saver and stops spending calls until you refresh or about 30 minutes pass.
+**Saver** (default) spends a counted call only when it's likely to show something new. Idle costs nothing. It reads the frame:
+
+- **when a free check sees an edit,** once it settles. That's an edit that changes a frame's size, its number of layers or a design token. Nothing Paper gives for free changes with a colour or a text.
+- **when you rest your pointer on the mirror** while another app is in front (0.4 seconds, so crossing it doesn't count). Browsers in the background still hear the pointer come and go, except Safari.
+- **when an agent marks a comment as done.**
+- **when you come back to the tab, or press <kbd>R</kbd>,** after reading the selection.
+
+**Saver on Paper Pro** also reads what you have selected while a mirror tab is on screen, the same way Live does (below): every 3 seconds while you work in Paper, every 5 when nothing has happened for 30 seconds, and every 30 while the mirror is the window you're in. 8 seconds after you last selected or edited something, it reads the whole frame once, for a layer you edited and left between two checks. It also does that every 30 seconds, for anything it can't notice, like a new colour by someone else in the file. Pro is assumed once the mirror's own count passes 100 calls in 7 days without Paper refusing one, and dropped as soon as Paper reports the limit.
+
+**Live** follows the selection every second, and reads what you have selected every 2 to 3 seconds:
+
+- **A layer in the frame:** only that layer, which the helper puts into the frame it already has. An edit shows within about 2 seconds, however long nothing had changed. 5 seconds after the last edit, it reads the whole frame once, for anything the edit moved elsewhere.
+- **The frame itself:** the whole frame.
+- **More than three layers, or one that can't be read on its own:** the whole frame, every 2 to 5 seconds.
+
+Edits to anything else (someone else in the file, or an agent) show within about 3 seconds when they change a frame's size, its number of layers or a design token, which the free check sees. Colours and text don't, so for those the whole frame is also read every 2 seconds, slowing to 30 while nothing changes. While an agent works on your comments, that stays at 4 seconds or less. Live slows down when Paper takes long to answer.
+
+In both modes, the mirror pauses by itself after 5 minutes with no change in Paper, no frame switch, no other layer selected there (while it follows your selection) and nobody using the mirror (clicks, keys, scrolling, or the pointer moving over it while it's the window you're in, also inside the preview). Then it makes no Paper calls at all, free or counted, until you use it again or come back to it: its tab shows again, its window comes to the front, you rest the pointer on it, or you open another mirror tab. A pause of your own only ends when you end it. When Paper quits or has no file open, the preview goes back to "Select a frame in Paper" at the next free check. If Paper reports the weekly limit, the helper switches to Saver and stops spending calls until you refresh or about 30 minutes pass.
 
 ### Which frame is shown
 
@@ -136,10 +157,12 @@ Paper exports the frame as JSX, a React-style markup with inline styles. The hel
 3. Event handlers (`onClick` and friends) and React escape hatches are removed. Only literal values survive, never expressions like `{someVariable}`.
 4. Images are kept only if they come from Paper's own file storage (`app.paper.design/file-assets/`), Paper's shader images (`shaders.paper.design`, for shaders only), or are inline `data:image` images. Links are kept only for in-document SVG references (`#gradient`).
 5. Your file's design tokens become CSS variables, so `var(--color-text)` works.
-6. Paper shaders become placeholders with their settings as plain data. The page fills them with Paper's own open-source shader package (`@paper-design/shaders-react`), shipped with your site as `/shader-runtime.js`. Layers the preview can't draw are replaced by Paper's screenshot of them.
+6. Paper shaders become placeholders with their settings as plain data. The page fills them with Paper's own open-source shader package (`@paper-design/shaders-react`), shipped with your site as `/shader-runtime.js`. Layers the preview can't draw are replaced by Paper's screenshot of them. If Paper can't give one, the layer keeps its place and shows what's inside it.
 7. Fonts the frame uses are loaded the way Paper finds them: fonts installed on your computer come from the helper, and the rest from [Bunny Fonts](https://fonts.bunny.net) (the Google Fonts catalogue, without visitor logging).
-8. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images and fonts, and no scripts except one small script of Paper Mirror's own (shortcuts, scroll position and comment pins) and, for frames with shaders, the shader runtime. Each is allowed by its exact hash.
+8. The result is wrapped in a page with a strict [Content Security Policy](https://developer.mozilla.org/docs/Web/HTTP/CSP): no network requests except those images and fonts, and no scripts except one script of Paper Mirror's own (fitting the window, shortcuts, scroll position, comment pins and showing edits) and, for frames with shaders, the shader runtime. Each is allowed by its exact hash.
 9. The page is shown in a **sandboxed iframe**, which can't reach the mirror page, your cookies, or the helper.
+
+**When you edit the frame,** only the layers that are different change, in the preview that's already on screen. Nothing reloads or goes blank, shaders run on, and you stay where you scrolled, also inside the frame. New pictures and fonts are loaded first, for up to a second, so the change shows in one go. The same goes for another frame you select.
 
 ### Adapting to the window
 
@@ -147,23 +170,51 @@ Paper frames have a fixed width. The renderer looks at how each one is built, an
 
 | The frame | What the mirror does |
 |---|---|
-| Auto layout at the top: a column where no layer has a fixed width, or a row where at least one layer fills the space (or the widths add up to it exactly) | Fills the window, wider or narrower than the design |
-| No auto layout, but made of full-width layers (a header, a body) | The same |
-| A desktop app layout: one main area that fills, and 1 to 3 sidebars (120px to half the frame), with or without a title bar above | Fills the window. Below a set width, everything stacks with the main content first. |
-| Anything else (a fixed layout) | Stays at its design size, centered |
+| Auto layout at the top, with something in it that fills | Fills the window, wider or narrower than the design |
+| Auto layout where nothing fills: a login card in the middle, a phone screen drawn at fixed sizes | Adapts to a narrower window. In a wider one it stays as wide as it is, centered. |
+| No auto layout, but made of full-width or centered layers (a header, a body, a dialog) | Fills the window |
+| A desktop app layout: one main area that fills, and 1 to 3 sidebars (120px to half the frame), with or without a title bar above | Fills the window. When the main area would get narrower than 360px (and always below 640), everything stacks, with the main content first. |
+| Placed by hand: no auto layout, or three or more layers in the frame itself at positions of their own (a fixed layout) | At its design size, centered. In a narrower window, all of it is drawn smaller, so nothing is cut off. |
 | A frame inside another frame that's under 320px wide or tall (a card, a button) | Always at its real size, centered |
 
 In frames that adapt:
 
 - **Wider than the design,** fills stretch. Text, images and layers with a fixed width keep their real size.
-- **Layers drawn at exactly the size of the space around them** (a 1212px panel in 1212px, four 295px cards in 1180px) count as filling it, so they stretch and shrink too. Layers placed by hand inside them, like a chart's line and labels, keep their place in proportion. Next to something at least twice as wide, layers up to 280px (sidebars) keep their width.
-- **Narrower than the design,** things give way the way a developer would build them: side padding of 48px or more scales down, fixed-width layers of 160px or more can shrink, full-width bars follow the window, rows of three or more filling items wrap, and layers that hug their content (like a button) never shrink, so labels aren't clipped.
-- **In app layouts,** columns reach the bottom of a window taller than the design.
-- **At the design width,** nothing changes.
+- **Layers drawn at exactly the size of the space around them** (a 1212px panel in 1212px, four 295px cards in 1180px) count as filling it, so they stretch and shrink too. Layers placed by hand inside them, like a chart's line and labels, keep their place in proportion, and the space next to a chart for its axis labels keeps its size. Next to something at least twice as wide, layers up to 280px (sidebars) keep their width.
+- **Narrower than the design,** things give way the way a developer would build them ([below](#narrower-than-the-design)).
+- **One or two layers placed by hand in the frame itself** (a glow, a chat button) keep their size, and their place in proportion. Within 48px of an edge, they stay that close to it.
+- **Taller than the design,** screens are as high as the window ([below](#taller-than-the-design)).
+- **At the design size,** nothing changes.
 
-**Show at 1440 px** (the arrows in the toolbar, or <kbd>F</kbd>; the label has the frame's own width) shows a frame that adapts at its exact design width, unscaled: centered in wider windows, scrolling sideways in narrower ones. Each browser remembers the choice. Frames that can't adapt don't have the button.
+#### Narrower than the design
 
-**The ⓘ** at the toolbar's left end appears when the frame has a fixed layout, when three or more layers in it sit at fixed positions (the rest of the frame still adapts), or when the frame is wider than the window. Its tip says what to change in Paper.
+Side padding of 48px or more scales down, fixed-width layers of 160px or more can shrink, and full-width bars follow the window. What's in the middle of the frame keeps 16px at both sides, and a minimum width set on the frame is kept. For the rest, the preview looks at the frame at its design width first (what's on one line, what's a table, what fits where), then makes it work at this one:
+
+- **Words never break,** except addresses, keys and the like (over 24 characters). Chinese, Japanese, Korean and Thai wrap as they normally do.
+- **Short text stays on one line:** labels up to 160px wide, and whatever is in a row that's one line high. If there isn't room, it ends in "…". Other text wraps.
+- **Cards, tabs and tags go under each other** when what's in them has no room side by side any more. Cards of the same size make an even grid (4, then 2 and 2, then 1 each). Lines between them go away at the end of a row.
+- **Panels as high as the screen** (sidebars, a list next to its details, a form next to a picture) go under each other when the main one, the one that fills, would get narrower than 360px. The main one comes first and takes what's left of the screen. The others are as high as what's in them, and a picture keeps its proportions. An icon rail (under 120px wide) stays at the side.
+- **Tables keep their columns:** three or more rows with the same columns.
+- **Fixed heights grow** when what's in them needs more lines.
+- **Headings from 32px** get smaller, down to 26px, when their longest word doesn't fit.
+- **What still doesn't fit,** like a wide table on a phone, makes the whole frame draw smaller, so nothing is cut off and you never scroll sideways. So does a picture placed by hand that would end up on top of a text.
+
+#### Taller than the design
+
+A frame of 500px or higher counts as a screen, and is at least as high as the window. The extra height goes where a developer would put it. Text, rows and cards keep their size and place:
+
+- **What reaches the bottom of the design reaches the bottom of the window:** sidebars, columns, and the main panel, also under tabs or a title bar. One that ends just above it (up to 48px) stays that far from it.
+- **What's in the middle stays in the middle:** a login card, a dialog.
+- **What's at the bottom stays there:** footers, a chat box, a toolbar over a canvas.
+- **Layers placed by hand over the full height stretch:** a backdrop, a drawer. One or two that sit near the bottom keep their distance to it.
+
+Charts and other drawings, and cards among others, stay as they are. So do frames lower than 500px (a nav bar, a banner), pages that are only as high as what's in them (an app layout like that does fill the window), frames placed by hand, and frames inside another frame that show at their real size. A phone screen that stays narrow in a wide window keeps its height there too, and fills a phone.
+
+This also works with <kbd>F</kbd> on, which is only about the width. In a window that's lower than the design, you scroll.
+
+**Show at 1440 px** (the arrows in the toolbar, or <kbd>F</kbd>; the tip has the frame's own width, and the window's next to it) shows the frame at its exact design width, unscaled: centered in wider windows, scrolling sideways in narrower ones. Each frame has its own setting, which your browser remembers for the last 200 frames you turned it on for. Other frames fit the window. The button is hidden when there's nothing to switch: for a small frame inside a frame, and for a frame that doesn't get wider than its design, in a window that has room for it.
+
+**The ⓘ** at the toolbar's left end appears when the frame has a fixed layout (everything in it is placed by hand), when three or more layers in it sit at fixed positions (the rest of the frame still adapts), or when the frame is wider than the window. Its tip says what to change in Paper.
 
 This is a best guess from the layout, not a full responsive design. Check important screens on a real device.
 
@@ -197,7 +248,7 @@ The npm package is the same single file, `bridge.mjs`, with no dependencies.
 - `npx pmirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command. It opens the page once the new helper answers, since the login item first gets the newest version from npm.
 - `npx pmirror` runs it in the terminal instead, with no site, until the terminal closes. It answers only its own page at `localhost:47831` and opens that page in your browser.
 - `npx pmirror uninstall` runs the folder's uninstaller.
-- `npx pmirror doctor` checks Node.js, Paper Desktop (with one free call), the helper on its port, the login item and the newest version, and explains each problem. It changes nothing.
+- `npx pmirror doctor` checks Node.js, Paper Desktop (with free calls, including whether it still accepts everything the mirror asks for), the helper on its port, the login item and the newest version, and explains each problem. It changes nothing.
 - An older Node.js than 20 gets a clear message and exits, before anything else runs.
 
 ### The one-line scripts
@@ -254,7 +305,7 @@ Only one helper can use port 47831.
 ## Limits
 
 - **Fonts:** fonts installed on the computer running the helper (including custom and paid fonts) and fonts from the Google Fonts catalogue are loaded, like in Paper. Bunny only has weights in hundreds, so an in-between weight such as 450 of a Google font shows as the nearest one. Font collections (`.ttc`) can't be loaded by browsers; system fonts in them still show by name on the same computer. A font that is neither installed nor in the catalogue shows in Inter instead.
-- **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver, colour-only edits show when you come back to the tab or press <kbd>R</kbd>.
+- **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver on the free plan, colour and text-only edits show when you rest your pointer on the mirror, come back to it or press <kbd>R</kbd>.
 - **Screenshots:** layers shown as screenshots are images (not selectable text), and Paper can only capture frames on the page that's open in Paper.
 - **Frame size:** Paper exports over 4 MB are refused.
 - **One site per helper:** a helper only answers the site it was installed for (or, from npm, only its own `localhost` page). Several people can each install a helper for the same site on their own computers.

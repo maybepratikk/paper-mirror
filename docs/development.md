@@ -70,6 +70,8 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   service.mjs           local HTTP server, origin checks, event stream, and the comments, Autopilot and agents routes
   watcher.mjs           decides when to read Paper (Saver and Live modes), only while a viewer is connected
   paper.mjs             Paper MCP client (the paper mcp relay, or HTTP), free vs counted calls
+  paper-tools.mjs       every request the mirror makes to Paper, and noticing that Paper changed
+  frame-code.mjs        the frame's JSX, to put one edited layer into it (Live)
   store.mjs             call counter, settings and comments in ~/.paper-mirror (never a frame)
   comments.mjs          comments for the agent: checking, sending, waiting, resolving
   mcp.mjs               pmirror mcp: the MCP server agents start, over stdio, written without an SDK
@@ -77,6 +79,8 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   autopilot.mjs         runs Claude Code in the background when comments are sent
   doctor.mjs            npx pmirror doctor: checks everything and says what to fix
   render.mjs            JSX → sanitized static HTML, how frames adapt, and the preview's own script
+  frame-narrow.mjs      the part of that script that fits a frame into a window narrower than its design
+  frame-update.mjs      the part of that script that puts an edit into the preview on screen
   fonts.mjs             installed fonts: reads font folders, picks faces, serves them to the preview
   update.mjs            downloads a new helper from the site or npm, with progress
   install.mjs           LaunchAgent / scheduled task / Startup shortcut, launchers, uninstallers
@@ -89,6 +93,7 @@ web/                    the site's pages
   src/app.js            mirror page logic: find helper, stream, toolbar, comments, agents (phone sharing behind PHONE_PREVIEW)
   src/toolbar.js        draggable toolbar
   src/popover.js        menus and tips, placed and animated with UI SDK
+  src/fit-memory.js     which frames are shown at their design width (F), kept in the browser
   src/morph.js          the liquid morph between a comment's box and its pin
   src/frame-runtime.js  inlines the shader runtime into the sandboxed preview
   src/shader-props.js   turns shader settings into props, including images for image shaders
@@ -122,7 +127,8 @@ Releases publish themselves from GitHub Actions (`.github/workflows/publish.yml`
 
 1. Raise `"version"` in the root `package.json` (npm never accepts the same version twice) and `package-lock.json`.
 2. Add an entry at the top of `CHANGELOG.md`: `## 0.6.4 · 1 December 2026`, then bullets. Keep the **first** bullet short (under about 100 characters): its first sentence is the "What's new" line in installed helpers' update tip, and a longer one is cut off. A test fails if the current version has no entry.
-3. Push to `main`. The workflow runs the tests, builds, and publishes `web/dist/npm` if npm doesn't have that version yet. `npm view pmirror version` shows when it's live.
+3. Put the same changes in "What's new" in `README.md`, in a few lines.
+4. Push to `main`. The workflow runs the tests, builds, and publishes `web/dist/npm` if npm doesn't have that version yet. `npm view pmirror version` shows when it's live.
 
 npm trusts the workflow directly (trusted publishing), so no token is stored. Set it up once on npmjs.com: **pmirror → Settings → Trusted Publisher → GitHub Actions**, repository `maybepratikk/paper-mirror`, workflow `publish.yml`.
 
@@ -150,11 +156,18 @@ npm run test:watch
 |---|---|
 | `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell |
 | `tests/frame-fit.test.ts` | Which frames adapt to the window, and what the ⓘ flags |
+| `tests/frame-narrow.test.ts` | Windows narrower than the design, in a real Chrome: no broken words, no text over other text, no scrolling sideways, apps opening with their main panel, fixed widths adapting, frames placed by hand drawn as wide as the window, nothing changed at the design width, the same after an edit as when opened |
+| `tests/frame-tall.test.ts` | Windows taller than the design, in a real Chrome: panels down to the bottom, the middle in the middle, footers at the bottom, what's placed by hand, and what stays as it is |
+| `tests/vectors.test.ts` | Arrowheads, filters and other vector parts, what's left out of them, elements that only add meaning |
+| `tests/frame-update.test.ts` | An edit changes only the layers that are different, waits for fonts but not long, and every preview has the same rules |
 | `tests/shaders-fallback.test.ts` | Shaders in the preview, image shaders, the screenshot fallback, Paper-only image hosts |
 | `tests/fonts.test.ts` | Web fonts from Bunny and the frame's font policy |
 | `tests/local-fonts.test.ts` | Reading installed fonts, picking faces, and the font route |
-| `tests/watcher.test.ts` | Counted calls per action in Saver and Live, pausing after 5 idle minutes and resuming, edit settling, hidden tabs, the weekly limit, which frame stays selected |
+| `tests/watcher.test.ts` | Counted calls per action in Saver and Live, pausing after 5 idle minutes, every way of coming back to it and what that costs, edit settling, reading nothing while you can't see the mirror, the weekly limit, which frame stays selected, when the robot and dots in Paper stay and go |
+| `tests/live.test.ts` | Live, and Saver on Paper Pro: how soon edits show for a selected layer, a selected frame and everything else, and how many calls that takes |
+| `tests/frame-code.test.ts` | Putting one layer into a frame gives exactly what reading the whole frame gives |
 | `tests/paper-stdio.test.ts` | Talking to Paper through the `paper mcp` relay, and noticing Paper closing |
+| `tests/paper-tools.test.ts` | Every request fits what Paper accepts, noticing that Paper changed, asking for pictures sparingly |
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, the page opening from links, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/store.test.ts` | The helper's data folder never keeps a design |
 | `tests/comments.test.ts` | Comments from draft to resolved, their routes and origin checks, the MCP server, Autopilot runs, finding and connecting agents |
@@ -165,18 +178,42 @@ npm run test:watch
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
 | `tests/install.test.ts` | LaunchAgent files (`plutil -lint`), quoting, Windows scripts, fake `launchctl` |
 
-The tests never talk to real Paper, never register login items, and never touch real Redis.
+The tests never talk to real Paper, never register login items, and never touch real Redis. Their fake Paper (`tests/fake-paper.ts`) refuses what the real one refuses, from a copy of its tools in `tests/fixtures/paper-tools.json`.
+
+Layout needs a real browser, so `tests/frame-narrow.test.ts` and `tests/frame-tall.test.ts` start Chrome without a window (`tests/browser.ts`). They're skipped when Chrome isn't installed. Set `CHROME_PATH` if it's somewhere else.
+
+### Checking against the real Paper
+
+Paper Desktop updates itself, and its tools change with it. Version 0.5.19, for example, started requiring a `fileId` for pictures and for `finish_working_on_nodes`, and refused the mirror's requests without one. So before each release, select a frame in Paper and run:
+
+```bash
+npm run check:paper
+```
+
+It makes every request the mirror makes, through the same client (3 counted calls, nothing in the design changes), and fails if Paper refuses one. If it says Paper's tools differ from the tests' copy, run `npm run check:paper -- --record` and then the tests.
 
 ## Manual test checklist
 
 Run this before a release, on real Paper frames, and check the published version again afterwards. Note which of these you could check.
+
+**Paper**
+- [ ] `npm run check:paper` passes with a frame selected
+- [ ] In Live, the robot next to your avatar in Paper stays while you work and switch frames, without blinking, and the dots are only on the frame you're on
+- [ ] It goes within 2 seconds of pausing the mirror, switching to another browser tab, closing the last mirror tab or stopping the helper, and doesn't blink when you reload the tab
+- [ ] The dots by the frame's name go with it, also when Paper's window was covered or on another desktop at that moment
+- [ ] After it paused by itself (start the helper with `PAPER_MIRROR_IDLE_PAUSE_MS=20000`), it goes on when you go back to its tab, when you switch to its window, when you move the pointer over it, and when you rest the pointer on it with Paper in front. Moving to the play button and clicking it leaves it playing. A pause of your own stays through all of that.
 
 **Desktop**
 - [ ] The setup page appears when the helper isn't running, and connects on its own after starting it
 - [ ] "Just this time" and "Install once" on Mac
 - [ ] "Just this time" and "Install once" on Windows, including the Startup-folder fallback
 - [ ] The preview follows edits. Selecting a layer inside the frame keeps it. A different frame switches.
-- [ ] The arrows and <kbd>F</kbd> on frames of different kinds (an app with a sidebar or icon rail, a page, a frame with a chart), narrower and wider than the design
+- [ ] Nothing goes blank or jumps when a colour, a text, a size or a font changes, when layers come and go, or when you switch frames. Scrolling stays, also inside the frame.
+- [ ] In Saver with Paper in front and the mirror beside it: change a colour, then rest the pointer on the mirror without clicking. It shows within a second (free plan), or by itself within 5 seconds (Paper Pro).
+- [ ] In Live, leave a text selected for a minute, then change its colour: it shows within about 2 seconds. The same with the frame selected and its background.
+- [ ] The arrows and <kbd>F</kbd> on frames of different kinds (an app with a sidebar or icon rail, a page, a frame with a chart), narrower and wider than the design, and remembered for each frame. The tip has the window's width, also while you change it.
+- [ ] Drag the window from the design width down to about 350 and back: no broken words, nothing over anything else, no sideways scrolling, and the design is back exactly at the end. An app starts with its main panel, and its sidebar comes right after it. The same with an edit in Paper while it's narrow.
+- [ ] Make the window taller than the design and lower again: an app's panels and sidebar reach the bottom, what's in them stays in place, and a login card stays in the middle.
 - [ ] Comments: place, edit, delete, send; the pins follow the layout and disappear when resolved
 - [ ] Autopilot, and each agent you can: connect, wait, send, resolve, disconnect
 - [ ] Pause and Resume (button and <kbd>Space</kbd>, including with focus inside the preview)
@@ -199,7 +236,7 @@ Run this before a release, on real Paper frames, and check the published version
 | `GET /status` | `{ app, version, allowed }` (`allowed` refers to the calling origin). Without an Origin header it also returns `sites` and `viewers`. |
 | `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, autoPaused, follows, mode, notice, frames, target, updatedAt, usage, update, autopilot, agents }`, `frame` `{ etag, html }`, `comments` `{ fileId, comments }`, `autopilot`, `agents`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `unavailable`, `limit`, `other-file`. |
 | `POST /control/pause`, `resume`, `refresh` | The `state` object |
-| `POST /control/activity` | A click or key press on the mirror; keeps it from pausing (sent at most every 15 s) |
+| `POST /control/activity` | You're using the mirror; keeps it from pausing (sent at most every 15 s). After it paused itself, the page sends `resume` instead. |
 | `POST /control/update` | Restarts an installed helper into the new version the toolbar offers (404 unless one is offered and a launcher can restart it) |
 | `POST /control/mode?m=saver\|live`, `POST /control/frame?id=NODE`, `POST /control/view?c=ID&visible=1&returned=1` | The `state` object |
 | `GET /comments?file=ID`, `PUT` `{ comment }`, `DELETE …&id=ID` | `{ comments }`: the file's list. One comment at a time, so tabs never overwrite each other. |
@@ -215,7 +252,8 @@ Run this before a release, on real Paper frames, and check the published version
 - **Shaders.** Paper exports shader layers as components from `@paper-design/shaders-react` (Apache-2.0, pinned to the version Paper uses). The renderer turns each into a `div[data-mirror-shader]` with its props as JSON and adds `<script src="/shader-runtime.js" data-mirror-runtime>`. The page (`web/src/frame-runtime.js`) fetches the runtime once and inlines it, because Chrome won't let the sandboxed, origin-less preview frame load scripts from `localhost`. The frame CSP and both page CSPs allow the runtime by its SHA-256 hash. The page also adds the hash of the runtime it inlines to the frame's CSP, so shaders keep working while an installed helper is still on an older deploy. Until it starts, or without WebGL, each shader shows its base colour. With reduced motion, shaders show their still frame.
 - **Image shaders** (Liquid Metal, Gem Smoke, Heatmap, Image Dithering, Paper Texture, Fluted Glass, Water, Halftone, Lens Distortion) need two things in the preview. Their images load with CORS: Paper's shader code decides that by comparing with `location.origin`, which is `"null"` in the sandboxed frame, so `web/src/shader-props.js` passes it an `<img crossorigin="anonymous">` instead of the URL. And `img-src` allows `blob:`, because Liquid Metal, Gem Smoke and Heatmap prepare their image into a blob URL first.
 - **After changing the helper**, restart an installed one so it downloads the new `bridge.mjs` (`launchctl kickstart -k gui/$(id -u)/app.papermirror.helper` on a Mac). Otherwise it keeps running the old build for up to 2 minutes, and longer while a preview tab stays open and in front.
-- **Layers the preview can't draw** (anything that isn't HTML, allowed SVG or a known shader) are replaced by Paper's own screenshot of that layer (`get_screenshot`, 1 counted call each, at most 4 per frame). Screenshots are reused until that layer's JSX changes.
+- **Vectors** are drawn from a list of SVG elements in `render.mjs`, with everything that only draws: markers, filters, masks, patterns, text on a path. Nothing else ever goes inside an `<svg>`: an HTML element there makes the browser close the drawing at that point.
+- **Layers the preview can't draw** (unknown elements, more than 12 shaders, or a shader that's newer than the package the preview ships) are replaced by Paper's own picture of that layer (`get_screenshot`, 1 counted call each, at most 4 per frame). Pictures are reused until that layer's JSX changes. The picture is cut out of the canvas at 2x: what's behind the layer, its padding, border, opacity and rotation are already in it, and its shadow isn't, so the preview only keeps the layer's place, size, corners and shadow. If Paper can't give one, the layer keeps its place and shows what's inside it, the log says why, and the helper asks again after 5 minutes, or when you press <kbd>R</kbd>.
 - **Frames that can't be rebuilt at all** are shown as one screenshot of the whole frame.
 
 ### Fonts
@@ -227,23 +265,73 @@ The renderer collects each font family, weight and italic the frame uses (includ
 
 **Fallback:** every design font that isn't a system font gets `"Inter"` inserted right after it in its stack, and Inter is loaded (installed copy first, else Bunny) at the weights of design fonts that aren't installed. A font that's neither installed nor on Bunny then shows in Inter, not the browser's default serif. Family names may use any letters (like Söhne); only plain-letter names are requested from Bunny.
 
-System and generic fonts aren't loaded. The frame CSP allows exactly the font sources it uses; both page CSPs allow `fonts.bunny.net` and the helper for fonts. It costs no Paper calls.
+System and generic fonts aren't loaded. The frame CSP and both page CSPs allow `fonts.bunny.net` and the helper for fonts; a frame only asks for the ones it uses. The Bunny stylesheet comes after the frame, so a slow answer doesn't hold it up. It costs no Paper calls.
+
+### Narrow windows
+
+Paper's export has exact sizes and `overflow-wrap: anywhere`, and says nothing about what should happen with less room. CSS alone can't decide that either: whether a label may wrap depends on its row, and whether cards fit next to each other depends on what's in them. So the preview's own script (`bridge/frame-narrow.mjs`) does it, only below the frame's design width:
+
+1. `look` measures every layer at the design width. `needs` works out the least width each can have, and the width it still looks right at.
+2. `adapt` lays the frame out at the window's width, from the outside in: rows without room fold (`divide` picks the lines, `share` the widths) and panels as high as the screen pile up (`pile`, and `settle` for their heights), then headings, then heights. It returns how much wider the frame should have been.
+3. If that's more than nothing, it tries again that much wider, and the result is drawn smaller to fit.
+
+What's placed by hand in the frame itself isn't part of that layout. `render.mjs` (`keep`) gives it its place in proportion, and when `covers` sees it land on a text that it wasn't on before, the frame is laid out wider again. A frame with nothing but such layers isn't laid out at all, only drawn smaller. `canReflow` and `goesWider` in `render.mjs` decide which is which.
+
+It runs before the frame is drawn, so nothing jumps: at first, after a resize or an edit, and when fonts have come in. On the biggest frames tried (about 340 layers) that takes 10 to 15 ms. All its changes are inline `!important` styles that it remembers and takes back (`reset`), and a comment sends a layer's HTML without them (`plain`). If anything in it fails, the preview shows the frame without it.
+
+Whatever you change there, **at the design width nothing may change**. The tests compare every layer.
+
+### Tall windows
+
+This one is in the CSS. `renderTree` makes the frame at least `100vh` high (one that hugs what's in it only when it's an app layout), and `planFill` in `render.mjs` passes the extra height on, from the outside in: `down` for what's in the flow (a layer as high as its row, one that grows, or the panel that takes up most of a column where nothing grows), `placed` for what's placed by hand. Each rule keeps the design's height as the least, so **at the design height nothing may change** either. A layer that gets no rule ends it there. One that ends a little above the bottom (`endsAbove`) gets that space as a margin, marked with `data-mirror-short` so `frame-narrow.mjs` can drop it when panels pile up.
+
+In a window that's narrower too, `frame-narrow.mjs` measures the frame at its design height and goes on from these rules.
+
+`follows` has the layers that follow the window's width. The ⓘ looks at those only: a layer that just gets higher is still fixed in width.
+
+### Showing edits
+
+Every edit arrives as a whole new preview. Loading it into the iframe again would blank it for a moment, fetch its fonts again (a sandboxed frame has no cache to share) and restart its shaders and scrolling. So the page (`showFrame` in `web/src/app.js`) sends it to the preview that's on screen, and the preview's own script (`bridge/frame-update.mjs`) changes what's different:
+
+- Layers are matched by their Paper id, anything else by its place. What a shader draws is left to the shader (`web/src/shader-runtime.js`), which takes over new settings.
+- New pictures and fonts are loaded first, for at most a second. A font that the frame on screen uses too isn't waited for. A newer edit takes the place of one that's still waiting, without starting that second again.
+- Only the sheets marked `data-mirror-style` and `data-mirror-fonts` are replaced. Paper's shaders add a sheet of their own, and draw at the wrong scale without it.
+- The page sends the shaders' script along with a frame's first shader.
+- The script is a string in the source, because the pages allow it by its hash: the same text has to come out of the build and the helper. `mirrorupdate` tells the rest of the preview's script (Fit, comment pins, the ⓘ) that something changed.
+
+**A preview's CSP and scripts can't change once it's loaded,** so `render.mjs` gives every frame the same ones, whatever it uses. Keep it that way, or switching between frames loads a new preview each time. That happens only for the first frame and after a helper update: the new one loads out of sight (`loadFrame`), and takes over when it's drawn and its fonts are there, or after 1.5 seconds. It's also what the page does when the preview doesn't answer within 3 seconds, and for a helper whose script the page doesn't know (a Vercel site that's newer than the installed helper).
 
 ### Paper's agent indicators
 
-Every counted read makes Paper mark the nodes as being worked on by an agent (an outline and name tag, also shown to collaborators) and play a short reveal shimmer. The helper calls the free `finish_working_on_nodes` after each counted read to clear the marker right away. The shimmer itself can only be turned off in Paper, with **Reduce agent animations** (next to Layout guides and Multiplayer cursors in Paper's menus).
+Every counted read makes Paper mark the nodes as being worked on by an agent (dots next to the frame's name and a robot next to your avatar, also shown to collaborators) and play a 1.5-second highlight. There's no way to read without it. A mark lasts 40 seconds.
+
+- **The robot stays while the mirror follows you.** Clearing the marks after each read (`finish_working_on_nodes`) makes it blink every second in Live, which is worse than a robot that stays.
+- **It goes when the mirror stops reading.** Paper drops an agent's marks as soon as its connection ends, so the watcher ends it when you pause, when the mirror pauses by itself, 0.3 seconds after you can't see it any more, 2 seconds after the last tab closes (so a reload doesn't blink) and when the helper stops. Coming back costs little: connecting takes about 25 ms. It waits for a read that's still running: Paper marks that one even if the connection is gone, and then the robot stays for 40 seconds. The client closes the relay's input instead of killing it, so the relay can say goodbye.
+- **The dots are only on the frame you're on.** When you select another one, the watcher takes them off the ones before with the free `finish_working_on_nodes` and that frame's id. That clears only the helper's own marks, never another agent's.
+- **The dots are gone before it leaves.** Paper draws them on its canvas and fades them out over 400 ms, but it doesn't draw while its window is out of sight. Taking them off then leaves them on the canvas, standing still, until something redraws it, and that looks like an agent at work. Paper does draw while it's answering, so `#unmark` repeats the free `finish_working_on_nodes` until they've faded.
+- **Never name a file you've left.** A call with a `fileId` opens that file in a tab if it was closed. So marks are only taken off in the file that's in front. In any other they go by themselves after 40 seconds at most.
+- **The highlight** greys out what's read for a moment, and can only be turned off in Paper, with **Reduce agent animations** (next to Layout guides and Multiplayer cursors in Paper's menus). In Live, reading the selection already does it every second to what's selected (every 3 to 5 in Saver on Paper Pro). So the watcher reads what's selected right after that, when it's greyed out anyway, and everything else as little as it can.
+
+To check this with Paper on another Space or behind other windows, keep a free request running: Paper stops painting a window you can't see, so a capture of it can show a robot that's already gone.
 
 ### Paper's weekly allowance
 
-Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_basic_info`, `get_guide` and `finish_working_on_nodes` are not counted, so the helper polls `get_basic_info` to notice edits and spends counted calls (`get_selection`, `get_jsx`) only when needed:
+Paper counts MCP tool calls per week (100 on the free plan, 1M on Pro). `get_basic_info`, `get_guide` and `finish_working_on_nodes` are not counted, so the helper polls `get_basic_info` to notice edits and spends counted calls (`get_selection`, `get_jsx`) only when needed, and none of them while you can't see a mirror tab:
 
 | Action | Counted calls |
 |---|---|
 | Open a tab | 2 (the selection, then the frame) |
-| Pick a frame from the toolbar's frame menu (several frames selected) | 0 if shown before and the page hasn't changed, else 1 |
+| Pick a frame from the toolbar's frame menu (several frames selected) | 0 if shown since you came back to the mirror and no edit was seen, else 1 |
 | An edit that changes size, children or tokens (Saver) | 1, after it settles |
-| Come back to the tab, press R, or resume | 1 or 2: the selection, then the frame (free if it's another frame already shown and the page hasn't changed) |
-| Live mode | selection every 1 s and the frame every 2–30 s while visible; both modes pause after 5 minutes without activity (`IDLE_PAUSE` in `watcher.mjs`) |
+| Come back to the tab | 2: the selection, then the frame, each only if it wasn't read in the last second (3 if the pointer was resting on the mirror already) |
+| Press R, or resume | 2 (none for R within a second of coming back, which reads the same) |
+| Rest the pointer on the mirror while another app is in front (`GLANCE` in `app.js`) | 1, unless the frame was read in the last second |
+| An agent resolves a comment | 1, after it settles |
+| Saver on Paper Pro, a layer or frame selected | about 26 a minute while visible, up to 45 while you work in Paper: the selection and what's selected every 5 or 3 s (`SAVER_FOLLOW` in `watcher.mjs`), and the whole frame after you've clicked around or edited, and every 30 s. About 6 while the mirror has focus. |
+| Live, a layer selected | about 75 a minute while visible: the selection every 1 s, the layer every 2 s, and the whole frame twice a minute or less while nothing changes |
+| Live, a frame selected | about 65 a minute while visible: the selection every 1 s and the frame every 2–3 s |
+| 5 minutes without activity (`IDLE_PAUSE` in `watcher.mjs`) | none: both modes pause |
+| Come back to a mirror that paused by itself | what it costs when it isn't paused: 2 for its tab or window, 1 for resting the pointer on it (2 on Paper Pro and in Live, which follow the selection) |
 
 ### Relay (`/api/relay` on your site, unused while phone preview is off)
 

@@ -49,7 +49,7 @@ Nothing goes to an agent until you send, and nothing goes to Paper Mirror, which
 
 | What | Where | How long |
 |---|---|---|
-| Toolbar position, whether you turned on the design width, and whether you've read the two-screens tip | Local storage | Until you clear site data |
+| Toolbar position, which frames you set to their design width (only the Paper file and frame ids, up to 200), and whether you've read the two-screens tip | Local storage | Until you clear site data |
 | Your own site's address, if you open a Vercel install's helper at `localhost:47831` (so it can show the right command) | Local storage | Until you clear site data, or the helper is an npm install |
 
 ### At Vercel
@@ -70,14 +70,14 @@ Paper Mirror contacts nothing else. The pages send no referrer. An agent you sen
 
 ## What the helper reads from Paper
 
-Only while a mirror tab is open and not paused, the helper reads:
+Only while you can see a mirror tab, and it isn't paused, the helper reads:
 
 - your current selection (which file and frame)
-- the selected frame's layout and content, as JSX
+- the selected frame's layout and content, as JSX (in Live, and in Saver on Paper Pro, also the selected layer's on its own)
 - your file's basic info: frame names and sizes, layer counts and design tokens, used to notice edits and to style the preview
 - a screenshot of a layer, only if the preview can't draw it (or of the whole frame, if it can't be rebuilt)
 
-It doesn't open other files or change your design; only an agent you send comments to does that. The one thing it tells Paper is to clear the "agent is working on this" outline after each read. The only design content Paper Mirror keeps on disk is the snippet saved with each comment, above.
+It doesn't open other files or change your design; only an agent you send comments to does that. The one thing it tells Paper is to take its own "agent is working" dots off a frame you've left, and off the file when it stops reading. When it connects, it also asks Paper for its list of tools, which says nothing about your designs. The only design content Paper Mirror keeps on disk is the snippet saved with each comment, above.
 
 ## Deleting everything
 
