@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChangedError, LimitError, PaperClient } from '../bridge/paper.mjs';
+import { ChangedError, LimitError, PaperClient, layerNames, shortOutline } from '../bridge/paper.mjs';
 import { describeProblem, paperProblems, readsLayers } from '../bridge/paper-tools.mjs';
 import { fakePaper, paperTools, says } from './fake-paper';
 
@@ -116,6 +116,47 @@ describe('Paper’s “agent is working” mark', () => {
     expect(fake.calls).toEqual([{ name: 'finish_working_on_nodes', args: { fileId: 'f', nodeIds: ['1-0'] } }]);
     expect(counted).toEqual([]);
     expect(problems).toEqual([]);
+  });
+});
+
+describe('the names of a frame’s layers', () => {
+  const outline = 'Frame "Home" (1-0) 390×844\n  Frame <button> "Sign "in"" (2-0) ?×40\n    Text "Label" (3-0) ?×? "Sign in (2-0) now"\n  Frame "Know more about spri…" (4-0) ?×?\n  … 3 more';
+
+  it('are asked for in one counted call, ten levels deep, and read from Paper’s outline', async () => {
+    const fake = fakePaper({ answers: { get_tree_summary: () => ({ content: [{ type: 'text', text: '{"file":{"id":"f"}}' }, { type: 'text', text: JSON.stringify({ summaries: [outline], notFound: [] }) }] }) } });
+    const { paper, problems, counted } = await client();
+    await settled();
+    expect(await paper.names('f', '1-0')).toEqual({ '1-0': 'Home', '2-0': 'Sign "in"', '3-0': 'Label', '4-0': 'Know more about spri…' });
+    expect(fake.calls).toEqual([{ name: 'get_tree_summary', args: { fileId: 'f', nodeIds: ['1-0'], depth: 10 } }]);
+    expect(counted).toEqual(['get_tree_summary']);
+    expect(problems).toEqual([]);
+  });
+
+  it('are given short to an agent making a prototype, ten screens a call', async () => {
+    const screen = (n: number) => `Frame "Screen ${n}" (${n}A-0) 390×844\n  Frame "Field" (${n}B-0) 342×44\n    Rectangle "Caret" (${n}C-0) 1×20\n    Frame "Show" (${n}D-0) 36×36\n      SVG "SVG" (${n}E-0) 18×18\n        SVGVisualElement <path> "Path" (${n}F-0) 15×10\n  Frame <button> "Primary" (${n}G-0) 342×44\n    Text "Continue" (${n}H-0) 64×20 "Continue"`;
+    const fake = fakePaper({ answers: { get_tree_summary: ({ nodeIds }) => ({ content: [{ type: 'text', text: '{"file":{"id":"f"}}' }, { type: 'text', text: JSON.stringify({ summaries: nodeIds.map((nodeId: string) => ({ nodeId, summary: screen(parseInt(nodeId)) })), notFound: [] }) }] }) } });
+    const { paper, counted } = await client();
+    await settled();
+    const ids = Array.from({ length: 12 }, (_, i) => `${i + 1}A-0`);
+    const found = await paper.outlines('f', ids);
+    expect(Object.keys(found)).toEqual(ids);
+    expect(found['3A-0']).toBe('Screen 3 3A-0 390×844\n Field 3B-0 342×44\n  Show 3D-0 36×36: icon 3E-0\n Primary 3G-0 342×44: "Continue" 3H-0');
+    expect(fake.calls.map((call) => call.args.nodeIds.length)).toEqual([10, 2]);
+    expect(counted).toEqual(['get_tree_summary', 'get_tree_summary']);
+  });
+
+  it('keep a long screen to a few thousand characters', () => {
+    const rows = Array.from({ length: 400 }, (_, i) => `  Text "Row ${i}" (${i}R-0) 300×20 "Row ${i} of a very long list"`).join('\n');
+    const short = shortOutline(`Frame "List" (1-0) 390×844\n${rows}`);
+    expect(short.length).toBeLessThan(6100);
+    expect(short.endsWith('…')).toBe(true);
+    expect(shortOutline(outline)).toBe('Home 1-0 390×844\n Sign "in" 2-0 ?×40: "Sign in (2-0) now" 3-0\n Know more about spri… 4-0 ?×?');
+  });
+
+  it('are found however Paper wraps its outline', () => {
+    expect(layerNames([{ type: 'text', text: JSON.stringify({ summary: outline }) }])['3-0']).toBe('Label');
+    expect(layerNames([{ type: 'text', text: JSON.stringify({ summaries: [{ nodeId: '1-0', summary: outline }] }) }])['2-0']).toBe('Sign "in"');
+    expect(layerNames([{ type: 'text', text: 'nothing here' }])).toEqual({});
   });
 });
 

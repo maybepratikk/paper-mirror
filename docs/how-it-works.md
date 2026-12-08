@@ -113,6 +113,7 @@ Paper counts MCP tool calls against a weekly allowance (about 100 on the free pl
 | `finish_working_on_nodes` | No | Takes Paper's "agent is working" dots off a frame you've left, and off the whole file when the mirror stops reading |
 | `get_selection` | Yes | Which frame you have selected: when a tab opens, when you come back to the tab, on <kbd>R</kbd>, every second in Live, and every few seconds in Saver on Paper Pro |
 | `get_jsx` | Yes | The frame itself, when there may be something new to show. In Live, and in Saver on Paper Pro, also the layer you have selected, on its own. |
+| `get_tree_summary` | Yes | The names of the frame's layers, for the outline while you comment: once when you start commenting on a frame, and again at most every 30 seconds when you point at a layer it has no name for |
 | `get_screenshot` | Yes | Only for layers the preview can't draw (at most 4 per frame, reused until they change), or a frame it can't rebuild |
 | The list of Paper's tools | No | When it connects, to notice that a Paper update changed something the mirror uses. It says so in the log and in `npx pmirror doctor`. |
 
@@ -229,15 +230,19 @@ flowchart LR
   H --> T
 ```
 
-1. **You comment.** The preview knows which Paper layer you clicked, because the rendered elements keep Paper's layer ids. The comment is saved by the helper, which tells every open mirror tab.
+1. **You comment.** The preview knows which Paper layer you clicked, because the rendered elements keep Paper's layer ids. The outline shows the layer's name in Paper, and <kbd>↑</kbd> moves it to the layer around it. <kbd>⇧</kbd>-click adds more layers to the comment you're writing. The comment is saved by the helper, which tells every open mirror tab.
 2. **You send.** The file's drafts become *sent*, and the helper hands them over.
-3. **An agent picks them up** through `pmirror mcp`, a small [MCP](https://modelcontextprotocol.io) server that the agent starts itself. It has three tools: `wait_for_comments`, `list_comments` and `resolve_comments`. It's a thin bridge: the helper keeps the comments, and this asks it on `127.0.0.1`.
+3. **An agent picks them up** through `pmirror mcp`, a small [MCP](https://modelcontextprotocol.io) server that the agent starts itself. It has four tools: `wait_for_comments`, `list_comments`, `resolve_comments`, which takes a short note on what the agent changed for each comment, or why it couldn't do one, and `link_screens`, for prototypes (below). It's a thin bridge: the helper keeps the comments, and this asks it on `127.0.0.1`. Until an agent has them, the Send button says **Waiting for agent**, then **Iterating**. An agent that's already waiting, or Autopilot, takes them at once. Until then, Cancel makes them drafts again.
 4. **The agent edits the design** with Paper's own MCP server. Paper Mirror never changes your design itself.
-5. **The agent resolves them.** The helper deletes them, and their pins leave the mirror. The preview updates like after any other edit.
+5. **The agent resolves them.** Their pins turn green (a pin whose layer is gone, deleted by the agent or by you, stays where you clicked on the frame), and the preview updates like after any other edit. Click one to read the agent's note; when you close it, the helper deletes the comment. With **Show what changed** off (the gear), the helper deletes them as soon as they're resolved.
+   A comment the agent couldn't do goes back to you as a draft, with its reason shown in the box until you change it or send it again. When Autopilot leaves one without a reason, the reason is Claude's last message, shortened.
+6. **Undo.** <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd>) sends a done comment back to the agent by itself, as *Undo:* and the agent's note, and the agent puts back what was there before. The mirror still doesn't change the design, and keeps nothing of it: the note is all the agent has to go on.
 
-**Knowing who's connected.** Each `pmirror mcp` tells the helper which agent started it, then keeps a request open. When that request closes, the agent drops off the list about 15 seconds later. The Agents menu also looks for Claude Code, Codex and Cursor on your computer, and whether Paper Mirror is in their settings. **Connect** writes that entry: a name, and the command that starts `pmirror mcp`.
+**Prototypes** go the same way (for now only with `?prototype` in the mirror's address). **Make a prototype** in the frame menu sends one request by itself, with the ids and names of the frames selected in Paper. The helper also reads those frames' outlines from Paper (`get_tree_summary`, ten frames a call), makes each one short (a layer a line: name, id, size and text, without shapes or the parts of icons) and keeps them in memory for the agent, so it needn't take screenshots or read the frames itself. The agent calls `link_screens` once, with which layer opens which frame (or goes back, or opens over it), and which layers are text fields. Autopilot runs a request like that, on its own, on Sonnet. That resolves the request. The helper keeps the links per Paper file, ids only, and tells every open mirror tab. Out of comment mode, the preview gives those layers a pointer, and a click on one switches to its frame the way the frame menu does. The next frame loads in a preview of its own, out of sight, and takes the place of the last one at once when it's drawn. A sheet, modal or menu loads see-through over the frame it opened from, which stays as it was under a dim. A click anywhere else flashes the links for a second. The preview's own script does the rest, with no agent: links lighten or darken under the pointer, press in and take Tab, Enter and Space; fields take typing, a caret drawn in one (a bar 1 or 2 px wide) blinks, and Enter in a field presses the next link after it; the eye in a password field (the last icon in it) shows the text; and a spinner (a circle with one arc, or a dashed circle) spins. The page keeps what you type, in memory only, to put back when you return to a screen. Back goes to the frame you came from, which the page remembers while it's open.
 
-**Autopilot** skips all that. On Send, the helper runs `claude -p` in your computer's temporary folder, with a fixed prompt, none of Claude Code's own tools, and only two MCP servers: Paper's and Paper Mirror's. It steps aside if an agent is already waiting. [What it can and can't do](security.md#what-autopilot-can-and-cant-do).
+**Knowing who's connected.** Each `pmirror mcp` tells the helper which agent started it, then keeps a request open. When that request closes, the agent drops off the list about 15 seconds later, and the comments it picked up and hadn't resolved wait for an agent again: the next one gets them. When the helper starts, agents get the same 15 seconds to come back, so one still at work keeps its comments. The Agents menu also looks for Claude Code, Codex and Cursor on your computer, and whether Paper Mirror is in their settings. **Connect** writes that entry: a name, and the command that starts `pmirror mcp`.
+
+**Autopilot** skips all that. On Send, the helper runs `claude -p` in your computer's temporary folder, with a fixed prompt, none of Claude Code's own tools, and only two MCP servers: Paper's and Paper Mirror's. It steps aside if an agent is already waiting. Cancel stops it, and what it hadn't resolved comes back as drafts. [What it can and can't do](security.md#what-autopilot-can-and-cant-do).
 
 ## How the helper is installed and kept up to date
 
@@ -272,7 +277,7 @@ The Mac script wraps everything in a function that runs only on its last line, s
 | Launcher | `Paper Mirror Helper` | `launcher.ps1` |
 | Uninstaller | `uninstall.sh` | `uninstall.ps1` |
 | Log | `bridge.log` (cleared when over 1 MB) | `bridge.log` (cleared when over 1 MB) |
-| Settings, Paper call counts, open comments | `settings.json`, `usage.json`, `comments-….json` | The same |
+| Settings, Paper call counts, open comments, prototype links | `settings.json`, `usage.json`, `comments-….json`, `links-….json` | The same |
 | Login item | `~/Library/LaunchAgents/app.papermirror.helper.plist` | Scheduled task "Paper Mirror", or a "Paper Mirror" shortcut in your Startup folder |
 
 ### Starting at login
@@ -282,7 +287,9 @@ The Mac script wraps everything in a function that runs only on its last line, s
 
 ### Updates
 
-**npm installs:** the launcher runs `npm pack pmirror@latest --prefer-online` at each start, which asks npm for the newest release, downloads the package and checks it against the registry's integrity hash, then takes `bridge.mjs` out of it. While running, the helper asks the npm registry for the latest version and restarts to update the same way as below.
+**npm installs:** the launcher runs `npm pack pmirror@latest --prefer-online` at each start, which asks npm for the newest release, downloads the package and checks it against the registry's integrity hash, then takes `bridge.mjs` out of it. It keeps the current helper if you're offline, or if the one from npm isn't newer. While running, the helper asks the npm registry for the latest version and restarts to update the same way as below.
+
+The helper never goes back to an older version. For a few minutes after a release, npm still gives out the one before it, and its servers don't all change at the same moment. So the helper only updates to a higher version number, and downloads the exact package that answer named. Before the launcher replaces a helper, it asks that helper whether the new one is newer (`bridge.mjs keep <package>`). A helper that's too broken to answer is replaced.
 
 **Vercel installs:** the launcher downloads the latest `bridge.mjs` from your site every time it starts, and keeps the old copy if you're offline. It only accepts a file that starts with the expected first line, so an error page can't replace it.
 

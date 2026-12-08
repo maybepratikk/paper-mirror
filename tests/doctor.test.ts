@@ -95,6 +95,9 @@ describe('pmirror doctor', () => {
 
   it('compares the running helper with npm, and copes with being offline', async () => {
     expect((await run({ latest: '1.1.0' })).texts).toContain('warn 1.1.0 is available (running 1.0.0)');
+    expect((await run({ latest: '1.0.0' })).texts).toContain('ok Up to date (1.0.0)');
+    // Just after a release, npm can still answer with the version before it.
+    expect((await run({ latest: '0.9.9' })).texts).toContain('ok Up to date (1.0.0)');
     expect((await run({ latest: null })).texts).toContain('warn Couldn’t reach npm to check for updates');
     const site = await run({ latest: '9.9.9', port: { app: 'paper-mirror', version: '1.0.0', viewers: 0, sites: ['https://mirror.example.com'] } });
     expect(site.texts).toContain('ok Updates come from https://mirror.example.com');

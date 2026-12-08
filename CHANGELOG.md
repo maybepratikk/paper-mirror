@@ -2,6 +2,31 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.7.5 · 8 December 2026
+
+- See what your agent changed, and put it back with ⌘Z.
+- Sent comments say Waiting for agent until an agent picks them up, then Iterating. They said Iterating straight away, even when no agent had them.
+- Cancel: click the button while it says Waiting for agent, or while Autopilot works, and the comments come back as drafts. Autopilot stops.
+- A comment you edit after an agent picked it up goes to an agent again when you send it. It was never handed over a second time.
+- When an agent can't do a comment, it comes back to you as a draft, and its box says why until you change it or send it again. Autopilot used to put it back without a word.
+- Show what changed: a comment the agent has done turns into a green glass pin. Click it to read what the agent changed, like "Title 32 → 40px". It goes once you've read it.
+- Settings, under the new gear at the left end of the toolbar. Switch off Show what changed there to have done comments disappear at once, as before.
+- Undo: press ⌘Z (Ctrl+Z on Windows) and the agent puts back its last change on the frame, or the one whose done pin you have open. It goes to the agent like a comment, with the agent's own note on what it changed.
+- While you comment, the outline shows the layer's name from Paper. ↑ outlines the layer it sits in, like the card around a title, and ↓ goes back. Your click comments on the outlined layer, and the agent gets its name too. The names cost 1 Paper call when you start commenting on a frame.
+- One comment can be about several layers: while you write, ⇧-click the others, like two buttons that should match. They stay outlined while the comment is open, and ⇧-clicking one again takes it off. The agent gets every one of them and changes them together.
+- Open the pin of a comment about several layers and all of them are outlined again, as while you wrote it, also on a green done pin.
+- When a pin opens into its comment box, the words grow with the box and come into focus, and the pin's number fades in its middle. The box's edge used to cut through them.
+- A comment whose layer you delete in Paper keeps its pin, where you clicked on the frame, and its box says Layer removed. The pin used to disappear while the comment stayed, so Send still sent it. A green done pin stays too when the agent deleted the layer for you.
+- The agent knows how you saw the frame: how wide your window was, whether the frame fit it or showed at its design width, and how big the layer was there. Paper only shows the design width, so a comment like "this wraps badly" on a narrow window now makes sense to it.
+- Scrolled down, a comment near the top of the window opens on its spot: the frame scrolls back just enough for the box, also as it grows while you type. The box used to be pushed down over what you were commenting on.
+
+**Updates**
+
+- An update stays: the helper never goes back to an older version.
+- For a few minutes after a release, npm still gives out the version before it. The login item could put that one back over the update, and the helper then waited an hour before it tried again. Both now only take a newer version.
+- On Windows, the login item didn't use the version it downloaded at login. Helpers there only got new versions while they were running.
+- `npx pmirror doctor` doesn't offer an older version any more.
+
 ## 0.7.4 · 4 December 2026
 
 - Edits show without a flash, and frames fit narrow and tall windows.

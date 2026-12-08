@@ -13,6 +13,33 @@ import { MAC_UNINSTALL, WINDOWS_UNINSTALL } from './commands.mjs';
 export const LABEL = 'app.papermirror.helper';
 const TASK_NAME = 'Paper Mirror';
 export const UPDATE_EXIT_CODE = 75;
+// The installed helper's answer to `bridge.mjs keep <package>` when that package
+// from npm isn't newer.
+export const KEEP_EXIT_CODE = 76;
+
+// What the launchers of npm installs do with the helper they downloaded. After a
+// release, npm still gives out the old version for a few minutes, so they ask
+// the current helper first.
+const MAC_REPLACE = `    # Keep the current helper if this one isn't newer.
+    "$NODE" bridge.mjs keep .update/*.tgz >/dev/null 2>&1
+    [ "$?" -eq ${KEEP_EXIT_CODE} ] || mv .update/package/bridge.mjs bridge.mjs
+`;
+const WINDOWS_REPLACE = `{
+        # Keep the current helper if this one isn't newer.
+        & $Node $Bridge keep $Tgz.Name *> $null
+        if ($LASTEXITCODE -ne ${KEEP_EXIT_CODE}) { Move-Item -Force $New $Bridge }
+      }`;
+
+// The launcher of an older npm install, as this version would write it. Older
+// ones got the package by its first name (paper-mirror), trusted npm's
+// short-lived cache, or took whatever version npm answered with. On Windows, they
+// looked for the download under a name with a backspace in it and never found it.
+export const refreshNpmLauncher = (script) => script
+  .replaceAll('pack paper-mirror@latest', 'pack pmirror@latest')
+  .replaceAll('pack pmirror@latest --silent', 'pack pmirror@latest --prefer-online --silent')
+  .replace(/^    mv \.update\/package\/bridge\.mjs bridge\.mjs\n/m, () => MAC_REPLACE)
+  .replace("'package\bridge.mjs'", () => "'package\\bridge.mjs'")
+  .replace(/(?<=-eq '#!\/usr\/bin\/env node'\) ){ Move-Item -Force \$New \$Bridge }/, () => WINDOWS_REPLACE);
 
 const sh = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 const ps = (value) => `'${String(value).replace(/['\u2018-\u201B]/g, '$&$&')}'`;
@@ -42,8 +69,7 @@ ${site ? `  # Get the latest helper from the site. Keep the current one if offli
   "$NODE" bridge.mjs --site "$SITE" --background` : `  # Get the latest helper from npm (checked against the registry's hash). Keep the current one if offline.
   rm -rf .update && mkdir .update
   if "$NODE" "$NPM" pack pmirror@latest --prefer-online --silent --pack-destination .update >/dev/null 2>&1 && tar -xzf .update/*.tgz -C .update package/bridge.mjs 2>/dev/null && head -n 1 .update/package/bridge.mjs | grep -q '^#!/usr/bin/env node'; then
-    mv .update/package/bridge.mjs bridge.mjs
-  fi
+${MAC_REPLACE}  fi
   rm -rf .update
   "$NODE" bridge.mjs --background`}
   code=$?
@@ -107,8 +133,8 @@ ${site ? `  # Get the latest helper from the site. Keep the current one if offli
     $Tgz = Get-ChildItem $Update -Filter *.tgz | Select-Object -First 1
     if ($Tgz) {
       tar -xzf $Tgz.FullName -C $Update package/bridge.mjs
-      $New = Join-Path $Update 'package\bridge.mjs'
-      if ((Test-Path $New) -and (Get-Content $New -TotalCount 1) -eq '#!/usr/bin/env node') { Move-Item -Force $New $Bridge }
+      $New = Join-Path $Update 'package\\bridge.mjs'
+      if ((Test-Path $New) -and (Get-Content $New -TotalCount 1) -eq '#!/usr/bin/env node') ${WINDOWS_REPLACE}
     }
   } catch { }
   Remove-Item -Recurse -Force $Update -ErrorAction SilentlyContinue

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, statSync, existsSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { install, LABEL, macFiles, windowsFiles, UPDATE_EXIT_CODE } from '../bridge/install.mjs';
+import { install, KEEP_EXIT_CODE, LABEL, macFiles, refreshNpmLauncher, windowsFiles, UPDATE_EXIT_CODE } from '../bridge/install.mjs';
 import { MAC_UNINSTALL, startCommand } from '../bridge/commands.mjs';
 
 const site = 'https://example-mirror.vercel.app';
@@ -74,5 +74,51 @@ describe('install at login', () => {
     const win = windowsFiles({ site: null, dir: "C:\\pm", node: "C:\\pm\\node.exe", npmCli: "C:\\npm-cli.js" }).launcherScript;
     expect(win).toContain("pack pmirror@latest");
     expect(win).not.toContain("--site");
+  });
+
+  it("only takes a newer helper from npm (or one for a helper too broken to ask)", () => {
+    // Runs the real launcher with a stand-in for npm and for both helpers.
+    const started = (keep: string) => {
+      const dir = temp();
+      const bridge = (name: string, answer: string) => `#!/usr/bin/env node\nif (process.argv[2] === 'keep') { ${answer} }\nconsole.log('${name}', ...process.argv.slice(2));\n`;
+      mkdirSync(join(dir, "npm/package"), { recursive: true });
+      writeFileSync(join(dir, "npm/package/bridge.mjs"), bridge("from npm", ""));
+      writeFileSync(join(dir, "npm-cli.cjs"), `require('child_process').execFileSync('tar', ['-czf', process.argv.at(-1) + '/pmirror-1.2.3.tgz', '-C', 'npm', 'package/bridge.mjs']);`);
+      writeFileSync(join(dir, "bridge.mjs"), bridge("installed", keep));
+      const { launcherScript } = macFiles({ site: null, dir, node: process.execPath, home: dir, npmCli: join(dir, "npm-cli.cjs") });
+      const { stdout, status } = spawnSync("sh", ["-c", launcherScript], { encoding: "utf8" });
+      expect(status).toBe(0);
+      expect(existsSync(join(dir, ".update"))).toBe(false);
+      return stdout.trim();
+    };
+    expect(started(`process.exit(process.argv[3] === '.update/pmirror-1.2.3.tgz' ? ${KEEP_EXIT_CODE} : 0)`)).toBe("installed --background");
+    expect(started("process.exit(0)")).toBe("from npm --background");
+    expect(started("throw new Error('broken')")).toBe("from npm --background");
+  });
+
+  it("answers the launcher: keep the current helper unless npm's is newer", () => {
+    const answer = (file: string) => spawnSync(process.execPath, ["--import", "data:text/javascript,globalThis.PAPER_MIRROR_VERSION='0.7.9'", "bridge/cli.mjs", "keep", file]).status;
+    expect(answer(".update/pmirror-0.7.8.tgz")).toBe(KEEP_EXIT_CODE);
+    expect(answer(".update/pmirror-0.7.9.tgz")).toBe(KEEP_EXIT_CODE);
+    expect(answer(".update/pmirror-0.7.10.tgz")).toBe(0);
+    expect(answer(".update/*.tgz")).toBe(0);
+  });
+
+  it("brings the launchers of older npm installs up to date", () => {
+    const options = { site: null, dir: "/Users/a/.paper-mirror", node: "/x/node", home: "/Users/a", npmCli: "/x/npm-cli.js" };
+    const mac = macFiles(options).launcherScript;
+    const windows = windowsFiles(options).launcherScript;
+    // The same launchers as 0.7.4 and earlier wrote them.
+    const macBefore = mac.replace(/    # Keep the current helper if[^]*?(?=  fi\n)/, "    mv .update/package/bridge.mjs bridge.mjs\n");
+    const windowsBefore = windows.replace(/\{\n\s+# Keep the current helper if[^]*?\n      \}/, "{ Move-Item -Force $New $Bridge }").replace("package\\bridge.mjs", "package\bridge.mjs");
+    expect(macBefore).not.toContain("keep");
+    expect(windowsBefore).not.toContain("keep");
+    expect(windows).toContain(String.raw`Join-Path $Update 'package\bridge.mjs'`);
+    for (const [before, after] of [[macBefore, mac], [windowsBefore, windows]]) {
+      const first = before.replace("pack pmirror@latest --prefer-online", "pack paper-mirror@latest");
+      expect(refreshNpmLauncher(before)).toBe(after);
+      expect(refreshNpmLauncher(first)).toBe(after);
+      expect(refreshNpmLauncher(after)).toBe(after);
+    }
   });
 });

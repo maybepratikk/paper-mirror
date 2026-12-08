@@ -50,7 +50,7 @@ The helper reads Paper only while a mirror tab from your site holds an open conn
 
 Paper's export is never executed. The helper parses it and rebuilds the page from an allow-list of static HTML and SVG ([details](how-it-works.md#from-jsx-to-a-safe-web-page)):
 
-- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are one small script of Paper Mirror's own (shortcuts, scroll position, comment pins and showing edits) and, for frames with shaders, Paper's shader package. Each is allowed by its exact hash
+- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are one small script of Paper Mirror's own (shortcuts, scroll position, comment pins, a prototype's links and fields with `?prototype`, and showing edits) and, for frames with shaders, Paper's shader package. Each is allowed by its exact hash
 - shader settings are plain data (numbers, colours, text), never code
 - images only from Paper's own storage, Paper's screenshots, or inline data
 - a strict Content Security Policy on every frame
@@ -64,8 +64,8 @@ The mirror page carries a Content Security Policy that only allows its own scrip
 
 - **Only your mirror page can write comments,** connect an agent or turn on Autopilot. These requests go through the same origin checks as the live connection.
 - **Connect changes one entry in one file,** only when you click it: `~/.claude.json`, `~/.codex/config.toml` or `~/.cursor/mcp.json`. The old file is kept next to it, ending in `.bak-pmirror`. **Disconnect** removes the entry.
-- **Autopilot is off until you turn it on,** and only runs when you send comments. Its limits are [below](#what-autopilot-can-and-cant-do).
-- **`pmirror mcp` can't read your designs.** It only lists, waits for and resolves comments.
+- **Autopilot is off until you turn it on,** and only runs when you send comments or ask for a prototype (only with `?prototype` in the mirror's address, until it launches). Its limits are [below](#what-autopilot-can-and-cant-do).
+- **`pmirror mcp` can't read your designs.** It only lists, waits for and resolves comments, and saves the links of a prototype (with `?prototype`). What it hands the agent is what the helper gave it: each comment with its layer, and for a prototype, the outline of the frames you selected.
 
 ### What Autopilot can and can't do
 
@@ -74,7 +74,7 @@ Autopilot runs your own Claude Code in the background (`claude -p`), without ask
 **It can**
 
 - read and change the Paper file that's open, with all of Paper's tools, without asking first. Those tools can also save exports to your Downloads folder, and place an image from your computer in a design.
-- list and resolve the comments you've sent
+- list and resolve the comments you've sent, and link the frames of a prototype you asked for (with `?prototype`)
 
 **It can't**
 
@@ -82,7 +82,7 @@ Autopilot runs your own Claude Code in the background (`claude -p`), without ask
 - open, search, create or edit files on your computer, other than through Paper as above
 - fetch or search the web
 - use your other MCP servers
-- run for more than 15 minutes
+- run for more than 15 minutes (you can stop it sooner with Cancel)
 
 Hooks you've set up in Claude Code still run, as in any of its sessions. Claude Code also keeps its own record of each run ([Privacy](privacy.md#on-your-computer)).
 
@@ -114,7 +114,7 @@ This keeps everyone current, but it means **whoever controls your site's address
 
 ### npm installs update from npm
 
-Helpers installed with `npx pmirror install` take each new release of the `pmirror` package. Whoever can publish that package controls the code those helpers run. To stay on a version you've reviewed, use the Vercel route with your own fork instead.
+Helpers installed with `npx pmirror install` take each new release of the `pmirror` package, and never go back to an older one. Whoever can publish that package controls the code those helpers run. To stay on a version you've reviewed, use the Vercel route with your own fork instead.
 
 ### The checksum comes from the same place as Node.js
 

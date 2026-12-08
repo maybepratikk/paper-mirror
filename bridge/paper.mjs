@@ -114,6 +114,64 @@ export class PaperError extends Error {}
 // Paper doesn't take the request in this form any more: an update changed the tool.
 export class ChangedError extends PaperError {}
 
+// Paper's outline of a screen, made short for an agent making a prototype: a
+// layer a line, one space deeper for each level, as "Name id W×H", text as
+// "its words" id, an icon as icon id. Shapes (rectangles, the parts of an
+// icon) are left out, and a layer with nothing in it but one text or icon
+// shows it on its line: Primary 5AY-0 320×32: "Sign in".
+const OUTLINE_MAX = 6000; // characters for one screen
+export function shortOutline(summary) {
+  const top = { kids: [] };
+  const stack = [{ depth: -1, node: top }];
+  for (const line of String(summary).split('\n')) {
+    const found = /^(\s*)(\S+)(?: <[^>]*>)? "(.*?)" \(([\w:-]{1,80})\)(.*)$/.exec(line);
+    if (!found) continue;
+    const [, indent, type, name, id, rest] = found;
+    const size = /^ ([\d.?]+×[\d.?]+)/.exec(rest)?.[1] ?? '';
+    const words = /"[\s\S]*$/.exec(rest)?.[0] ?? `"${name}"`;
+    while (stack.at(-1).depth >= indent.length) stack.pop();
+    const node = { type, name, id, size, words, kids: [] };
+    stack.at(-1).node.kids.push(node);
+    stack.push({ depth: indent.length, node });
+  }
+  const shown = (node) => node.type !== 'SVGVisualElement' && node.type !== 'Rectangle';
+  const inline = (node) => (node.type === 'Text' ? `${node.words} ${node.id}` : node.type === 'SVG' ? `icon ${node.id}` : null);
+  const lines = [];
+  const write = (node, level) => {
+    const pad = ' '.repeat(level);
+    const alone = inline(node);
+    if (alone) { lines.push(pad + alone); return; }
+    const kids = node.kids.filter(shown);
+    const line = `${pad}${node.name} ${node.id} ${node.size}`.trimEnd();
+    if (kids.length === 1 && inline(kids[0])) { lines.push(`${line}: ${inline(kids[0])}`); return; }
+    lines.push(line);
+    for (const kid of kids) write(kid, level + 1);
+  };
+  for (const node of top.kids.filter(shown)) write(node, 0);
+  const text = lines.join('\n');
+  return text.length > OUTLINE_MAX ? `${text.slice(0, OUTLINE_MAX)}\n…` : text;
+}
+
+// Every 'Type "Name" (id)' in Paper's outline of a frame, wherever in its
+// answer the outline is.
+export function layerNames(content) {
+  const names = {};
+  const read = (value) => {
+    if (typeof value === 'string') {
+      let parsed;
+      try { parsed = JSON.parse(value); } catch { /* the outline itself */ }
+      if (parsed !== undefined && typeof parsed === 'object') { read(parsed); return; }
+      for (const line of value.split('\n')) {
+        const found = /^\s*\S+(?: <[^>]*>)? "(.*?)" \(([\w:-]{1,80})\)/.exec(line);
+        if (found && !Object.hasOwn(names, found[2])) names[found[2]] = found[1].slice(0, 200);
+      }
+    } else if (Array.isArray(value)) value.forEach(read);
+    else if (value && typeof value === 'object') Object.values(value).forEach(read);
+  };
+  read(content);
+  return names;
+}
+
 export class PaperClient {
   constructor(canRead = () => true, { onCall = () => {}, onProblem = () => {}, runtimeHash = null, paperCli = findPaperCli(), fonts = null } = {}) {
     this.canRead = canRead;
@@ -273,6 +331,32 @@ export class PaperClient {
     const { file } = JSON.parse(header.text);
     const { selectedNodes } = JSON.parse(selection.text);
     return { fileId: file?.id, selectedNodes };
+  }
+
+  // Counted (1 call). The Paper names of a frame's layers, ten levels deep:
+  // { id: name }. Paper writes them as an indented outline, a layer a line:
+  // Frame "Card" (1AB-0) 320×200
+  async names(fileId, nodeId) {
+    const content = await this.#tool('get_tree_summary', { fileId, nodeId });
+    return layerNames(content);
+  }
+
+  // Counted (1 call for every 10 screens). Each screen's layers, made short, for
+  // an agent making a prototype: { id: outline }. Ten at a time, as Paper
+  // stops at 1,000 layers a call.
+  async outlines(fileId, nodeIds) {
+    const found = {};
+    for (let at = 0; at < nodeIds.length; at += 10) {
+      const content = await this.#tool('outline', { fileId, nodeIds: nodeIds.slice(at, at + 10) });
+      for (const item of content) {
+        let body;
+        try { body = JSON.parse(item.text); } catch { continue; }
+        for (const { nodeId, summary } of Array.isArray(body?.summaries) ? body.summaries : []) {
+          if (typeof nodeId === 'string' && typeof summary === 'string') found[nodeId] = shortOutline(summary);
+        }
+      }
+    }
+    return found;
   }
 
   // Counted (1 call). Returns a JPEG of one node, as Paper draws it.

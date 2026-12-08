@@ -77,7 +77,7 @@ describe('bridge', () => {
     await fetch(`${base}/comments?file=file`, { method: 'PUT', headers, body: JSON.stringify({ comment: { id: 'c1', frame: 'frame', frameName: 'Home', node: 'n', at: [0, 0], n: 1, text: 'Red', state: 'draft', html: '', label: '' } }) });
     await fetch(`${base}/comments/send?file=file`, { method: 'POST', headers });
     const resolved = await fetch(`${base}/agent/resolve`, { method: 'POST', body: JSON.stringify({ ids: ['c1'] }) });
-    expect(await resolved.json()).toEqual({ resolved: 1 });
+    expect(await resolved.json()).toEqual({ resolved: 1, returned: 0 });
     await read(2);
     await new Promise((resolve) => setTimeout(resolve, 3100)); // it was only just read
     expect((await fetch(`${base}/control/glance`, { method: 'POST', headers })).status).toBe(200);

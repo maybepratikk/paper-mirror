@@ -81,6 +81,7 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   render.mjs            JSX → sanitized static HTML, how frames adapt, and the preview's own script
   frame-narrow.mjs      the part of that script that fits a frame into a window narrower than its design
   frame-update.mjs      the part of that script that puts an edit into the preview on screen
+  frame-detect.mjs      which layers are text fields and buttons; off for now; open the preview with `?detect` to add what it finds, or `?detect=only` to see only that
   fonts.mjs             installed fonts: reads font folders, picks faces, serves them to the preview
   update.mjs            downloads a new helper from the site or npm, with progress
   install.mjs           LaunchAgent / scheduled task / Startup shortcut, launchers, uninstallers
@@ -95,6 +96,9 @@ web/                    the site's pages
   src/popover.js        menus and tips, placed and animated with UI SDK
   src/fit-memory.js     which frames are shown at their design width (F), kept in the browser
   src/morph.js          the liquid morph between a comment's box and its pin
+  src/send-stage.js     what the Send button says: send, waiting for an agent, or iterating
+  src/undo-pick.js      which change ⌘Z undoes: the newest done one you haven't read yet
+  src/box-room.js       how tall a comment's words may grow so its box stays on screen, on its point
   src/frame-runtime.js  inlines the shader runtime into the sandboxed preview
   src/shader-props.js   turns shader settings into props, including images for image shaders
   src/shader-runtime.js Paper's shader package, bundled on its own as /shader-runtime.js
@@ -134,11 +138,13 @@ npm trusts the workflow directly (trusted publishing), so no token is stored. Se
 
 To publish by hand instead: `npm run build`, then `npm publish web/dist/npm` (check first with `--dry-run`: 5 files).
 
-Installed npm helpers pick up the new version within about 2 minutes, or as soon as a mirror tab is opened or reloaded. To update yours at once: `launchctl kickstart -k gui/$(id -u)/app.papermirror.helper`.
+Installed npm helpers pick up the new version within about 2 minutes, or as soon as a mirror tab is opened or reloaded. To update yours at once: `launchctl kickstart -k gui/$(id -u)/app.papermirror.helper`. For up to 5 minutes after a release, npm can still give out the version before it. Helpers keep the newest one they have.
+
+**To take back a bad release, publish a new version** with the old code. Pointing npm's `latest` to the old version doesn't reach helpers that already have the bad one, because they never go back to an older version.
 
 ### The old package name
 
-The package was first published as `paper-mirror` and renamed to `pmirror` to avoid confusion with `@adrianmg/paper-mirror`, which also installs a `paper-mirror` command. Helpers installed under the old name run `npm pack paper-mirror@latest` at each start. From 0.4.0, the helper rewrites that to `pmirror@latest` (`renameNpmLauncher` in `bridge/cli.mjs`). To reach those helpers, publish one last release under the old name, then deprecate it:
+The package was first published as `paper-mirror` and renamed to `pmirror` to avoid confusion with `@adrianmg/paper-mirror`, which also installs a `paper-mirror` command. Helpers installed under the old name run `npm pack paper-mirror@latest` at each start. From 0.4.0, the helper rewrites that to `pmirror@latest` when it starts, like everything else that's out of date in an installed launcher (`refreshNpmLauncher` in `bridge/install.mjs`). To reach those helpers, publish one last release under the old name, then deprecate it:
 
 1. `npm publish web/dist/npm-paper-mirror` (the build writes it with the same version and code).
 2. `npm deprecate paper-mirror "Renamed to pmirror: npx pmirror"`.
@@ -156,27 +162,32 @@ npm run test:watch
 |---|---|
 | `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell |
 | `tests/frame-fit.test.ts` | Which frames adapt to the window, and what the ⓘ flags |
-| `tests/frame-narrow.test.ts` | Windows narrower than the design, in a real Chrome: no broken words, no text over other text, no scrolling sideways, apps opening with their main panel, fixed widths adapting, frames placed by hand drawn as wide as the window, nothing changed at the design width, the same after an edit as when opened |
+| `tests/frame-narrow.test.ts` | Windows narrower than the design, in a real Chrome: no broken words, no text over other text, no scrolling sideways, apps opening with their main panel, fixed widths adapting, frames placed by hand drawn as wide as the window, nothing changed at the design width, the same after an edit as when opened; Shift-clicking more layers for a comment without taking focus, and their outlines; pins of deleted layers staying where they were clicked; how the frame looked where a comment was made; scrolling back at once to make room for a comment box; prototype links only out of comment mode, and their flash when a click misses; typing in fields; sheets, modals and menus over a screen; hover and press, the eye, a blinking caret, spinners, Enter and Tab in a prototype |
 | `tests/frame-tall.test.ts` | Windows taller than the design, in a real Chrome: panels down to the bottom, the middle in the middle, footers at the bottom, what's placed by hand, and what stays as it is |
 | `tests/vectors.test.ts` | Arrowheads, filters and other vector parts, what's left out of them, elements that only add meaning |
+| `tests/frame-detect.test.ts` | Which layers are text fields and buttons, in a real Chrome: never a tag, chip, tab, toast, tooltip, chat bubble or read-only box. Scored on our own frames (`detect-frames.ts`) and on sets written by someone who hadn't seen the rules (`detect-blind-*.ts`), with and without Paper's layer names. `DETECT_SETS=own,blind-1` runs only those; `DETECT_REPORT=<file>` writes what was found and missed |
 | `tests/frame-update.test.ts` | An edit changes only the layers that are different, waits for fonts but not long, and every preview has the same rules |
 | `tests/shaders-fallback.test.ts` | Shaders in the preview, image shaders, the screenshot fallback, Paper-only image hosts |
 | `tests/fonts.test.ts` | Web fonts from Bunny and the frame's font policy |
 | `tests/local-fonts.test.ts` | Reading installed fonts, picking faces, and the font route |
-| `tests/watcher.test.ts` | Counted calls per action in Saver and Live, pausing after 5 idle minutes, every way of coming back to it and what that costs, edit settling, reading nothing while you can't see the mirror, the weekly limit, which frame stays selected, when the robot and dots in Paper stay and go |
+| `tests/watcher.test.ts` | Counted calls per action in Saver and Live, pausing after 5 idle minutes, every way of coming back to it and what that costs, edit settling, reading nothing while you can't see the mirror, the weekly limit, which frame stays selected, when the robot and dots in Paper stay and go, layer names for comments |
 | `tests/live.test.ts` | Live, and Saver on Paper Pro: how soon edits show for a selected layer, a selected frame and everything else, and how many calls that takes |
 | `tests/frame-code.test.ts` | Putting one layer into a frame gives exactly what reading the whole frame gives |
 | `tests/paper-stdio.test.ts` | Talking to Paper through the `paper mcp` relay, and noticing Paper closing |
-| `tests/paper-tools.test.ts` | Every request fits what Paper accepts, noticing that Paper changed, asking for pictures sparingly |
+| `tests/paper-tools.test.ts` | Every request fits what Paper accepts, noticing that Paper changed, asking for pictures sparingly, reading layer names from Paper's outline |
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, the page opening from links, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/store.test.ts` | The helper's data folder never keeps a design |
-| `tests/comments.test.ts` | Comments from draft to resolved, their routes and origin checks, the MCP server, Autopilot runs, finding and connecting agents |
+| `tests/comments.test.ts` | Comments from draft to resolved, their routes and origin checks, open tabs hearing when an agent picks them up, Cancel, done comments with the agent's note, undo, comments about several layers, how the mirror showed the frame, prototype requests and their links, Settings, the MCP server, Autopilot runs, finding and connecting agents |
+| `tests/send-stage.test.ts` | What the Send button says before and after an agent picks the comments up |
+| `tests/undo-pick.test.ts` | Which change ⌘Z undoes |
+| `tests/box-room.test.ts` | How tall a comment's words may grow near the window's edges |
+| `tests/docs-and-names.test.ts` | The docs only mention prototypes with `?prototype`, and every toolbar button has a name |
 | `tests/doctor.test.ts` | What `npx pmirror doctor` says about each problem |
 | `tests/changelog.test.ts` | The current version has a changelog entry, and the update tip's line comes from it |
-| `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes |
+| `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes, and which version counts as newer |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
 | `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
-| `tests/install.test.ts` | LaunchAgent files (`plutil -lint`), quoting, Windows scripts, fake `launchctl` |
+| `tests/install.test.ts` | LaunchAgent files (`plutil -lint`), quoting, Windows scripts, fake `launchctl`, the Mac launcher with a stand-in for npm, and bringing older launchers up to date |
 
 The tests never talk to real Paper, never register login items, and never touch real Redis. Their fake Paper (`tests/fake-paper.ts`) refuses what the real one refuses, from a copy of its tools in `tests/fixtures/paper-tools.json`.
 
@@ -214,7 +225,8 @@ Run this before a release, on real Paper frames, and check the published version
 - [ ] The arrows and <kbd>F</kbd> on frames of different kinds (an app with a sidebar or icon rail, a page, a frame with a chart), narrower and wider than the design, and remembered for each frame. The tip has the window's width, also while you change it.
 - [ ] Drag the window from the design width down to about 350 and back: no broken words, nothing over anything else, no sideways scrolling, and the design is back exactly at the end. An app starts with its main panel, and its sidebar comes right after it. The same with an edit in Paper while it's narrow.
 - [ ] Make the window taller than the design and lower again: an app's panels and sidebar reach the bottom, what's in them stays in place, and a login card stays in the middle.
-- [ ] Comments: place, edit, delete, send; the pins follow the layout and disappear when resolved
+- [ ] Comments: place, edit, delete, send; the pins follow the layout, turn green when resolved and open like any pin (green to dark glass), show the agent's note, and go once read (or at once with Show what changed off); ⌘Z (Ctrl+Z) sends the newest done one, or the open one, back to be undone, and does nothing while you type; the outline shows the layer's Paper name, ↑ and ↓ move it to the layer around it and back, and a click comments on the outlined layer; ⇧-click adds a layer to the comment you're writing (outlined while it's open, and again when you reopen it) and takes it off again
+- [ ] Prototype (with `?prototype` in the address, until it launches): select screens and a smaller frame, **Make a prototype**, click through and back; type in a field, leave and come back; show the password with its eye; press Enter in a field; open a sheet, modal or menu and close it by clicking outside; while commenting, a click comments; Cancel while it waits or works leaves no links
 - [ ] Autopilot, and each agent you can: connect, wait, send, resolve, disconnect
 - [ ] Pause and Resume (button and <kbd>Space</kbd>, including with focus inside the preview)
 - [ ] Closing the tab stops Paper reads (check `bridge.log`)
@@ -234,16 +246,22 @@ Run this before a release, on real Paper frames, and check the published version
 | Method & path | Response |
 |---|---|
 | `GET /status` | `{ app, version, allowed }` (`allowed` refers to the calling origin). Without an Origin header it also returns `sites` and `viewers`. |
-| `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, autoPaused, follows, mode, notice, frames, target, updatedAt, usage, update, autopilot, agents }`, `frame` `{ etag, html }`, `comments` `{ fileId, comments }`, `autopilot`, `agents`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `unavailable`, `limit`, `other-file`. |
+| `GET /events?c=ID&visible=1` | `text/event-stream` with events `state` `{ state, paused, autoPaused, follows, mode, notice, frames, target, updatedAt, usage, update, autopilot, agents }`, `frame` `{ etag, html }`, `comments` `{ fileId, comments }`, `links` `{ fileId, links }`, `autopilot`, `agents`, and `ping` every 15 s. `state` is one of `waiting`, `select`, `rendering`, `ready`, `unavailable`, `limit`, `other-file`. |
 | `POST /control/pause`, `resume`, `refresh` | The `state` object |
 | `POST /control/activity` | You're using the mirror; keeps it from pausing (sent at most every 15 s). After it paused itself, the page sends `resume` instead. |
 | `POST /control/update` | Restarts an installed helper into the new version the toolbar offers (404 unless one is offered and a launcher can restart it) |
 | `POST /control/mode?m=saver\|live`, `POST /control/frame?id=NODE`, `POST /control/view?c=ID&visible=1&returned=1` | The `state` object |
 | `GET /comments?file=ID`, `PUT` `{ comment }`, `DELETE …&id=ID` | `{ comments }`: the file's list. One comment at a time, so tabs never overwrite each other. |
 | `POST /comments/send?file=ID` | Sends the file's drafts: `{ comments, sent }` |
+| `GET /settings`, `POST /settings` | The page's settings: `{ showChanges }`. Turning it off deletes done comments |
+| `POST /comments/cancel?file=ID` | Takes back the file's sent comments no agent has yet, and stops Autopilot: `{ comments, cancelled }` |
+| `POST /comments/undo?file=ID&id=ID` | Sends one done comment back to the agent to be undone (⌘Z): `{ comments, sent }` |
+| `GET /layer-names?frame=ID` | The names of the frame's layers, for the outline while you comment: `{ frame, names }`. `names` is `null` while the mirror can't read Paper. `&again=1` asks Paper again when they're over 30 s old. |
+| `GET /links?file=ID` | The file's prototype links: `{ links }`, each `{ screen, layer, to, as }` (`to` is a frame's id, or `back`; `as` is `sheet`, `modal` or `menu` for one that opens over it, and none when it takes its place), or a field, `{ screen, layer, input }` (`text` or `password`) |
+| `POST /prototype?file=ID` | Asks the agent for a prototype of the frames selected in Paper, by itself, like a sent comment with `kind: 'prototype'`: `{ comments }`. 409 unless two or more frames of that file are selected. One at a time. |
 | `GET /autopilot`, `POST` `{ enabled }` | `{ enabled, available, running, step, error }` |
 | `GET /agents`, `POST /agents/connect` or `/agents/disconnect` `{ key }` | `{ agents, others, waiting }`. `key` is `claude`, `codex` or `cursor`. |
-| `POST /agent/hello`, `GET /agent/wait`, `/agent/next-send`, `/agent/comments`, `POST /agent/resolve` `{ ids }` | For `pmirror mcp`. The two waits are long polls (`timeout` in seconds, `agent` the session). `wait` picks the comments up; `next-send` only says there are some. |
+| `POST /agent/hello`, `GET /agent/wait`, `/agent/next-send`, `/agent/comments`, `POST /agent/resolve` `{ ids, notes, reasons }`, `POST /agent/links` `{ id, links }` | For `pmirror mcp`. The two waits are long polls (`timeout` in seconds, `agent` the session). `wait` picks the comments up; `next-send` only says there are some. A prototype request comes with `outlines`, `{ id: outline }` of its screens, when the helper could read them. |
 | `GET /fonts/<key>/<id>` | An installed font a preview uses (see [Fonts](#fonts)) |
 | `GET /` and the page's files | The local mirror page. Public, so it opens from links too. |
 
@@ -349,8 +367,9 @@ POST bodies are sent as `text/plain` so the Safari page at `localhost:47831` can
 | Code | Meaning |
 |---|---|
 | `0` | Normal stop. Launchers don't restart. |
-| `1` | Error (bad arguments, port used by another app). Launchers retry after 30 s. |
-| `75` | The helper has downloaded a newer `bridge.mjs` and put it in place. The launcher restarts right away (and refreshes it again, as on every start). |
+| `1` | Error (bad arguments, port used by another app). Launchers retry after 30 s. On a Mac, also after an update when the launcher itself has changed, so that it starts again with its new text. |
+| `75` | The helper has downloaded a newer `bridge.mjs` and put it in place. The launcher restarts right away (and looks for a newer one again, as on every start). |
+| `76` | Only from `bridge.mjs keep <package>`, which the launcher of an npm install runs: that package isn't newer, so keep the current helper. |
 
 ---
 

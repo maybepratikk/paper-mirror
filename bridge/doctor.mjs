@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { LABEL } from './install.mjs';
 import { ChangedError, ClosedError, findPaperCli, PaperClient } from './paper.mjs';
 import { describeProblem } from './paper-tools.mjs';
+import { isNewer } from './update.mjs';
 
 const TIMEOUT = 5000;
 
@@ -86,9 +87,9 @@ export async function diagnose({
     if (!response.ok) throw new Error('npm unavailable');
     const { version: latest } = await response.json();
     const current = helper?.app === 'paper-mirror' ? helper.version : version;
-    results.push(latest === current || current === 'dev'
-      ? { status: 'ok', text: `Up to date (${latest})` }
-      : { status: 'warn', text: `${latest} is available (running ${current})`, fix: 'It installs itself within a few minutes, or when you reload the mirror.' });
+    results.push(isNewer(latest, current)
+      ? { status: 'warn', text: `${latest} is available (running ${current})`, fix: 'It installs itself within a few minutes, or when you reload the mirror.' }
+      : { status: 'ok', text: `Up to date (${current})` });
   } catch {
     results.push({ status: 'warn', text: 'Couldn’t reach npm to check for updates', fix: 'Check your internet connection.' });
   }

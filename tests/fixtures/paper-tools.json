@@ -128,5 +128,32 @@
    },
    "type": "object"
   }
+ },
+ {
+  "name": "get_tree_summary",
+  "inputSchema": {
+   "additionalProperties": false,
+   "properties": {
+    "depth": {
+     "type": "number"
+    },
+    "fileId": {
+     "type": "string"
+    },
+    "nodeIds": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 20,
+     "minItems": 1,
+     "type": "array"
+    }
+   },
+   "required": [
+    "nodeIds",
+    "fileId"
+   ],
+   "type": "object"
+  }
  }
 ]

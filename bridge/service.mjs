@@ -6,9 +6,9 @@ import { createStore } from './store.mjs';
 import { createFontIndex } from './fonts.mjs';
 import { createReadStream } from 'node:fs';
 import { Watcher } from './watcher.mjs';
-import { createComments } from './comments.mjs';
-import { createAutopilot, findClaude } from './autopilot.mjs';
-import { KNOWN, connectAgent, createAgentRegistry, disconnectAgent, scanAgents } from './agents.mjs';
+import { createComments, MAX_COMMENT_BYTES } from './comments.mjs';
+import { AUTOPILOT_AGENT, createAutopilot, findClaude } from './autopilot.mjs';
+import { AGENT_GRACE, KNOWN, connectAgent, createAgentRegistry, disconnectAgent, scanAgents } from './agents.mjs';
 
 export const PORT = 47831;
 const PING_MS = 15_000;
@@ -22,14 +22,24 @@ function normalizeSite(site) {
 
 // The bridge is the only process that talks to Paper. Browsers reach it on
 // 127.0.0.1 only, and only from the site(s) it was started for.
-export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, onViewer = null, onCommentsSent = null, autopilotOptions = {}, agentsHome = undefined, mcpCommand = { command: process.execPath, args: [process.argv[1], 'mcp'] }, fontIndex = createFontIndex() } = {}) {
+export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, onViewer = null, onCommentsSent = null, autopilotOptions = {}, agentsHome = undefined, mcpCommand = { command: process.execPath, args: [process.argv[1], 'mcp'] }, fontIndex = createFontIndex(), agentGrace = AGENT_GRACE } = {}) {
   const comments = createComments({
     store,
     onSent: (batch) => { onCommentsSent?.(batch); autopilot.sent(); },
-    // The agent resolved some: they leave every open tab, which shows what it did.
+    // The agent resolved some: every open tab shows them done (or without
+    // them, if the user turned that off), and the design they changed.
     onChange: ({ fileId, comments: list }) => { broadcast('comments', { fileId, comments: list }); watcher.edited(fileId); },
+    keepResolved: () => settingsNow().showChanges,
+    isHeld: (taker) => holds(taker),
   });
-  const agents = createAgentRegistry({ onChange: () => broadcast('agents', agentsStatus()) });
+  // The page's settings, with their defaults.
+  const settingsNow = () => ({ showChanges: store.settings().showChanges !== false });
+  const agents = createAgentRegistry({
+    grace: agentGrace,
+    onChange: () => broadcast('agents', agentsStatus()),
+    // When an agent goes, the comments it had wait for an agent again.
+    onGone: () => freeGone(),
+  });
   // Every agent that could pick up comments: live, installed, set up or not.
   function agentsStatus() {
     const scan = scanAgents({ home: agentsHome, claudeBin: autopilotOptions.claude ?? findClaude });
@@ -40,16 +50,55 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       waiting: agents.waiting(),
     };
   }
+  // This start of the helper: Autopilot's run checks it's still working for it.
+  const helperId = randomUUID();
   const autopilot = createAutopilot({
-    comments, store, log, ...autopilotOptions, agentWaiting: () => agents.waiting(),
+    comments, store, log, helperId, ...autopilotOptions, agentWaiting: () => agents.waiting(),
     notify: (status) => broadcast('autopilot', status),
     onRevert: (fileId) => { broadcast('comments', { fileId, comments: comments.list(fileId) }); watcher.edited(fileId); },
+    onClaim: (fileId) => broadcast('comments', { fileId, comments: comments.list(fileId) }),
   });
+  // Whether a taker still has the comments it picked up: a live session, or
+  // Autopilot while it runs (a run the helper lost, when it crashed, stops by
+  // itself). Right after the helper starts, every taker has them for as long
+  // as an agent has to come back: one still at work is back as soon as its
+  // pmirror mcp finds the helper again, and its comments mustn't go to a
+  // second agent, or to Autopilot, meanwhile.
+  let justStarted = true;
+  function holds(taker) {
+    if (justStarted) return true;
+    return taker === AUTOPILOT_AGENT ? autopilot.running : agents.has(taker);
+  }
+  // The comments of a taker that's gone wait for an agent again: open tabs
+  // hear so, waiting agents get them (comments.release wakes them), and
+  // Autopilot takes them if it's on and no agent is waiting. Once the helper
+  // has started, so does anything sent that no agent has.
+  let closed = false;
+  function freeGone(started = false) {
+    if (closed) return;
+    const freed = comments.release();
+    for (const file of freed) broadcast('comments', file);
+    if ((freed.length || started) && comments.unclaimed()) autopilot.sent();
+  }
+  const starting = setTimeout(() => { justStarted = false; freeGone(true); }, agentGrace);
+  starting.unref?.();
+  // Whether another agent has this comment: then it's never handed to agent too.
+  const heldByOther = (comment, agent) => {
+    const by = comment.deliveredAt ? comment.deliveredTo : null;
+    return Boolean(by) && by !== agent && holds(by);
+  };
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
   const viewers = new Map(); // connection id -> response
   let pickedUpAt = 0; // when an agent last picked up comments: its edits come next
+  // The layers of each prototype request's screens, read from Paper when it's
+  // made, for the agent: in memory only, never with the request on disk.
+  const outlines = new Map(); // request id -> Promise<{ id: outline } | null>
+  const withOutlines = (list) => Promise.all(list.map(async (comment) => {
+    const layers = comment.kind === 'prototype' ? await outlines.get(comment.id) : null;
+    return layers ? { ...comment, outlines: layers } : comment;
+  }));
   let watcher;
   // Paper is only asked something while a preview tab is open and not paused (and
   // the watcher only does while you can see it), or to take its marks away after.
@@ -100,7 +149,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   // progress (0–1, or null when the size is unknown) while it downloads, or
   // failed when the download didn't work.
   let update = null;
-  const state = () => ({ ...watcher.status(), update, autopilot: autopilot.status(), agents: agentsStatus() });
+  const state = () => ({ ...watcher.status(), update, autopilot: autopilot.status(), agents: agentsStatus(), settings: settingsNow() });
 
   watcher = new Watcher({
     paper, store, log,
@@ -252,7 +301,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     // allowed site(s) and the helper's own page. Requests without an Origin
     // header must not come from another site either: an <img> pointing at
     // /events would otherwise keep a stream open and make the helper read Paper.
-    const live = url.pathname === '/events' || url.pathname.startsWith('/control/') || url.pathname === '/comments' || url.pathname === '/comments/send' || url.pathname === '/autopilot' || url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect' || url.pathname.startsWith('/agent/');
+    const live = url.pathname === '/events' || url.pathname.startsWith('/control/') || url.pathname === '/comments' || url.pathname === '/comments/send' || url.pathname === '/comments/cancel' || url.pathname === '/comments/undo' || url.pathname === '/layer-names' || url.pathname === '/links' || url.pathname === '/prototype' || url.pathname === '/autopilot' || url.pathname === '/settings' || url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect' || url.pathname.startsWith('/agent/');
     const fetchSite = req.headers['sec-fetch-site'];
     if (live && (origin ? !allowedOrigins.has(origin) : fetchSite === 'cross-site' || fetchSite === 'same-site')) {
       res.writeHead(403, cors).end();
@@ -290,10 +339,67 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return;
     }
 
+    // Settings: GET them, POST { showChanges } to switch showing what an agent
+    // changed. Off, the done comments go at once.
+    if (url.pathname === '/settings') {
+      const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(settingsNow()));
+      if (req.method === 'GET') { reply(); return; }
+      if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
+      readJson(req, 1000).then((body) => {
+        if (typeof body?.showChanges !== 'boolean') { res.writeHead(400, cors).end(); return; }
+        store.saveSettings({ showChanges: body.showChanges });
+        if (!body.showChanges) for (const file of comments.clearResolved()) broadcast('comments', file);
+        broadcast('settings', settingsNow());
+        reply();
+      }, () => res.writeHead(400, cors).end());
+      return;
+    }
+
+    // The Paper names of the frame's layers, while you comment on it (1 Paper
+    // call, then kept while a mirror is open). again=1 asks again for layers
+    // added since, at most every 30 seconds.
+    if (url.pathname === '/layer-names') {
+      if (req.method !== 'GET') { res.writeHead(405, cors).end(); return; }
+      const frameId = url.searchParams.get('frame') ?? '';
+      if (!/^[\w:-]{1,80}$/.test(frameId)) { res.writeHead(400, cors).end(); return; }
+      watcher.names(frameId, url.searchParams.get('again') === '1').then(
+        (names) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify({ frame: frameId, names })),
+        () => res.writeHead(500, cors).end(),
+      );
+      return;
+    }
+
+    // Prototypes: GET /links?file= gives the file's links (which layer opens
+    // which frame); POST /prototype?file= asks the agent to link the frames
+    // selected in Paper, at least two. It goes at once, like sent comments.
+    if (url.pathname === '/links' || url.pathname === '/prototype') {
+      const fileId = url.searchParams.get('file') ?? '';
+      if (!/^[\w:-]{1,80}$/.test(fileId)) { res.writeHead(400, cors).end(); return; }
+      const reply = (body) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+      if (url.pathname === '/links') {
+        if (req.method !== 'GET') { res.writeHead(405, cors).end(); return; }
+        reply({ links: comments.links(fileId) });
+        return;
+      }
+      if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
+      const screens = watcher.frames.filter((frame) => frame.fileId === fileId).map(({ nodeId, name }) => ({ node: nodeId, name: name ?? '' }));
+      const result = screens.length > 1 ? comments.prototype(fileId, screens) : null;
+      if (!result) { res.writeHead(409, cors).end(); return; }
+      const { id } = result.request;
+      if (!outlines.has(id)) {
+        outlines.set(id, watcher.outlines(fileId, result.request.screens.map((screen) => screen.node)));
+        for (const old of [...outlines.keys()].slice(0, -10)) outlines.delete(old);
+      }
+      broadcast('comments', { fileId, comments: result.comments });
+      reply({ comments: result.comments });
+      return;
+    }
+
     // Comments for the agent, per Paper file: GET lists them, PUT adds or
-    // updates one, DELETE removes one, POST /comments/send sends the drafts.
+    // updates one, DELETE removes one, POST /comments/send sends the drafts,
+    // POST /comments/undo?id= sends a done one back to be undone.
     // Every change goes out to all open tabs, so they stay in step.
-    if (url.pathname === '/comments' || url.pathname === '/comments/send') {
+    if (url.pathname === '/comments' || url.pathname === '/comments/send' || url.pathname === '/comments/cancel' || url.pathname === '/comments/undo') {
       const fileId = url.searchParams.get('file') ?? '';
       if (!/^[\w:-]{1,80}$/.test(fileId)) { res.writeHead(400, cors).end(); return; }
       const reply = (body) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(body));
@@ -305,10 +411,29 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
         reply(result);
         return;
       }
+      if (url.pathname === '/comments/undo') {
+        if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
+        const result = comments.undo(fileId, url.searchParams.get('id') ?? '');
+        broadcast('comments', { fileId, comments: result.comments });
+        reply(result);
+        return;
+      }
+      // Cancel: sent comments no agent has yet come back as drafts, and
+      // Autopilot stops (what it hadn't resolved comes back when it has).
+      // Another agent that has them works on in its own chat.
+      if (url.pathname === '/comments/cancel') {
+        if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
+        autopilot.cancel();
+        const result = comments.cancel(fileId);
+        broadcast('comments', { fileId, comments: result.comments });
+        reply(result);
+        return;
+      }
       if (req.method === 'GET') { reply({ comments: comments.list(fileId) }); return; }
-      if (req.method === 'DELETE') { changed(comments.remove(fileId, url.searchParams.get('id') ?? '')); return; }
+      // read=1: you read a done comment and closed it (see comments.read).
+      if (req.method === 'DELETE') { const id = url.searchParams.get('id') ?? ''; changed(url.searchParams.get('read') === '1' ? comments.read(fileId, id) : comments.remove(fileId, id)); return; }
       if (req.method !== 'PUT') { res.writeHead(405, cors).end(); return; }
-      readJson(req, 100_000).then(
+      readJson(req, MAX_COMMENT_BYTES).then(
         (body) => {
           const list = comments.put(fileId, body?.comment);
           if (list) changed(list); else res.writeHead(400, cors).end();
@@ -323,15 +448,24 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     // reachable from another website.
     if (url.pathname.startsWith('/agent/')) {
       const reply = (body) => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+      // Open tabs show that an agent has these ("Iterating", not "Waiting for agent").
+      const pickedUp = (batch) => {
+        for (const fileId of new Set(batch.map((comment) => comment.file))) broadcast('comments', { fileId, comments: comments.list(fileId) });
+      };
       // Listing counts as picking up, so wait_for_comments won't hand them over again.
       if (url.pathname === '/agent/comments' && req.method === 'GET') {
-        comments.wait(0).then(() => {
-          const open = comments.open();
+        const agent = url.searchParams.get('agent');
+        // It's live while it asks, so what it picks up is freed only if it goes.
+        res.on('close', agents.opened(agent, 'list'));
+        comments.wait(0, undefined, agent).then((batch) => {
+          const open = comments.open().filter((comment) => !heldByOther(comment, agent));
           if (open.length) pickedUpAt = Date.now();
-          reply({ comments: open });
-        });
+          pickedUp(batch);
+          return withOutlines(open);
+        }).then((open) => reply({ comments: open }));
         return;
       }
+      if (url.pathname === '/agent/helper' && req.method === 'GET') { reply({ helper: helperId }); return; }
       if (url.pathname === '/agent/hello' && req.method === 'POST') {
         readJson(req, 2000).then((body) => { agents.hello(body?.id, body?.client?.name, body?.client?.version); reply({ ok: true }); }, () => res.writeHead(400, cors).end());
         return;
@@ -339,13 +473,14 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       if (url.pathname === '/agent/wait' && req.method === 'GET') {
         const seconds = Math.min(600, Math.max(1, Number(url.searchParams.get('timeout')) || 240));
         const stop = new AbortController();
-        const done = agents.opened(url.searchParams.get('agent'), 'wait');
+        const agent = url.searchParams.get('agent');
+        const done = agents.opened(agent, 'wait');
         req.on('close', () => { done(); stop.abort(); });
-        comments.wait(seconds * 1000, stop.signal).then((batch) => {
+        comments.wait(seconds * 1000, stop.signal, agent).then((batch) => {
           if (stop.signal.aborted && !batch.length) return;
           if (batch.length) pickedUpAt = Date.now();
-          for (const fileId of new Set(batch.map((comment) => comment.file))) broadcast('comments', { fileId, comments: comments.list(fileId) });
-          reply({ comments: batch });
+          pickedUp(batch);
+          withOutlines(batch).then((list) => reply({ comments: list }));
         });
         return;
       }
@@ -357,9 +492,26 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
         comments.nextSend(seconds * 1000, stop.signal).then((waitingCount) => { if (!stop.signal.aborted) reply({ waiting: waitingCount }); });
         return;
       }
+      // A prototype's links: they replace the earlier ones from its frames, and
+      // the request is done. Open tabs make those layers clickable.
+      if (url.pathname === '/agent/links' && req.method === 'POST') {
+        readJson(req, 200_000).then(
+          (body) => {
+            const result = typeof body?.id === 'string' ? comments.link(body.id, body.links) : null;
+            if (!result) { reply({ linked: null }); return; }
+            outlines.delete(body.id);
+            broadcast('comments', { fileId: result.fileId, comments: result.comments });
+            broadcast('links', { fileId: result.fileId, links: result.links });
+            reply({ linked: result.linked });
+          },
+          () => { if (!res.headersSent) res.writeHead(400, cors).end(); },
+        );
+        return;
+      }
       if (url.pathname === '/agent/resolve' && req.method === 'POST') {
         readJson(req, 100_000).then(
-          (body) => reply({ resolved: comments.resolve(body?.ids) }),
+          // The ones it couldn't do go back first: never resolved as done too.
+          (body) => { const returned = comments.giveBack(body?.reasons); reply({ resolved: comments.resolve(body?.ids, body?.notes), returned }); },
           () => { if (!res.headersSent) res.writeHead(400, cors).end(); },
         );
         return;
@@ -408,6 +560,8 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return port;
     },
     async close() {
+      closed = true;
+      clearTimeout(starting);
       autopilot.stop();
       for (const id of [...viewers.keys()]) watcher.removeViewer(id);
       store.flush();

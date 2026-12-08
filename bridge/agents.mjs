@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { AUTOPILOT_AGENT } from './autopilot.mjs';
 
 export const KNOWN = [
   { key: 'claude', name: 'Claude Code' },
@@ -88,8 +89,9 @@ export function disconnectAgent(key, { home = homedir() } = {}) {
 // Live agents: a running `pmirror mcp` says hello once, then keeps a request
 // open the whole time (waiting for the next send). It's gone a little after
 // its last request closes.
-const GRACE = 15_000;
-export function createAgentRegistry({ onChange = () => {}, now = Date.now } = {}) {
+export const AGENT_GRACE = 15_000;
+// onGone: a session went (the comments it had wait for an agent again).
+export function createAgentRegistry({ onChange = () => {}, onGone = () => {}, now = Date.now, grace = AGENT_GRACE } = {}) {
   const sessions = new Map(); // id -> { id, key, name, open, waiting, lastSeen }
   const timers = new Map();
   const changed = () => onChange();
@@ -106,23 +108,31 @@ export function createAgentRegistry({ onChange = () => {}, now = Date.now } = {}
     if (!session || session.open > 0) return;
     clearTimeout(timers.get(id));
     const timer = setTimeout(() => {
-      if (get(id)?.open === 0) { sessions.delete(id); timers.delete(id); changed(); }
-    }, GRACE);
+      if (get(id)?.open === 0) { sessions.delete(id); timers.delete(id); changed(); onGone(id); }
+    }, grace);
     timer.unref?.();
     timers.set(id, timer);
   }
   return {
+    // pmirror mcp says hello again on every loop, while its requests are
+    // open: the same session is updated, so those requests still count down
+    // on it when they close.
     hello(id, clientName, clientVersion) {
       if (typeof id !== 'string' || !/^[\w-]{6,64}$/.test(id)) return;
+      const about = { key: agentKey(clientName), name: String(clientName ?? '').slice(0, 80) || 'Agent', version: String(clientVersion ?? '').slice(0, 40), lastSeen: now() };
       const known = get(id);
-      sessions.set(id, { id, key: agentKey(clientName), name: String(clientName ?? '').slice(0, 80) || 'Agent', version: String(clientVersion ?? '').slice(0, 40), open: known?.open ?? 0, waiting: known?.waiting ?? 0, lastSeen: now() });
+      if (known) Object.assign(known, about);
+      else sessions.set(id, { id, ...about, open: 0, waiting: 0 });
       settle(id);
       changed();
     },
     // A request from that agent is open (kind 'wait' when it's waiting for comments).
+    // One whose hello hasn't arrived yet (it's sent without waiting, and a
+    // helper that restarted hasn't had one) still counts, named once it does.
     opened(id, kind) {
+      if (typeof id !== 'string' || !/^[\w-]{6,64}$/.test(id)) return () => {};
+      if (!get(id)) sessions.set(id, { id, key: 'other', name: 'Agent', version: '', lastSeen: now(), open: 0, waiting: 0 });
       const session = touch(id);
-      if (!session) return () => {};
       session.open += 1;
       if (kind === 'wait') { session.waiting += 1; changed(); }
       let closed = false;
@@ -135,7 +145,9 @@ export function createAgentRegistry({ onChange = () => {}, now = Date.now } = {}
         settle(id);
       };
     },
-    list: () => [...sessions.values()].map(({ id, key, name, version, waiting }) => ({ id, key, name, version, waiting: waiting > 0 })),
+    has: (id) => sessions.has(id),
+    // Autopilot's own pmirror mcp isn't one of the user's agents.
+    list: () => [...sessions.values()].filter(({ id }) => id !== AUTOPILOT_AGENT).map(({ id, key, name, version, waiting }) => ({ id, key, name, version, waiting: waiting > 0 })),
     waiting: () => [...sessions.values()].some((session) => session.waiting > 0),
   };
 }

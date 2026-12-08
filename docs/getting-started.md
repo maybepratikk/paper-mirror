@@ -148,6 +148,7 @@ The preview shows the frame as a real web page, with real text, layout and fonts
 
 The floating toolbar in the corner:
 
+- **Gear:** settings. **Show what changed** (on unless you switch it off) keeps a done comment as a green pin until you've read what the agent did ([below](#comments-for-your-agent)).
 - **Plug:** your agents. Shows who's connected, connects one, and turns on Autopilot ([below](#comments-for-your-agent)). The green dot means an agent is connected or Autopilot is on.
 - **Speech bubble** (or <kbd>C</kbd>): turns commenting on and off.
 - **Arrows** (or <kbd>F</kbd>): **Show at 1440 px** (with your frame's own width) shows the frame at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** fits it to the window again. Its tip also says how wide the window is now. The button is hidden when both look the same. The mirror remembers it for each frame.
@@ -167,8 +168,11 @@ Drag the toolbar anywhere. It remembers its position.
 | <kbd>R</kbd> | Refresh now |
 | <kbd>F</kbd> | Show the frame at its design width, or fit it back to the window |
 | <kbd>C</kbd> | Comment on a layer |
+| <kbd>↑</kbd> <kbd>↓</kbd> | While commenting: outline the layer around the one you point at, or go back |
+| <kbd>⇧</kbd>-click | While writing a comment: make it about that layer too, or take it off |
 | <kbd>V</kbd> or <kbd>Esc</kbd> | Stop commenting |
 | <kbd>⇧</kbd> <kbd>S</kbd> | Send your draft comments to your agent |
+| <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd> on Windows) | Undo the agent's last change on this frame |
 | Arrow keys | Move the toolbar when it has focus (hold <kbd>Shift</kbd> for bigger steps) |
 | <kbd>Home</kbd> | Put the toolbar back in its corner (when it has focus) |
 
@@ -178,15 +182,21 @@ Comment on the preview, and your own AI agent makes the changes in Paper.
 
 #### Writing comments
 
-- Press <kbd>C</kbd> or click the speech bubble. Layers are outlined as you move over them.
-- Click where you mean, and write. The box's pointed corner marks the spot.
+- Press <kbd>C</kbd> or click the speech bubble. Layers are outlined as you move over them, with their name from Paper.
+- <kbd>↑</kbd> outlines the layer it sits in, like the card around a title, and <kbd>↓</kbd> goes back. Your click comments on the outlined layer. For the whole frame, click empty space in it, or press <kbd>↑</kbd> until the frame is outlined.
+- Click where you mean, and write. The box's pointed corner marks the spot. Near the top of the window, the frame scrolls back a little to make room for it.
+- While you write, <kbd>⇧</kbd>-click other layers to make one comment about all of them, like two buttons that should match. They stay outlined while the comment is open. <kbd>⇧</kbd>-click one again to take it off.
 - <kbd>↵</kbd> posts the comment, and its numbered pin comes out of the box. <kbd>⇧</kbd> <kbd>↵</kbd> adds a line.
 - Your next click only closes the comment you're looking at. Click a pin to read, edit or delete it.
+- Delete a layer in Paper and its comments keep their pins, where you clicked on the frame. Their box says **Layer removed**.
+- A comment your agent couldn't do comes back as a draft, and its box says why, until you change it or send it again.
 - <kbd>V</kbd> or <kbd>Esc</kbd> leaves comment mode.
 
-Press **Send to agent** (or <kbd>⇧</kbd> <kbd>S</kbd>) to send every draft in the file at once. The button shows **Iterating** until the agent is done. Each comment it resolves disappears from the mirror, pin and all. Editing a comment you've already sent makes it a draft again.
+Press **Send to agent** (or <kbd>⇧</kbd> <kbd>S</kbd>) to send every draft in the file at once. The button shows **Waiting for agent** until an agent picks them up, then **Iterating** until it's done. Changed your mind? Click it while it says **Waiting for agent** (it reads **Cancel** under the pointer), and the comments come back as drafts. Each comment it resolves turns into a green pin with a check. Click it to see your words and the agent's line on what it changed, like *Title 32 → 40px*. Once you close it, it's gone. Don't like it? Press <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd> on Windows): the newest green pin on the frame, or the one you have open, goes back to the agent, which puts back what it changed. To have done comments disappear straight away, open the gear and switch off **Show what changed** (there's then nothing to undo). Editing a comment you've already sent makes it a draft again.
 
-The agent gets, for each comment: your words, the Paper file and frame, the exact layer (its id in Paper, its HTML and its text), and where on it you clicked.
+The agent gets, for each comment: your words, the Paper file and frame, the exact layer (its id and name in Paper, its HTML and its text), and where on it you clicked. A comment about several layers has the same for each of them. It also gets how you saw the frame: your window's width, whether the frame fit the window or showed at its design width (F), the width it was laid out at, and the layer's size there.
+
+The names cost 1 Paper call when you start commenting on a frame, and one more at most every 30 seconds when you point at a layer that's new since.
 
 #### Who takes the comments
 
@@ -208,6 +218,7 @@ Turn it on in the Agents menu, where it's listed if [Claude Code](https://claude
 - It can use Paper's tools and Paper Mirror's, and it changes your design without asking first. It has no commands, files or web of its own. [Exactly what it can and can't do](security.md#what-autopilot-can-and-cant-do).
 - The Agents menu shows what it's doing.
 - Comments it couldn't do come back as drafts, and the reason is in the Send button's tooltip. A run stops after 15 minutes.
+- To stop it sooner, click the Send button while it says **Iterating** (it reads **Cancel**). What it had already changed in Paper stays, and the comments it hadn't resolved come back as drafts.
 
 #### Your own agent
 
@@ -230,7 +241,7 @@ This uses Claude Code's channels, a research preview, so the flag may change. Au
 
 #### Where comments are kept
 
-On your computer, per Paper file, until they're resolved or you delete them. They survive reloads, and every open mirror tab shows the same ones. See [Privacy](privacy.md#what-an-agent-sees) for what an agent sees.
+On your computer, per Paper file, until you've read what the agent did (or, with **Show what changed** off, until it's done), or you delete them. They survive reloads, and every open mirror tab shows the same ones. See [Privacy](privacy.md#what-an-agent-sees) for what an agent sees.
 
 ### Saver and Live
 

@@ -15,7 +15,8 @@
 // line, the pin's.
 //
 // kind 'grow': the pin itself grows into the box it opens (or shrinks back),
-// one shape whose size and corners flow between the two.
+// one shape whose size and corners flow between the two. onPinness follows it
+// (1: the pin, 0: the box), for a done pin's green.
 //
 // Both are timed and eased (no springs, no bounce), and every motion curve
 // has a continuous speed, so nothing kinks. While one runs, the glass's
@@ -164,7 +165,7 @@ const pathIn = (parent) => parent.appendChild(document.createElementNS(SVG, 'pat
 // cut short can be carried on from where it was: pass its stop.pinness as from.
 // 'split' starts from the box at start; merging before it's done carries on
 // from its stop.now.
-export function fleshMorph(surface, { pin, card, direction, kind = 'merge', label, parts = [], duration, flip = [false, false], from = direction === 'in' ? 0 : 1, start: startBox = null, now = null, onDone }) {
+export function fleshMorph(surface, { pin, card, direction, kind = 'merge', label, parts = [], duration, flip = [false, false], from = direction === 'in' ? 0 : 1, start: startBox = null, now = null, onPinness, onDone }) {
   if (now) card = now.card;
   const [fx, fy] = flip;
   const PIN_RADII = corners(14, flip);
@@ -215,6 +216,10 @@ export function fleshMorph(surface, { pin, card, direction, kind = 'merge', labe
   });
   // Moves the words with the glass they're on; the cut stays with the glass.
   const offsets = parts.map((part) => [box.left - part.offsetLeft, box.top - part.offsetTop]);
+  // The box's pointed corner, where the pin is: the words grow from there.
+  const corner = [card.left + (fx ? card.width : 0), card.top + (fy ? 0 : card.height)];
+  const origins = parts.map((part) => [corner[0] - part.offsetLeft, corner[1] - part.offsetTop]);
+  if (kind === 'grow') parts.forEach((part, index) => (part.style.transformOrigin = `${origins[index][0]}px ${origins[index][1]}px`));
   function shift(x, y) {
     parts.forEach((part, index) => {
       part.style.translate = x || y ? `${x}px ${y}px` : '';
@@ -254,6 +259,7 @@ export function fleshMorph(surface, { pin, card, direction, kind = 'merge', labe
     // Quick off the mark, soft landing, both ways, from wherever it starts.
     const e = direction === 'out' ? from * (1 - outQuart(1 - t)) : from + (1 - from) * outQuart(t);
     pinness = e;
+    onPinness?.(e); // so a done pin's green can go with the shape
     const x = lerp(c.x, p.x, e);
     const w = lerp(c.w, p.w, e);
     const h = lerp(c.h, p.h, e);
@@ -261,9 +267,20 @@ export function fleshMorph(surface, { pin, card, direction, kind = 'merge', labe
     const r = lerp(16, 14, e);
     const d = roundedRect(x, y, w, h, corners(r, flip));
     show(d, { d, e, alpha: 1 });
-    placeLabel(); // the number stays where the pin has it
-    label.style.opacity = String(smooth(0.6, 1, e));
-    for (const part of parts) part.style.opacity = String(1 - smooth(0.1, 0.7, e));
+    // The pin's number (or check) stays in the middle of the shape, and softly
+    // goes as soon as it opens (and comes back only as it's nearly a pin).
+    const mark = smooth(0.7, 0.95, e);
+    Object.assign(label.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', fontSize: '12px', opacity: String(mark), scale: String(lerp(0.8, 1, mark)), filter: mark < 1 ? `blur(${(1 - mark) * 3}px)` : '' });
+    // The words grow with the glass, from its pointed corner, so its edge never
+    // cuts through them, and come into focus as it nears its full size.
+    const fit = Math.min(1, w / c.w, h / c.h);
+    const words = 1 - smooth(0.03, 0.4, e);
+    parts.forEach((part, index) => {
+      Object.assign(part.style, { opacity: String(words), scale: fit < 1 ? String(fit) : '', filter: words < 1 ? `blur(${(1 - words) * 4}px)` : '' });
+      // A part's cut scales with it, so it's drawn that much bigger to stay the glass's outline.
+      const [ox, oy] = origins[index];
+      partPaths[index].setAttribute('transform', `translate(${ox} ${oy}) scale(${1 / Math.max(fit, 0.01)}) translate(${offsets[index][0] - ox} ${offsets[index][1] - oy})`);
+    });
   }
 
   // Merging and splitting are worked out one way only, with the card on the
@@ -363,7 +380,7 @@ export function fleshMorph(surface, { pin, card, direction, kind = 'merge', labe
     placeLabel();
     label.style.opacity = String(now ? lerp(now.number, 1, smooth(0, 0.4, t)) : 1);
     const text = 1 - smooth(0, 0.24, t);
-    for (const part of parts) part.style.opacity = String(text);
+    for (const part of parts) Object.assign(part.style, { opacity: String(text), filter: text < 1 ? `blur(${(1 - text) * 4}px)` : '' });
   }
 
   const draw = { grow, merge, split }[kind];
@@ -385,8 +402,8 @@ export function fleshMorph(surface, { pin, card, direction, kind = 'merge', labe
     defs.remove();
     surface.removeAttribute('data-morphing');
     for (const key of ['left', 'top', 'width', 'height', 'clipPath']) surface.style[key] = '';
-    for (const key of ['left', 'top', 'width', 'height', 'fontSize', 'opacity']) label.style[key] = '';
-    for (const part of parts) { part.style.opacity = ''; part.style.clipPath = ''; part.style.translate = ''; }
+    for (const key of ['left', 'top', 'width', 'height', 'fontSize', 'opacity', 'scale', 'filter']) label.style[key] = '';
+    for (const part of parts) for (const key of ['opacity', 'clipPath', 'translate', 'scale', 'filter', 'transformOrigin']) part.style[key] = '';
   };
   Object.defineProperties(stop, { pinness: { get: () => pinness }, now: { get: () => state } });
   return stop;

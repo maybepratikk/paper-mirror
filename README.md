@@ -55,14 +55,14 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 
 ## What's new
 
-**0.7.4 · 4 December 2026**
+**0.7.5 · 8 December 2026**
 
-- **No more flash.** Only the layers you changed are redrawn, so the preview never goes blank, and scrolling and shaders carry on.
-- **Faster colour and text edits.** Within about 2 seconds in Live. Saver shows them too now: by itself on Paper Pro, and when you rest your pointer on the mirror on the free plan.
-- **Narrow windows work.** Words stay whole, cards go under each other, tables keep their columns, and apps open with their main panel.
-- **Tall windows fill up.** Panels and sidebars reach the bottom, and footers stay there.
-- **It goes on when you come back,** after it paused by itself.
-- **Pictures from Paper are back,** and so are arrowheads and other parts of vectors that were missing.
+- **See what your agent changed.** A done comment turns into a green pin. Click it to read the change, like "Title 32 → 40px", and press <kbd>⌘</kbd> <kbd>Z</kbd> to put it back.
+- **Waiting for agent, and Cancel.** Send says whether an agent has your comments yet, and you can take them back.
+- **Comment on the right layer.** The outline shows the layer's name from Paper, <kbd>↑</kbd> picks the layer around it, and <kbd>⇧</kbd>-click adds more layers to one comment.
+- **When your agent can't do a comment,** it comes back to you with the reason on it.
+- **The agent knows how you saw the frame,** like how wide your window was, so "this wraps badly" makes sense to it.
+- **Updates only go forward,** and a deleted layer's comments keep their pins.
 
 Installed helpers update themselves. [Everything in this version, and the ones before](CHANGELOG.md)
 
@@ -137,6 +137,7 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 
 | Control | What it does |
 |---|---|
+| **Gear** | Settings: **Show what changed**, on unless you switch it off |
 | **Plug** | Your agents: who's connected, connecting one, and **Autopilot**. The green dot means an agent is connected or Autopilot is on. |
 | **Speech bubble** | Turns commenting on and off |
 | **Arrows** | Shows the frame at its design width, or fits it back to the window. Hidden when that's the same. |
@@ -145,7 +146,7 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 | **Frame menu** | Appears when several frames are selected in Paper, to switch between them |
 | **ⓘ** | Appears when the frame, or part of it, won't adapt to the window, with a tip on how to fix it in Paper |
 | **Download icon** | Appears when an update is waiting. Click it to update; it fills up as the update downloads. |
-| **Send to agent** | Appears when you have draft comments: hands them all to your agent. Shows **Iterating** until the agent resolves them. |
+| **Send to agent** | Appears when you have draft comments: hands them all to your agent. Shows **Waiting for agent** until an agent picks them up, then **Iterating** until it resolves them. Click it while it waits, or while Autopilot works, to cancel: the comments come back as drafts. |
 
 | Key | What it does |
 |---|---|
@@ -153,6 +154,8 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 | <kbd>R</kbd> | Refresh now |
 | <kbd>F</kbd> | Show the frame at its design width, or fit it back to the window |
 | <kbd>C</kbd> | Comment: click a layer and write (<kbd>↵</kbd> posts, <kbd>⇧</kbd> <kbd>↵</kbd> adds a line) |
+| <kbd>↑</kbd> <kbd>↓</kbd> | While commenting: outline the layer around the one you point at, or go back |
+| <kbd>⇧</kbd>-click | While writing a comment: make it about that layer too, or take it off |
 | <kbd>V</kbd> or <kbd>Esc</kbd> | Stop commenting |
 | <kbd>⇧</kbd> <kbd>S</kbd> | Send your draft comments to your agent |
 | Arrow keys | Move the toolbar when it has focus (hold <kbd>Shift</kbd> for bigger steps) |
@@ -162,11 +165,11 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 
 Comment on the preview, press Send, and your own agent makes the changes in Paper. The mirror then shows the result.
 
-1. Press <kbd>C</kbd>, click anything in the preview, and write. <kbd>↵</kbd> posts it as a numbered pin.
-2. Press **Send to agent** (or <kbd>⇧</kbd> <kbd>S</kbd>). The button shows **Iterating** while the agent works.
-3. Each comment is resolved as it's done: its pin disappears, and you see the new design.
+1. Press <kbd>C</kbd>, click anything in the preview, and write. <kbd>⇧</kbd>-click more layers to make one comment about all of them. <kbd>↵</kbd> posts it as a numbered pin.
+2. Press **Send to agent** (or <kbd>⇧</kbd> <kbd>S</kbd>). The button shows **Waiting for agent** until your agent picks them up, then **Iterating** while it works. Until it picks them up, clicking it again cancels.
+3. Each comment is resolved as it's done: its pin turns green, and you see the new design. Click the pin to read what the agent changed. It goes once you've read it. Press <kbd>⌘</kbd> <kbd>Z</kbd> (<kbd>Ctrl</kbd> <kbd>Z</kbd>) and the agent undoes its last change. (To have done pins just disappear, switch off **Show what changed** under the gear.)
 
-The agent isn't guessing from a screenshot. Each comment carries the exact Paper layer it's on, that layer's HTML and text, and where you clicked.
+The agent isn't guessing from a screenshot. Each comment carries the exact Paper layers it's on, their names, HTML and text, and where you clicked.
 
 **Who does the work?** Click the plug in the toolbar and choose:
 
@@ -179,7 +182,7 @@ The agent isn't guessing from a screenshot. Each comment carries the exact Paper
 
 If an agent is already waiting, it gets the comments. Otherwise Autopilot does, if it's on. Both use your own plan with that agent; Paper Mirror has no account of its own.
 
-Comments stay on your computer until they're resolved or you delete them. [More about comments](docs/getting-started.md#comments-for-your-agent).
+Comments stay on your computer until you've read what the agent did, or you delete them. [More about comments](docs/getting-started.md#comments-for-your-agent).
 
 **Saver or Live?**
 

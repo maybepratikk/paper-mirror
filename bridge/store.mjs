@@ -13,8 +13,9 @@ export function defaultDataDir() {
 
 // Keeps a count of the mirror's own counted Paper calls (per day, for the last
 // week), the chosen settings, and comments for the user's agent (per Paper
-// file, until resolved). Never a design: frames only live in memory while a
-// mirror tab is open.
+// file, until resolved), and the links of prototypes (per file: which layer
+// opens which frame, by id). Never a design: frames only live in memory while
+// a mirror tab is open.
 // With no dir it keeps everything in memory (tests, dev).
 export function createStore(dir = null) {
   const read = (name, fallback) => {
@@ -39,7 +40,9 @@ export function createStore(dir = null) {
   let settings = read('settings.json', {});
   let pending;
   const notes = new Map(); // without a dir: comments per file, in memory
+  const linked = new Map(); // without a dir: prototype links per file, in memory
   const commentFile = (fileId) => `comments-${String(fileId).replace(/[^\w-]/g, '_').slice(0, 80)}.json`;
+  const linksFile = (fileId) => `links-${String(fileId).replace(/[^\w-]/g, '_').slice(0, 80)}.json`;
 
   const today = () => new Date().toISOString().slice(0, 10);
   const prune = () => {
@@ -74,6 +77,12 @@ export function createStore(dir = null) {
       // Nothing left for this file: no file either.
       if (list.length === 0) { rmSync(join(dir, commentFile(fileId)), { force: true }); return; }
       write(commentFile(fileId), list);
+    },
+    links: (fileId) => (dir ? read(linksFile(fileId), []) : linked.get(fileId) ?? []),
+    saveLinks(fileId, list) {
+      if (!dir) { linked.set(fileId, list); return; }
+      if (list.length === 0) { rmSync(join(dir, linksFile(fileId)), { force: true }); return; }
+      write(linksFile(fileId), list);
     },
   };
 }

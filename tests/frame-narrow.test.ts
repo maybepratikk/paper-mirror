@@ -315,4 +315,551 @@ describe.skipIf(!hasBrowser)('a window narrower than the design', () => {
     expect(html).toContain('Pages</div>');
     expect(html).not.toContain('!important');
   }, 60000);
+
+  it('keeps the pin of a deleted layer where it was clicked on the frame', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const gone: string[][] = [];
+      let spot: number[] = [], point: number[] = [];
+      addEventListener('message', ({ data }) => {
+        if (data.mirrorGone) gone.push(data.mirrorGone);
+        if (data.mirrorPick) ({ spot, point } = data.mirrorPick);
+      });
+      postMessage({ mirrorComments: { on: true, pins: [] } }, '*');
+      const pins = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-mirror-pin]:not([data-leaving])')]
+        .map((p) => [p.dataset.mirrorPin, [Math.round(parseFloat(p.style.left)), Math.round(parseFloat(p.style.top)), p.hasAttribute('data-gone')]]));
+      setTimeout(() => {
+        const stat = document.querySelector<HTMLElement>('[data-name="stat"]')!;
+        const r = stat.getBoundingClientRect();
+        stat.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 30, clientY: r.top + 20 }));
+        const root = document.querySelector('[data-preview-root]')!.getBoundingClientRect();
+        setTimeout(() => postMessage({ mirrorComments: { on: false, pins: [
+          { id: 'kept', node: stat.id, at: [0.5, 0.5], n: 1, state: 'draft' },
+          { id: 'deleted', node: 'deleted-1', at: [0.5, 0.5], spot, n: 2, state: 'sent' },
+          { id: 'older', node: 'deleted-2', at: [0.5, 0.5], n: 3, state: 'resolved' },
+        ] } }, '*'), 20); // once the click's pick has come in
+        setTimeout(() => {
+          const shown = pins();
+          postMessage({ mirrorComments: { on: false, pins: [{ id: 'kept', node: stat.id, at: [0.5, 0.5], n: 1, state: 'draft' }] } }, '*');
+          setTimeout(() => done({ gone, spot, point: point.map(Math.round), shown, stat: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)], root: [Math.round(root.left + 12), Math.round(root.top + 12)] }), 300);
+        }, 80);
+      }, 50);
+    }));
+    expect(seen.spot.every((share: number) => share > 0 && share < 1)).toBe(true);
+    expect(seen.shown.kept).toEqual([...seen.stat, false]);
+    expect(seen.shown.deleted).toEqual([...seen.point, true]); // where it was clicked
+    expect(seen.shown.older).toEqual([...seen.root, true]); // no spot kept: the frame's top left
+    expect(seen.gone).toEqual([['deleted', 'older'], []]);
+    expect(browser.errors).toEqual([]);
+  }, 60000);
+
+  it('scrolls back at once when the page makes room for a comment box', async () => {
+    await browser.show(landing(), 600);
+    const seen = await browser.run(() => new Promise<number[]>((done) => {
+      scrollTo({ top: 300, behavior: 'instant' });
+      document.documentElement.style.scrollBehavior = 'smooth'; // a design's own smooth scrolling doesn't slow it
+      const at = [scrollY, document.documentElement.scrollHeight - innerHeight];
+      postMessage({ mirrorScrollBy: -120 }, '*');
+      postMessage({ mirrorScrollBy: 'up' }, '*');
+      setTimeout(() => { at.push(scrollY); done(at); }, 50);
+    }));
+    expect(seen[1]).toBeGreaterThan(300);
+    expect([seen[0], seen[2]]).toEqual([300, 180]);
+  }, 60000);
+
+  it('says where an open comment’s point is as the frame scrolls and the window changes', async () => {
+    await browser.show(landing(), 600);
+    const points: any[] = [];
+    const center = () => browser.run(() => {
+      const r = document.querySelector('[data-name="title"]')!.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2].map(Math.round);
+    });
+    const heard = () => browser.run(() => new Promise<any[]>((done) => setTimeout(() => done((window as any).heard.splice(0)), 100)));
+    await browser.run(() => {
+      (window as any).heard = [];
+      addEventListener('message', ({ data }) => { if (data.mirrorPoint) (window as any).heard.push({ ...data.mirrorPoint, point: data.mirrorPoint.point.map(Math.round) }); });
+      const title = document.querySelector('[data-name="title"]')!;
+      postMessage({ mirrorComments: { on: true, pins: [], follow: { id: 3, node: title.id, at: [0.5, 0.5] } } }, '*');
+    });
+    points.push(await heard());
+    await browser.run(() => { scrollTo({ top: 40, behavior: 'instant' }); });
+    points.push(await heard());
+    await browser.resize(420);
+    points.push(await heard());
+    const now = await center();
+    // The same point again says nothing; another comment starts over.
+    await browser.run(() => { const title = document.querySelector('[data-name="title"]')!; postMessage({ mirrorComments: { on: true, pins: [], follow: { id: 3, node: title.id, at: [0.5, 0.5] } } }, '*'); });
+    points.push(await heard());
+    await browser.run(() => { const title = document.querySelector('[data-name="title"]')!; postMessage({ mirrorComments: { on: true, pins: [], follow: { id: 4, node: title.id, at: [0.5, 0.5] } } }, '*'); });
+    points.push(await heard());
+    await browser.run(() => { postMessage({ mirrorComments: { on: true, pins: [] } }, '*'); scrollTo({ top: 0, behavior: 'instant' }); });
+    points.push(await heard());
+    expect(points[0]).toHaveLength(1);
+    const [first] = points[0];
+    expect(points[1]).toEqual([{ id: 3, point: [first.point[0], first.point[1] - 40] }]);
+    expect(points[2].at(-1)).toEqual({ id: 3, point: now });
+    expect(now).not.toEqual(points[1][0].point);
+    expect(points[3]).toEqual([]);
+    expect(points[4]).toEqual([{ id: 4, point: now }]);
+    expect(points[5]).toEqual([]); // nothing open
+    expect(browser.errors).toEqual([]);
+  }, 60000);
+
+  it('gives the pin focus again once it’s back, and says when it was opened from the keyboard', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const opened: boolean[] = [];
+      addEventListener('message', ({ data }) => { if (data.mirrorPin) opened.push(data.mirrorPin.key); });
+      const stat = document.querySelector('[data-name="stat"]')!;
+      const pins = (active: boolean) => [{ id: 'a', node: stat.id, at: [0.5, 0.5], n: 1, state: 'sent', active }];
+      postMessage({ mirrorComments: { on: false, pins: pins(false) } }, '*');
+      setTimeout(() => {
+        const pin = document.querySelector<HTMLElement>('[data-mirror-pin="a"]')!;
+        pin.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+        pin.focus();
+        pin.click();
+        pin.blur();
+        postMessage({ mirrorComments: { on: false, pins: pins(true) } }, '*');
+        postMessage({ mirrorFocus: 'a' }, '*');
+        setTimeout(() => {
+          const whileOpen = document.activeElement === pin;
+          postMessage({ mirrorComments: { on: false, pins: pins(false) } }, '*');
+          setTimeout(() => done({ opened, whileOpen, after: document.activeElement === pin }), 50);
+        }, 50);
+      }, 50);
+    }));
+    expect(seen).toEqual({ opened: [false, true], whileOpen: false, after: true });
+    expect(browser.errors).toEqual([]);
+  }, 60000);
+
+  it('says how the frame looked where a comment was made', async () => {
+    const seenAt = async (design: string, width: number, name: string) => {
+      await browser.show(design, width);
+      return browser.run((name: string) => new Promise<any>((done) => {
+        addEventListener('message', ({ data }) => { if (data.mirrorPick) done(data.mirrorPick.seen); });
+        postMessage({ mirrorComments: { on: true, pins: [] } }, '*');
+        setTimeout(() => document.querySelector<HTMLElement>(`[data-name="${name}"]`)!.click(), 50);
+      }), name);
+    };
+    // Narrower than the design: laid out at the window's width, its real size.
+    const narrow = await seenAt(dashboard(), 390, 'path');
+    expect(narrow).toMatchObject({ frame: 390, design: 1440, scale: 1 });
+    expect(narrow.layer[0]).toBeLessThan(390);
+    // Drawn smaller: the frame and the layer at their size before the scale.
+    const smaller = await seenAt(fixed.hand(), 600, 'cut');
+    expect(smaller).toMatchObject({ frame: 1440, design: 1440, scale: expect.closeTo(600 / 1440, 2), layer: [460, 300] });
+  }, 60000);
+
+  it('takes more layers for one comment with Shift, without taking focus, and outlines them', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const picks: boolean[] = [];
+      addEventListener('message', ({ data }) => { if (data.mirrorPick) picks.push(data.mirrorPick.shift); });
+      postMessage({ mirrorComments: { on: true, pins: [] } }, '*');
+      const rect = (el: Element) => { const r = el.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height].map(Math.round); };
+      const outlines = () => [...document.querySelectorAll<HTMLElement>('div')].filter((el) => el.style.boxShadow.includes('1.5px') && el.style.display !== 'none' && el.style.width)
+        .map((el) => [el.style.left, el.style.top, el.style.width, el.style.height].map((value) => Math.round(parseFloat(value))));
+      setTimeout(() => {
+        const [a, b] = document.querySelectorAll<HTMLElement>('[data-name="stat"]');
+        a.click();
+        const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, shiftKey: true });
+        b.dispatchEvent(down);
+        b.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+        postMessage({ mirrorComments: { on: true, pins: [], chosen: [a.id, b.id] } }, '*');
+        setTimeout(() => {
+          const chosen = outlines();
+          postMessage({ mirrorComments: { on: true, pins: [], chosen: [] } }, '*');
+          setTimeout(() => done({ picks, prevented: down.defaultPrevented, a: rect(a), b: rect(b), chosen, after: outlines().length }), 50);
+        }, 50);
+      }, 50);
+    }));
+    expect(seen.picks).toEqual([false, true]);
+    expect(seen.prevented).toBe(true);
+    expect(seen.chosen).toEqual(expect.arrayContaining([seen.a, seen.b]));
+    expect(seen.after).toBe(1); // just the one under the pointer
+  }, 60000);
+
+  it('outlines every layer of an open comment about several out of comment mode too, but none that’s gone', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const rect = (el: Element) => { const r = el.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height].map(Math.round); };
+      const outlines = () => [...document.querySelectorAll<HTMLElement>('div')].filter((el) => el.style.boxShadow.includes('1.5px') && el.style.display !== 'none' && el.style.width)
+        .map((el) => [el.style.left, el.style.top, el.style.width, el.style.height].map((value) => Math.round(parseFloat(value))));
+      const [a, b] = document.querySelectorAll<HTMLElement>('[data-name="stat"]');
+      // A pin opened while not commenting: its comment is about a, b, and a layer deleted in Paper.
+      postMessage({ mirrorComments: { on: false, pins: [], chosen: [a.id, 'gone-9', b.id] } }, '*');
+      setTimeout(() => {
+        const chosen = outlines();
+        // Scrolled, they stay on their layers.
+        scrollTo({ top: 40, behavior: 'instant' });
+        setTimeout(() => {
+          const scrolled = outlines();
+          const at = [rect(a), rect(b)];
+          // Its box closed: none.
+          postMessage({ mirrorComments: { on: false, pins: [], chosen: [] } }, '*');
+          setTimeout(() => { done({ chosen, scrolled, at, after: outlines().length }); scrollTo({ top: 0, behavior: 'instant' }); }, 50);
+        }, 50);
+      }, 50);
+    }));
+    expect(seen.chosen).toHaveLength(2);
+    expect(seen.scrolled).toEqual(expect.arrayContaining(seen.at));
+    expect(seen.scrolled).toHaveLength(2);
+    expect(seen.after).toBe(0);
+  }, 60000);
+
+  it('outlines only what shows of a layer the frame or a scroll area cuts off, and never makes the page bigger', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const outlines = () => [...document.querySelectorAll<HTMLElement>('div')].filter((el) => el.style.boxShadow.includes('1.5px') && el.style.display !== 'none' && el.style.width)
+        .map((el) => [el.style.left, el.style.top, el.style.width, el.style.height].map((value) => Math.round(parseFloat(value))));
+      const size = () => [document.documentElement.scrollWidth, document.documentElement.scrollHeight];
+      const frame = document.querySelector<HTMLElement>('[data-preview-root]')!;
+      Object.assign(frame.style, { position: 'relative', overflow: 'hidden' });
+      const add = (parent: HTMLElement, id: string, css: string) => { const el = document.createElement('div'); el.id = id; el.style.cssText = css; parent.append(el); return el; };
+      // Past the frame's right edge: only its first 40px show.
+      add(frame, 'past-1', 'position:absolute;left:1400px;top:300px;width:300px;height:40px');
+      // Half out of a box that cuts it off: 50 of its 200px show.
+      const cut = add(frame, 'cut-1', 'position:absolute;left:100px;top:400px;width:200px;height:100px;overflow:hidden');
+      add(cut, 'half-1', 'position:absolute;left:150px;top:10px;width:200px;height:40px');
+      // Below the fold of a scroll area: none of it shows.
+      const area = add(frame, 'area-1', 'position:absolute;left:400px;top:400px;width:200px;height:100px;overflow-y:auto');
+      add(area, 'top-1', 'height:100px');
+      add(area, 'below-1', 'height:300px');
+      const at = frame.getBoundingClientRect(), x = at.left + scrollX, y = at.top + scrollY;
+      const want = [[x + 1400, y + 300, Math.round(at.width) - 1400, 40], [x + 250, y + 410, 50, 40]].map((rect) => rect.map(Math.round));
+      requestAnimationFrame(() => {
+        const before = size();
+        // A pin opened about all three.
+        postMessage({ mirrorComments: { on: false, pins: [], chosen: ['past-1', 'half-1', 'below-1'] } }, '*');
+        setTimeout(() => {
+          const chosen = outlines(), after = size();
+          // Commenting, the outline under the pointer too.
+          postMessage({ mirrorComments: { on: true, pins: [], chosen: [] } }, '*');
+          setTimeout(() => {
+            document.getElementById('half-1')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+            setTimeout(() => {
+              const hover = outlines();
+              postMessage({ mirrorComments: { on: false, pins: [], chosen: [] } }, '*');
+              setTimeout(() => done({ before, chosen, after, hover, want }), 50);
+            }, 50);
+          }, 50);
+        }, 50);
+      });
+    }));
+    expect(seen.chosen).toEqual(seen.want);
+    expect(seen.after).toEqual(seen.before);
+    expect(seen.hover).toEqual([seen.want[1]]);
+  }, 60000);
+
+  it('draws no outline for a chosen layer that isn’t displayed', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const outlines = () => [...document.querySelectorAll<HTMLElement>('div')].filter((el) => el.style.boxShadow.includes('1.5px') && el.style.display !== 'none' && el.style.width)
+        .map((el) => [el.style.left, el.style.top, el.style.width, el.style.height].map((value) => Math.round(parseFloat(value))));
+      const [a] = document.querySelectorAll<HTMLElement>('[data-name="stat"]');
+      const hidden = document.createElement('div');
+      hidden.id = 'hidden-1';
+      hidden.style.cssText = 'display:none;width:50px;height:50px';
+      a.append(hidden);
+      const r = a.getBoundingClientRect();
+      postMessage({ mirrorComments: { on: false, pins: [], chosen: [a.id, 'hidden-1'] } }, '*');
+      setTimeout(() => {
+        done({ chosen: outlines(), want: [[r.left + scrollX, r.top + scrollY, r.width, r.height].map(Math.round)] });
+        postMessage({ mirrorComments: { on: false, pins: [], chosen: [] } }, '*');
+      }, 50);
+    }));
+    expect(browser.errors).toEqual([]);
+    expect(seen.chosen).toEqual(seen.want);
+  }, 60000);
+
+  // Puts this in the frame and opens a pin about these layers: their outlines,
+  // and each layer's whole box.
+  const outlinedIn = async (html: string, ids: string[]) => {
+    await browser.show(dashboard(), 1440);
+    return browser.run((html: string, ids: string[]) => new Promise<any>((done) => {
+      document.querySelector('[data-preview-root]')!.insertAdjacentHTML('beforeend', html);
+      requestAnimationFrame(() => {
+        postMessage({ mirrorComments: { on: false, pins: [], chosen: ids } }, '*');
+        setTimeout(() => {
+          const outlines = [...document.querySelectorAll<HTMLElement>('div')].filter((el) => el.style.boxShadow.includes('1.5px') && el.style.display !== 'none' && el.style.width)
+            .map((el) => [el.style.left, el.style.top, el.style.width, el.style.height].map((value) => Math.round(parseFloat(value))));
+          const whole = ids.map((id) => { const r = document.getElementById(id)!.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height].map(Math.round); });
+          done({ outlines, whole });
+          postMessage({ mirrorComments: { on: false, pins: [], chosen: [] } }, '*');
+        }, 50);
+      });
+    }), html, ids);
+  };
+
+  it('outlines a layer in full when it sits outside the box that cuts off what’s in it', async () => {
+    // Positioned outside a box that isn't positioned, and fixed to the window: that box doesn't cut them off.
+    const seen = await outlinedIn(`<div style="position:absolute;left:300px;top:300px">
+      <div style="overflow:hidden;width:150px;height:80px"><div id="ab-2" style="position:absolute;left:700px;top:340px;width:120px;height:60px"></div></div>
+      <div style="overflow:hidden;width:150px;height:80px"><div id="fx-2" style="position:fixed;right:10px;bottom:10px;width:120px;height:50px"></div></div>
+    </div>`, ['ab-2', 'fx-2']);
+    expect(seen.outlines).toEqual(seen.whole);
+  }, 60000);
+
+  it('outlines a layer in full in an inline box with overflow, which doesn’t cut anything off', async () => {
+    const seen = await outlinedIn(`<div style="position:absolute;left:300px;top:300px"><span style="overflow:hidden"><span id="in-3" style="display:inline-block;width:120px;height:70px"></span></span></div>`, ['in-3']);
+    expect(seen.outlines).toEqual(seen.whole);
+  }, 60000);
+
+  it('outlines a layer in a turned box that cuts it off round its whole box, not across it', async () => {
+    const seen = await outlinedIn(`<div style="position:absolute;left:300px;top:300px"><div style="overflow:hidden;width:200px;height:80px;transform:rotate(30deg)"><div id="r-2" style="width:300px;height:80px"></div></div></div>`, ['r-2']);
+    expect(seen.outlines).toEqual(seen.whole);
+  }, 60000);
+
+  it('cuts an outline again as the scroll area it’s in scrolls', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      document.querySelector('[data-preview-root]')!.insertAdjacentHTML('beforeend', `<div id="area-1" style="position:absolute;left:300px;top:300px;width:200px;height:100px;overflow-y:auto">
+        <div style="height:80px"></div><div id="st-4" style="height:60px"></div><div style="height:100px"></div></div>`);
+      const outlines = () => [...document.querySelectorAll<HTMLElement>('div')].filter((el) => el.style.boxShadow.includes('1.5px') && el.style.display !== 'none' && el.style.width)
+        .map((el) => [el.style.left, el.style.top, el.style.width, el.style.height].map((value) => Math.round(parseFloat(value))));
+      const area = document.getElementById('area-1')!, layer = document.getElementById('st-4')!;
+      const box = (r: DOMRect, height = r.height) => [r.left + scrollX, r.top + scrollY, r.width, height].map(Math.round);
+      requestAnimationFrame(() => {
+        postMessage({ mirrorComments: { on: false, pins: [], chosen: ['st-4'] } }, '*');
+        setTimeout(() => {
+          // Its first 20px show, at the area's foot.
+          const cut = outlines(), first = box(layer.getBoundingClientRect(), 20);
+          area.scrollTop = 60;
+          setTimeout(() => {
+            done({ cut, first, scrolled: outlines(), all: box(layer.getBoundingClientRect()) });
+            postMessage({ mirrorComments: { on: false, pins: [], chosen: [] } }, '*');
+          }, 100);
+        }, 50);
+      });
+    }));
+    expect(seen.cut).toEqual([seen.first]);
+    // Scrolled up into view, all of it.
+    expect(seen.scrolled).toEqual([seen.all]);
+  }, 60000);
+
+  it('hides a pin while a scroll area has its point cut off, and shows it again when it comes back', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      document.querySelector('[data-preview-root]')!.insertAdjacentHTML('beforeend', `<div style="position:absolute;left:300px;top:300px">
+        <div id="area-1" style="width:200px;height:100px;overflow-y:auto"><div style="height:80px"></div><div id="st-4" style="height:60px"></div><div style="height:200px"></div></div>
+        <div style="overflow:hidden;width:150px;height:80px"><div id="ab-2" style="position:absolute;left:700px;top:340px;width:120px;height:60px"></div></div>
+      </div>`);
+      const area = document.getElementById('area-1')!;
+      const shown = () => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-mirror-pin]')].map((pin) => [pin.dataset.mirrorPin, getComputedStyle(pin).visibility === 'visible']));
+      const later = (then: () => void) => setTimeout(then, 100);
+      // Pins in the middle of a layer below the area's fold, and of one outside a box that doesn't cut it off.
+      postMessage({ mirrorComments: { on: false, chosen: [], pins: [
+        { id: 'c1', n: 1, node: 'st-4', at: [0.5, 0.5], state: 'draft' },
+        { id: 'c2', n: 2, node: 'ab-2', at: [0.5, 0.5], state: 'draft' },
+      ] } }, '*');
+      later(() => {
+        const below = shown();
+        area.scrollTop = 60;
+        later(() => {
+          const inView = shown();
+          area.scrollTop = 200;
+          later(() => done({ below, inView, above: shown() }));
+        });
+      });
+    }));
+    expect(seen.below).toEqual({ c1: false, c2: true });
+    expect(seen.inView).toEqual({ c1: true, c2: true });
+    expect(seen.above).toEqual({ c1: false, c2: true });
+  }, 60000);
+
+  it('follows a prototype link out of comment mode only, with a pointer over it', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const goes: string[] = [];
+      const picks: string[] = [];
+      addEventListener('message', ({ data }) => { if (data.mirrorGo) goes.push(data.mirrorGo); if (data.mirrorPick) picks.push(data.mirrorPick.node); });
+      const [a, b] = document.querySelectorAll<HTMLElement>('[data-name="stat"]');
+      const inner = a.querySelector<HTMLElement>('*') ?? a;
+      postMessage({ mirrorComments: { on: false, pins: [], links: [a.id, 'not an id!'] } }, '*');
+      setTimeout(() => {
+        const cursor = getComputedStyle(inner).cursor;
+        const other = getComputedStyle(b).cursor;
+        inner.click(); // inside the linked layer
+        b.click(); // not linked
+        postMessage({ mirrorComments: { on: true, pins: [], links: [a.id] } }, '*');
+        setTimeout(() => {
+          a.click(); // commenting: it comments instead
+          postMessage({ mirrorComments: { on: false, pins: [], links: [] } }, '*');
+          setTimeout(() => done({ goes, picks, cursor, other, id: a.id, after: getComputedStyle(inner).cursor }), 50);
+        }, 50);
+      }, 50);
+    }));
+    expect(seen.goes).toEqual([seen.id]);
+    expect(seen.picks).toHaveLength(1);
+    expect(seen.cursor).toBe('pointer');
+    expect(seen.other).not.toBe('pointer');
+    expect(seen.after).not.toBe('pointer');
+  }, 60000);
+
+  it('takes typing in a prototype\'s fields, with the text as placeholder, until comment mode', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const sent: any[] = [];
+      const keys: string[] = [];
+      addEventListener('message', ({ data }) => { if (data.mirrorField) sent.push(data.mirrorField); if (typeof data === 'string') keys.push(data); });
+      const [a, b] = document.querySelectorAll<HTMLElement>('[data-name="stat"]');
+      const label = a.parentElement!.firstElementChild as HTMLElement; // the stat's label, where text is
+      const field = a.parentElement as HTMLElement;
+      const size = () => { const r = field.getBoundingClientRect(); return [r.width, r.height].map(Math.round); };
+      const before = { text: label.textContent, size: size(), color: getComputedStyle(label).color };
+      const fields = (value: string, input = 'text') => [{ layer: field.id, input, value }, { layer: 'gone', input: 'text', value: '' }];
+      postMessage({ mirrorComments: { on: false, pins: [], links: [], fields: fields('') } }, '*');
+      setTimeout(() => {
+        const T = field.querySelector<HTMLElement>('[data-mirror-field]')!;
+        const empty = { text: T.textContent, ph: T.dataset.ph, size: size(), editable: T.isContentEditable, cursor: getComputedStyle(T).cursor };
+        T.focus();
+        document.execCommand('insertText', false, 'hello');
+        T.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true })); // typing, not a shortcut
+        const typed = { text: T.textContent, color: getComputedStyle(T).color, ink: getComputedStyle(b).color };
+        postMessage({ mirrorComments: { on: true, pins: [], links: [], fields: fields('hello') } }, '*');
+        setTimeout(() => {
+          const commenting = { text: label.textContent, color: getComputedStyle(label).color, fields: document.querySelectorAll('[data-mirror-field]').length };
+          postMessage({ mirrorComments: { on: false, pins: [], links: [], fields: fields('hello', 'password') } }, '*');
+          setTimeout(() => {
+            const again = field.querySelector<HTMLElement>('[data-mirror-field]')!;
+            done({ before, empty, typed, commenting, sent, keys, back: again.textContent, dots: (getComputedStyle(again) as any).webkitTextSecurity });
+          }, 50);
+        }, 50);
+      }, 50);
+    }));
+    expect(seen.empty.text).toBe('');
+    expect(seen.empty.ph).toBe(seen.before.text.trim());
+    expect(seen.empty.size).toEqual(seen.before.size); // looks as designed until you type
+    expect(seen.empty.editable).toBe(true);
+    expect(seen.empty.cursor).toBe('text');
+    expect(seen.typed.text).toBe('hello');
+    expect(seen.typed.color).toBe(seen.typed.ink); // the frame's main text colour
+    expect(seen.sent.at(-1)).toMatchObject({ value: 'hello' });
+    expect(seen.keys).not.toContain('mirror-comment');
+    expect(seen.commenting).toEqual({ text: seen.before.text, color: seen.before.color, fields: 0 });
+    expect(seen.back).toBe('hello'); // kept, from the page
+    expect(seen.dots).toBe('disc');
+  }, 60000);
+
+  it('opens over another screen as a sheet, modal or menu, and asks to close on a click outside', async () => {
+    const panel = (width: number, height: number) => { ids = 0; return renderFrame(column({ ...root, width: `${width}px`, height: `${height}px`, padding: '16px', gap: '8px' }, text('Arriving Thursday', 18), text('Done')), { width, height }); };
+    const over = (html: string, content: string) => html.replace('<meta charset="utf-8">', (head) => `${head}<meta name="mirror-overlay" content="${content}">`);
+    const place = () => browser.run(() => new Promise<any>((done) => setTimeout(() => {
+      const shell = document.querySelector('.frame-layout')!.getBoundingClientRect();
+      done({ box: [shell.left, shell.top, shell.width, shell.height].map(Math.round), window: [innerWidth, innerHeight], page: getComputedStyle(document.documentElement).backgroundColor });
+    }, 50)));
+    await browser.show(over(panel(390, 280), 'sheet'), 1000);
+    const sheet = await place();
+    expect(sheet.page).toBe('rgba(0, 0, 0, 0)'); // see-through, to the screen under it
+    expect(sheet.box[1] + sheet.box[3]).toBe(sheet.window[1]); // at the bottom
+    await browser.show(over(panel(320, 240), 'modal'), 1000);
+    const modal = await place();
+    expect(modal.box[2]).toBe(320); // its design width
+    expect(Math.abs(modal.box[0] + modal.box[2] / 2 - modal.window[0] / 2)).toBeLessThan(2); // in the middle
+    expect(Math.abs(modal.box[1] + modal.box[3] / 2 - modal.window[1] / 2)).toBeLessThan(2);
+    await browser.show(over(panel(200, 120), 'menu:500,100,80,20'), 1000);
+    expect((await place()).box.slice(0, 2)).toEqual([500, 126]); // under the layer clicked
+    await browser.show(over(panel(200, 120), 'menu:900,100,80,20'), 1000);
+    expect((await place()).box[0]).toBe(780); // its right edge with the layer's, rather than off screen
+    const asked = await browser.run(() => new Promise<any>((done) => {
+      const said: unknown[] = [];
+      addEventListener('message', ({ data }) => said.push(data));
+      const [title, button] = document.querySelectorAll<HTMLElement>('[data-preview-root] [id]');
+      postMessage({ mirrorComments: { on: false, pins: [], links: [button.id] } }, '*');
+      setTimeout(() => {
+        title.click(); // inside: not closed
+        button.click(); // a link: says where it is, for a menu beside it
+        document.body.click(); // outside
+        setTimeout(() => done(said.filter((data: any) => data === 'mirror-outside' || data?.mirrorGo)), 50);
+      }, 50);
+    }));
+    expect(asked).toHaveLength(2);
+    expect(asked[0].rect).toHaveLength(4);
+    expect(asked[1]).toBe('mirror-outside');
+  }, 60000);
+
+  it('works like a web page in a prototype: hover and press, the eye, the caret, a spinner, Enter and Tab', async () => {
+    ids = 0;
+    const svg = (size: number, inside: string) => `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg" id="${++ids}-0" style={{ display: 'inline-block', flexShrink: 0 }}>${inside}</svg>`;
+    const eye = svg(16, '<path d="M1.5 8C2.9 5.2 5.2 3.5 8 3.5C10.8 3.5 13.1 5.2 14.5 8C13.1 10.8 10.8 12.5 8 12.5C5.2 12.5 2.9 10.8 1.5 8Z" fill="none" stroke="#A5A9B1" strokeWidth="1.3" /><circle cx="8" cy="8" r="2" fill="none" stroke="#A5A9B1" strokeWidth="1.3" />');
+    const spinner = svg(14, '<circle cx="7" cy="7" r="5.5" fill="none" stroke="rgb(255 255 255 / 25%)" strokeWidth="1.5" /><path d="M12.5 7A5.5 5.5 0 0 0 7 1.5" fill="none" stroke="#FFFFFF" strokeWidth="1.5" strokeLinecap="round" />');
+    const html = renderFrame(column({ ...root, backgroundColor: '#07080B', width: '400px', height: '400px', padding: '40px', gap: '12px' },
+      row({ justifyContent: 'space-between' }, text('Password', 13, { color: '#F2F3F5', fontWeight: 500 }), named('forgot', text('Forgot password?', 13, { color: '#A5A9B1' }))),
+      named('field', row({ alignItems: 'center', height: '32px', paddingInline: '10px', gap: '2px', backgroundColor: '#121417', borderRadius: '6px' },
+        named('caret', box({ width: '1px', height: '16px', backgroundColor: '#F2F3F5', flexShrink: 0 })),
+        box({ flexGrow: 1 }),
+        named('show', row({ width: '24px', height: '24px', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }, eye)))),
+      named('button', row({ alignItems: 'center', justifyContent: 'center', gap: '8px', height: '32px', backgroundColor: '#193CB8', borderRadius: '6px' }, spinner, text('Signing in…', 13, { color: '#FFFFFF' })))), { width: 400, height: 400 });
+    await browser.show(html, 1000);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const el = (name: string) => document.querySelector<HTMLElement>(`[data-name="${name}"]`)!;
+      const goes: string[] = [];
+      addEventListener('message', ({ data }) => { if (data.mirrorGo) goes.push(data.mirrorGo); });
+      const field = el('field'), button = el('button'), forgot = el('forgot'), show = el('show');
+      const sync = (on: boolean) => postMessage({ mirrorComments: { on, pins: [], links: [button.id, forgot.id], fields: [{ layer: field.id, input: 'password', value: '' }] } }, '*');
+      sync(false);
+      setTimeout(() => {
+        const T = field.querySelector<HTMLElement>('[data-mirror-field]')!;
+        const spin = document.querySelector('svg[data-mirror-spin]');
+        const playing = { spin: spin && getComputedStyle(spin).animationName, caret: getComputedStyle(el('caret')).animationName };
+        const kinds = [button.dataset.mirrorLink, forgot.dataset.mirrorLink, button.tabIndex, button.getAttribute('role')];
+        const made = { first: field.firstElementChild === T, editable: T.isContentEditable, font: getComputedStyle(T).fontSize };
+        T.focus();
+        document.execCommand('insertText', false, 'hunter2');
+        const focused = getComputedStyle(el('caret')).visibility;
+        const dots = () => (getComputedStyle(T) as any).webkitTextSecurity;
+        const hidden = dots();
+        show.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        show.click();
+        const peeked = { dots: dots(), pressed: show.getAttribute('aria-pressed'), focus: document.activeElement === T };
+        T.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); // submits: the next link
+        forgot.focus();
+        forgot.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }));
+        sync(true); // commenting: all as designed
+        setTimeout(() => {
+          const commenting = { marks: document.querySelectorAll('[data-mirror-link],[data-mirror-eye],[data-mirror-spin],[data-mirror-caret],[tabindex]').length, made: field.querySelectorAll('[data-mirror-field]').length };
+          done({ playing, kinds, made, focused, hidden, peeked, goes, ids: [button.id, forgot.id], commenting, still: show.dataset.mirrorEye });
+        }, 50);
+      }, 50);
+    }));
+    expect(seen.playing).toEqual({ spin: 'mirror-spin', caret: 'mirror-blink' });
+    expect(seen.kinds).toEqual(['dark', 'text', 0, 'button']);
+    expect(seen.made).toEqual({ first: true, editable: true, font: '13px' }); // typed like the text near it
+    expect(seen.focused).toBe('hidden'); // the real caret takes over
+    expect(seen.hidden).toBe('disc');
+    expect(seen.peeked).toEqual({ dots: 'none', pressed: 'true', focus: true });
+    expect(seen.goes).toEqual(seen.ids); // Enter in the field goes to the button; Space on the link follows it
+    expect(seen.commenting).toEqual({ marks: 0, made: 0 });
+  }, 60000);
+
+  it('flashes the prototype links when a click misses them, over each one', async () => {
+    await browser.show(dashboard(), 1440);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      const [a, b, c] = document.querySelectorAll<HTMLElement>('[data-name="stat"]');
+      const hints = () => [...document.querySelectorAll<HTMLElement>('[data-mirror-hint]')];
+      const box = (el: Element) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); };
+      postMessage({ mirrorComments: { on: false, pins: [], links: [a.id, b.id, 'gone'] } }, '*');
+      setTimeout(() => {
+        const before = hints().length;
+        c.click(); // not linked: show what is
+        const shown = hints().map(box);
+        const again = (c.click(), hints().length); // once more: the same ones again, not twice as many
+        a.click(); // a link: go there instead
+        const going = hints().length;
+        c.click();
+        postMessage({ mirrorComments: { on: true, pins: [], links: [a.id, b.id] } }, '*');
+        setTimeout(() => {
+          const commenting = hints().length;
+          c.click();
+          done({ before, shown, again, going, commenting, after: hints().length, want: [box(a), box(b)] });
+        }, 50);
+      }, 50);
+    }));
+    expect(seen.before).toBe(0);
+    expect(seen.shown).toEqual(seen.want);
+    expect(seen.again).toBe(2);
+    expect(seen.going).toBe(0);
+    expect(seen.commenting).toBe(0);
+    expect(seen.after).toBe(0);
+  }, 60000);
 });

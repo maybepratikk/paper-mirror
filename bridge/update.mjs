@@ -6,6 +6,15 @@ import { gunzipSync } from 'node:zlib';
 const SHEBANG = '#!/usr/bin/env node';
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 
+// Whether one x.y.z version is newer than another. Only a newer one is ever an
+// update: after a release, npm still gives out the old version for a few minutes.
+// A helper run from source ('dev') is never older.
+export function isNewer(version, current) {
+  const [a, b] = [version, current].map((text) => text.split('.').map(Number));
+  const i = a.findIndex((part, index) => part !== b[index]);
+  return i >= 0 && a[i] > b[i];
+}
+
 // Reads a response body, calling onProgress with 0–1 as it arrives, or null
 // when the size isn't known.
 export async function download(url, { onProgress = () => {}, timeout = 60_000 } = {}) {
@@ -51,12 +60,10 @@ export function extractFromTar(tar, wanted) {
   throw new Error(`${wanted} not found in the package`);
 }
 
-// npm runs: the latest pmirror package from the registry, checked against the
-// registry's published hash, then its bridge.mjs.
-export async function downloadNpmHelper(options) {
-  const response = await fetch(`${NPM_REGISTRY}/pmirror/latest`, { signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) throw new Error('npm unavailable');
-  const { dist } = await response.json();
+// npm runs: the pmirror package that the registry's answer points to (`dist`),
+// checked against the hash in that answer, then its bridge.mjs. The registry
+// isn't asked again, because it could name another version the second time.
+export async function downloadNpmHelper(dist, options) {
   if (!dist?.tarball?.startsWith(NPM_REGISTRY + '/') || !/^sha512-/.test(dist.integrity ?? '')) throw new Error('Unexpected package details');
   const tgz = await download(dist.tarball, options);
   if (createHash('sha512').update(tgz).digest('base64') !== dist.integrity.slice('sha512-'.length)) throw new Error('The package doesn’t match its published hash');

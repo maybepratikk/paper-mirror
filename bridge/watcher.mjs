@@ -123,6 +123,7 @@ export function framesFromSelection(selection) {
 }
 
 const RENDER_CACHE = 12; // frames kept to switch back to without a Paper call
+const NAMES_AGAIN = 30_000; // how soon a frame's layer names are asked for again
 
 export class Watcher {
   constructor({ paper, store, onStatus = () => {}, onFrame = () => {}, log = () => {}, busy = () => false, mode = 'saver' }) {
@@ -159,6 +160,8 @@ export class Watcher {
     this.frames = []; // the frames selected in Paper, when there are several
     this.picked = null; // a frame chosen in the toolbar, shown on the next tick
     this.renders = new Map(); // nodeId -> { html, text, fingerprint, at }
+    this.layerNames = new Map(); // nodeId -> { names, at }: the frame's layer names, while you comment
+    this.naming = new Map(); // nodeId -> the names on their way
     this.marked = new Map(); // artboardId -> fileId: frames Paper shows its dots on because of the mirror
     this.timer = undefined;
     this.running = false;
@@ -243,6 +246,7 @@ export class Watcher {
       this.#forget();
       this.frames = [];
       this.renders.clear();
+      this.layerNames.clear();
       this.fingerprint = null;
       this.#set('waiting');
       this.#seen(KEEP.closed);
@@ -406,6 +410,36 @@ export class Watcher {
   }
 
   #limited() { return Date.now() < this.limitUntil; }
+
+  // Counted (1 call), only while you comment on the frame on screen: the Paper
+  // names of its layers ({ id: name }), so the outline can say which one you
+  // point at. Kept while a mirror is open; asked again (again) at most every
+  // 30 seconds, for layers added since. Not while paused or out of calls.
+  // Counted (1 call for every 10 screens): the layers of a prototype's screens,
+  // made short, for the agent, so it needn't read or screenshot each one
+  // itself. Null when Paper can't say now; the agent then reads them.
+  async outlines(fileId, nodeIds) {
+    if (!this.connected || this.#limited()) return null;
+    try { return await this.paper.outlines(fileId, nodeIds); } catch (error) { this.log(`Outlines: ${error.message}`); return null; }
+  }
+
+  async names(nodeId, again = false) {
+    const known = this.layerNames.get(nodeId);
+    const target = this.target;
+    if (!target || target.nodeId !== nodeId || !this.reading || !this.connected || this.#limited()) return known?.names ?? null;
+    if (known && (!again || Date.now() - known.at < NAMES_AGAIN)) return known.names;
+    if (!this.naming.has(nodeId)) {
+      this.naming.set(nodeId, this.paper.names(target.fileId, nodeId).then(
+        (names) => names,
+        (error) => { this.log(`Layer names: ${error.message}`); return known?.names ?? null; },
+      ).then((names) => {
+        this.layerNames.set(nodeId, { names, at: Date.now() });
+        this.naming.delete(nodeId);
+        return names;
+      }));
+    }
+    return this.naming.get(nodeId);
+  }
 
   async #step() {
     if (!this.connected) {

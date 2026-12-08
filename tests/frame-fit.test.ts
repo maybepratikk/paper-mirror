@@ -303,9 +303,12 @@ describe('fit to window', () => {
     const code = /function designWidth\(\) \{[\s\S]*?\n\}\nfunction renderFitToggle\(\) \{[\s\S]*?\n\}/.exec(source)![0];
     const tip = (html: string, innerWidth: number, fitted: boolean) => {
       const parts: Record<string, any> = {};
-      const $ = (name: string) => (parts[name] ??= { classList: { toggle() {} }, textContent: '' });
+      const $ = (name: string) => (parts[name] ??= { classList: { toggle() {} }, textContent: '', setAttribute(key: string, value: string) { this[key] = value; } });
       new Function('html', 'innerWidth', 'fitted', '$', `${code} renderFitToggle();`)(html, innerWidth, fitted, $);
-      return parts['#fit-hint'].hidden ? null : [parts['#fit-label'].textContent, parts['#fit-now'].textContent];
+      if (parts['#fit-hint'].hidden) return null;
+      // The button's name for screen readers is what it does, the words its tip shows.
+      expect(parts['#fit-toggle']['aria-label']).toBe(parts['#fit-label'].textContent);
+      return [parts['#fit-label'].textContent, parts['#fit-now'].textContent];
     };
     const flexible = renderFrame(`<div style={{ display: 'flex', flexDirection: 'column' }}><p>Hi</p></div>`, { width: 1520, height: 900 });
     expect(tip(flexible, 820, false)).toEqual(['Show at 1520 px', 'now 820']);

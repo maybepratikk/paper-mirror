@@ -40,6 +40,11 @@ function fakePaper() {
       return { html: `<p>${nodeId} v${state.version}</p>` };
     },
     async release(fileId: string, nodeId?: string) { calls.push(`release ${nodeId ?? `all in ${fileId}`}`); },
+    async names(fileId: string, nodeId: string) {
+      calls.push('names');
+      if (state.limit) throw new LimitError('Weekly MCP limit reached. It resets Monday.');
+      return { [nodeId]: 'Home', [`${nodeId}-title`]: `Title v${state.version}` };
+    },
     async close() { calls.push('close'); },
     edit() { state.childCount++; state.nodeCount++; },
     restyle() { state.version++; },
@@ -288,6 +293,41 @@ describe('Saver mode', () => {
     const tried = paper.calls.filter((c) => c === 'selection').length;
     await vi.advanceTimersByTimeAsync(minutes(10));
     expect(paper.calls.filter((c) => c === 'selection').length).toBe(tried);
+  });
+});
+
+describe('layer names, for comments', () => {
+  it('cost one call for the frame on screen, kept while a mirror is open, asked again at most every 30 seconds', async () => {
+    const { paper, watcher } = setup();
+    expect(await watcher.names('home')).toBeNull(); // no mirror open: Paper isn't read
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await watcher.names('about')).toBeNull(); // not the frame on screen
+    expect(await watcher.names('home')).toEqual({ home: 'Home', 'home-title': 'Title v1' });
+    expect(await watcher.names('home')).toEqual({ home: 'Home', 'home-title': 'Title v1' });
+    paper.restyle();
+    expect((await watcher.names('home', true))['home-title']).toBe('Title v1'); // too soon to ask again
+    expect(paper.calls.filter((c) => c === 'names')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await watcher.names('home', true))['home-title']).toBe('Title v2');
+    expect(paper.calls.filter((c) => c === 'names')).toHaveLength(2);
+    // Paused, they're what it had; closed, they're gone.
+    watcher.pause();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await watcher.names('home', true))['home-title']).toBe('Title v2');
+    expect(paper.calls.filter((c) => c === 'names')).toHaveLength(2);
+    watcher.removeViewer('a');
+    expect(await watcher.names('home')).toBeNull();
+  });
+
+  it('aren’t asked for again and again when Paper refuses', async () => {
+    const { paper, watcher } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    paper.state.limit = true;
+    expect(await watcher.names('home')).toBeNull();
+    expect(await watcher.names('home', true)).toBeNull();
+    expect(paper.calls.filter((c) => c === 'names')).toHaveLength(1);
   });
 });
 

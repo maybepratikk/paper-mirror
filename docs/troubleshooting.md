@@ -20,6 +20,7 @@ Find what you're seeing below. Most problems come down to one of three things: t
 
 **Comments and agents**
 - [The Send button says "Connect an agent"](#the-send-button-says-connect-an-agent)
+- [The button stays on "Waiting for agent"](#the-button-stays-on-waiting-for-agent)
 - [The button stays on "Iterating"](#the-button-stays-on-iterating)
 - [Autopilot isn't in the Agents menu](#autopilot-isnt-in-the-agents-menu)
 - [Autopilot stopped, or couldn't do a comment](#autopilot-stopped-or-couldnt-do-a-comment)
@@ -170,13 +171,19 @@ While the mirror is on, Paper shows a robot next to your avatar, and moving dots
 
 Nothing can take your comments yet. Click it, then turn on **Autopilot** or connect an agent. Your comments stay as drafts until then.
 
+### The button stays on "Waiting for agent"
+
+The comments were sent, and no agent has picked them up yet. Connected isn't the same as waiting. Ask your agent: *"Wait for my Paper Mirror comments and make the changes."* It gets the ones you've already sent.
+
+To take them all back, click the button (it reads **Cancel**): they're drafts again. To change one, click its pin and edit or delete it.
+
 ### The button stays on "Iterating"
 
-The comments were sent, and no agent has resolved them yet.
+An agent picked the comments up and hasn't resolved them yet.
 
-- **Using your own agent?** Connected isn't the same as waiting. Ask it: *"Wait for my Paper Mirror comments and make the changes."* It gets the ones you've already sent.
-- **Using Autopilot?** Open the Agents menu (the plug) to see what it's doing. It stops after 15 minutes, and what it didn't finish comes back as drafts.
-- To take a comment back, click its pin and edit or delete it.
+- **Using your own agent?** Look at its chat: it may be asking you something, or it stopped before calling `resolve_comments`. Ask it to resolve the ones it has done. The mirror can't stop an agent that has the comments: stop it in its chat. If you quit the agent, about 15 seconds later its comments say **Waiting for agent** again, with Cancel, and the next agent (or Autopilot) gets them.
+- **Using Autopilot?** Open the Agents menu (the plug) to see what it's doing. To stop it, click the button (it reads **Cancel**). It also stops by itself after 15 minutes, or when the helper stops. Either way, what it didn't finish comes back as drafts, or to an agent once the helper is back.
+- To change a comment, click its pin and edit it. It becomes a draft, and the agent's resolve leaves it alone.
 
 ### Autopilot isn't in the Agents menu
 

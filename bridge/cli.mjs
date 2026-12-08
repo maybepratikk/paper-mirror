@@ -9,8 +9,8 @@ import { parseArgs } from 'node:util';
 import { createBridge, PORT } from './service.mjs';
 import { loadAssets } from './assets.mjs';
 import { createStore, defaultDataDir } from './store.mjs';
-import { install, UPDATE_EXIT_CODE } from './install.mjs';
-import { downloadNpmHelper, downloadSiteHelper } from './update.mjs';
+import { install, KEEP_EXIT_CODE, refreshNpmLauncher, UPDATE_EXIT_CODE } from './install.mjs';
+import { downloadNpmHelper, downloadSiteHelper, isNewer } from './update.mjs';
 import { diagnose, report } from './doctor.mjs';
 import { runMcp } from './mcp.mjs';
 
@@ -25,7 +25,7 @@ const { values, positionals } = parseArgs({
   },
 });
 const command = positionals[0];
-if (command && !['install', 'uninstall', 'doctor', 'mcp'].includes(command)) {
+if (command && !['install', 'uninstall', 'doctor', 'mcp', 'keep'].includes(command)) {
   console.log(`Unknown command "${command}". Run pmirror, pmirror install, pmirror uninstall, pmirror doctor or pmirror mcp.`);
   process.exit(1);
 }
@@ -41,6 +41,13 @@ if (command === 'doctor') {
   const { text, problems } = report(await diagnose({ version, port: PORT, dataDir: defaultDataDir() }), version);
   console.log(text);
   process.exit(problems ? 1 : 0);
+}
+
+// The launcher asks the installed helper this before it puts a package from npm
+// in its place: is that one newer? A helper too broken to answer is replaced.
+if (command === 'keep') {
+  const offered = positionals[1]?.match(/pmirror-(\d+\.\d+\.\d+)\.tgz$/)?.[1];
+  process.exit(offered && !isNewer(offered, version) ? KEEP_EXIT_CODE : 0);
 }
 
 const say = (text = '') => console.log(values.background && text ? `${new Date().toISOString()} ${text}` : text);
@@ -60,19 +67,17 @@ function openBrowser(url) {
   execFile(cmd, args, { windowsHide: true }, () => {});
 }
 
-// Brings an older npm login item's launcher up to date: the package was
-// renamed from paper-mirror to pmirror, and the update step now always asks
-// npm for the newest release instead of trusting npm's short-lived cache.
-// It takes effect at the next start or update.
-async function renameNpmLauncher() {
+// Brings the launcher of an older npm install up to date. The running launcher
+// has its old text in memory, so this counts from the launcher's next start.
+let launcherChanged = false;
+async function updateNpmLauncher() {
   const launcher = join(defaultDataDir(), process.platform === 'win32' ? 'launcher.ps1' : 'Paper Mirror Helper');
   try {
     const script = await readFile(launcher, 'utf8');
-    const updated = script
-      .replaceAll('pack paper-mirror@latest', 'pack pmirror@latest')
-      .replaceAll('pack pmirror@latest --silent', 'pack pmirror@latest --prefer-online --silent');
+    const updated = refreshNpmLauncher(script);
     if (updated === script) return;
     await writeFile(launcher, updated);
+    launcherChanged = true;
     if (script.includes('paper-mirror@latest')) say('Updates now come from the pmirror package (Paper Mirror was renamed on npm).');
   } catch { /* Not installed from npm. */ }
 }
@@ -157,7 +162,7 @@ if (values.install || command === 'install') {
   }
 }
 
-if (values.background && local) await renameNpmLauncher();
+if (values.background && local) await updateNpmLauncher();
 
 const store = createStore(defaultDataDir());
 let bridge;
@@ -212,25 +217,26 @@ const UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 2 * 
 const FIRST_UPDATE_CHECK_MS = Number(process.env.PAPER_MIRROR_UPDATE_CHECK_MS) || 30_000;
 const OFFER_AFTER_MS = Number(process.env.PAPER_MIRROR_UPDATE_OFFER_MS) || 60 * 60_000;
 const RETRY_AFTER_MS = 60 * 60_000;
-let pendingUpdate = null; // { id, version, foundAt }
+let pendingUpdate = null; // { id, version, note, dist, foundAt }
 
-// Finds a newer helper. Returns { id, version } (version is null for site
-// installs, where id is the new file's hash) or null.
+// Finds a newer helper. Returns { id, version, note, dist } (id is the version
+// and dist says what to download) or null. For site installs, where id is the
+// new file's hash, the rest is null.
 async function findUpdate() {
   if (local) {
     const response = await fetch('https://registry.npmjs.org/pmirror/latest', { signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error('npm unavailable');
-    const { version: latest, whatsNew } = await response.json();
-    if (!latest || latest === version || version === 'dev') return null;
+    const { version: latest, whatsNew, dist } = await response.json();
+    if (!latest || !isNewer(latest, version)) return null;
     // The release's changelog line, shown in the update tip.
     const note = typeof whatsNew === 'string' ? whatsNew.slice(0, 120) : null;
-    return { id: latest, version: latest, note };
+    return { id: latest, version: latest, note, dist };
   }
   const response = await fetch(site + '/bridge.mjs', { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error('Site unavailable');
   const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
   const latest = hash(Buffer.from(await response.arrayBuffer()));
-  return latest !== hash(await readFile(process.argv[1])) ? { id: latest, version: null, note: null } : null;
+  return latest !== hash(await readFile(process.argv[1])) ? { id: latest, version: null, note: null, dist: null } : null;
 }
 
 // An install of this update was tried recently and we're still on the old
@@ -247,11 +253,12 @@ function failedRecently(update) {
 // terminal, and stays as its parent so Ctrl+C and closing the window still stop it.
 let downloading = false;
 async function installUpdate() {
-  if (downloading) return;
+  const update = pendingUpdate;
+  if (downloading || !update) return;
   downloading = true;
-  if (pendingUpdate) store.saveSettings({ updateAttempt: { id: pendingUpdate.id, at: Date.now() } });
+  store.saveSettings({ updateAttempt: { id: update.id, at: Date.now() } });
   // A tab that's just opening waits quietly (installing); a click shows the ring.
-  const shown = { version: pendingUpdate?.version ?? null, note: pendingUpdate?.note ?? null, canInstall: true, ...(bridge.update?.installing && { installing: true }) };
+  const shown = { version: update.version, note: update.note, canInstall: true, ...(bridge.update?.installing && { installing: true }) };
   let sent = 0;
   bridge.setUpdate({ ...shown, progress: 0 });
   const onProgress = (progress) => {
@@ -263,7 +270,7 @@ async function installUpdate() {
   };
   let code;
   try {
-    code = local ? await downloadNpmHelper({ onProgress }) : await downloadSiteHelper(site, { onProgress });
+    code = local ? await downloadNpmHelper(update.dist, { onProgress }) : await downloadSiteHelper(site, { onProgress });
   } catch (error) {
     say(`Couldn’t download the new helper (${error.message}). Keeping this one.`);
     downloading = false;
@@ -277,7 +284,9 @@ async function installUpdate() {
     await writeFile(process.argv[1] + '.part', code);
     await rename(process.argv[1] + '.part', process.argv[1]);
     await bridge.close();
-    process.exit(UPDATE_EXIT_CODE);
+    // A changed launcher has to start again to use its new text. On a Mac,
+    // launchd does that when it ends with an error.
+    process.exit(launcherChanged && process.platform === 'darwin' ? 1 : UPDATE_EXIT_CODE);
   }
   const file = join(await mkdtemp(join(tmpdir(), 'paper-mirror-')), 'bridge.mjs');
   await writeFile(file, code);

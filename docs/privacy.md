@@ -24,9 +24,9 @@ The mirror page itself comes from the helper (npm) or from your Vercel site. You
 
 ## What an agent sees
 
-Comments are the one feature where design content can leave your computer, because AI agents run on their provider's servers. When you press **Send**, the agent gets your comments, each with the HTML and text of the layer it's on. To make the changes, it then reads the design through Paper's own MCP server. What it reads goes to its provider under your own account and their terms, as it does whenever you use that agent.
+Comments are the one feature where design content can leave your computer, because AI agents run on their provider's servers. When you press **Send**, the agent gets your comments, each with the name, HTML and text of the layer it's on (or of each layer, for a comment about several), and your window's width with the frame's and the layer's size in the mirror. When you press ⌘Z (Ctrl+Z), it gets one done comment back, with its own note on what it changed, to undo it. When you choose **Make a prototype** (only with `?prototype` in the mirror's address, until it launches), it gets the ids and names of the selected frames and a short outline of each: its layers' names, ids and sizes, and the first 60 characters of each text. To make the changes, it then reads the design through Paper's own MCP server. What it reads goes to its provider under your own account and their terms, as it does whenever you use that agent.
 
-Nothing goes to an agent until you send, and nothing goes to Paper Mirror, which has no server. If you don't send comments, none of this applies.
+Nothing goes to an agent until you send, undo or make a prototype (with `?prototype`), and nothing goes to Paper Mirror, which has no server. If you don't send comments, none of this applies.
 
 ## What's stored, where, and for how long
 
@@ -38,12 +38,13 @@ Nothing goes to an agent until you send, and nothing goes to Paper Mirror, which
 | Helper log: start and stop times, "tab opened/closed" events, update notices, and error messages from Paper or Claude Code | `bridge.log` in the same folder | Emptied when the helper restarts after it passes 1 MB, deleted on uninstall |
 | Login item | LaunchAgent (Mac), scheduled task or Startup shortcut (Windows) | Until you uninstall |
 | How many Paper calls the mirror made each day (last 7 days) | `usage.json` in the same folder | Older days drop off automatically, deleted on uninstall |
-| Saver or Live, whether Autopilot is on, whether you seem to be on Paper Pro, and the last update it tried | `settings.json` in the same folder | Until you uninstall |
-| Your comments: what you wrote, when, and where on the layer you clicked; the Paper file, frame and layer ids; the frame's name; and the HTML and text of the layer (up to 4,000 and 300 characters) | `comments-….json` in the same folder, one per Paper file | Until the agent resolves them or you delete them. Deleted on uninstall. |
+| Saver or Live, whether Autopilot is on, whether **Show what changed** is on, whether you seem to be on Paper Pro, and the last update it tried | `settings.json` in the same folder | Until you uninstall |
+| Your comments: what you wrote, when, and where on the layer and the frame you clicked; how the mirror showed it (your window's width, whether the frame fit it, the frame's width there and its design width, and the layer's size); the Paper file, frame and layer ids; the frame's and the layer's names; and the HTML and text of the layer (up to 4,000 and 300 characters), and the same for up to 10 more layers you ⇧-clicked | `comments-….json` in the same folder, one per Paper file, with the agent's note on what it changed (up to 300 characters) once it's done, or its reason (up to 300 characters) when it couldn't do one, and while it's being undone, your earlier words and that note | Until you've read what the agent did, or you delete them. With **Show what changed** off, until the agent resolves them. Deleted on uninstall. |
+| Prototype links (with `?prototype`): for each, the Paper ids of a frame, a layer on it, and the frame it opens and how (or that it's a text field) | `links-….json` in the same folder, one per Paper file | Until you make that prototype again, which replaces them. Deleted on uninstall. What you type in a prototype's fields isn't stored: the mirror tab keeps it in memory until it closes. |
 | Claude Code's own record of each Autopilot run, with what it read from the design | Claude Code's folder (`~/.claude/projects`) | As long as Claude Code keeps its sessions. Uninstalling Paper Mirror doesn't remove it. |
 | Paper Mirror's entry in an agent's settings, if you clicked **Connect**, and a copy of the old file (`.bak-pmirror`) | That agent's own settings file | Until you click **Disconnect** (the copy stays). Uninstalling Paper Mirror doesn't remove them. |
 
-**Frames are never stored.** The preview only exists in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log doesn't record your designs, file names, or frame contents. If an Autopilot run fails, it records up to 200 characters of Claude Code's error message. On Mac (and Linux) the folder is readable only by your user account.
+**Frames are never stored.** The preview, and the names of its layers while you comment, only exist in memory while a mirror tab is open; when the last tab closes, the helper forgets it, and a new tab always shows what Paper shows at that moment. (Older versions kept the last frame in `last-frame.json`; the helper now deletes that file when it starts.) The log doesn't record your designs, file names, or frame contents. If an Autopilot run fails, it records up to 200 characters of Claude Code's error message. On Mac (and Linux) the folder is readable only by your user account.
 
 ### In your browser
 
@@ -76,6 +77,7 @@ Only while you can see a mirror tab, and it isn't paused, the helper reads:
 - the selected frame's layout and content, as JSX (in Live, and in Saver on Paper Pro, also the selected layer's on its own)
 - your file's basic info: frame names and sizes, layer counts and design tokens, used to notice edits and to style the preview
 - a screenshot of a layer, only if the preview can't draw it (or of the whole frame, if it can't be rebuilt)
+- when you make a prototype (with `?prototype`), the outline of the frames selected (layer names, sizes and text), for your agent. It's kept in memory only, until the agent has linked them.
 
 It doesn't open other files or change your design; only an agent you send comments to does that. The one thing it tells Paper is to take its own "agent is working" dots off a frame you've left, and off the file when it stops reading. When it connects, it also asks Paper for its list of tools, which says nothing about your designs. The only design content Paper Mirror keeps on disk is the snippet saved with each comment, above.
 

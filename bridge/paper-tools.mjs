@@ -25,6 +25,17 @@ export const REQUESTS = {
     args: (values) => ({ ...REQUESTS.get_jsx.args(values), includeRootPositioning: true }), newer: ['includeRootPositioning'],
     without: 'Live reads the whole frame to see your edits to a layer',
   },
+  // The names of the frame's layers, for comments.
+  get_tree_summary: {
+    args: ({ fileId, nodeId }) => ({ fileId, nodeIds: [nodeId], depth: 10 }),
+    without: 'comments can’t show the name of the layer you point at',
+  },
+  // Every screen of a prototype, as an outline, for the agent making it.
+  outline: {
+    tool: 'get_tree_summary',
+    args: ({ fileId, nodeIds }) => ({ fileId, nodeIds, depth: 10 }),
+    without: 'an agent making a prototype reads each screen itself, which costs it more',
+  },
   get_screenshot: {
     args: ({ fileId, nodeId, scale }) => ({ fileId, nodeId, scale }), newer: ['fileId'],
     without: 'layers the preview can’t draw itself are left out',
@@ -35,7 +46,7 @@ export const REQUESTS = {
   },
 };
 
-const EXAMPLE = { fileId: 'file', pageId: 'page', nodeId: 'node', scale: 1 };
+const EXAMPLE = { fileId: 'file', pageId: 'page', nodeId: 'node', nodeIds: ['node'], scale: 1 };
 
 // Why Paper would refuse (or ignore) a setting, in words, or null.
 function refusal(name, value, schema) {

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { download, downloadNpmHelper, downloadSiteHelper, extractFromTar } from '../bridge/update.mjs';
+import { download, downloadNpmHelper, downloadSiteHelper, extractFromTar, isNewer } from '../bridge/update.mjs';
 
 const helper = '#!/usr/bin/env node\nconsole.log("new helper");\n' + 'x'.repeat(200_000);
 
@@ -75,14 +75,28 @@ describe('downloading a new helper', () => {
   it('installs from npm only when the package matches the registry’s hash', async () => {
     const tgz = npmPackage(helper);
     const integrity = 'sha512-' + createHash('sha512').update(tgz).digest('base64');
-    const registry = (published: string) => vi.stubGlobal('fetch', async (url: string) => (url.endsWith('/pmirror/latest')
-      ? Response.json({ dist: { tarball: 'https://registry.npmjs.org/pmirror/-/pmirror-9.9.9.tgz', integrity: published } })
-      : new Response(tgz, { headers: { 'Content-Length': String(tgz.length) } })));
+    const tarball = 'https://registry.npmjs.org/pmirror/-/pmirror-9.9.9.tgz';
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      return new Response(tgz, { headers: { 'Content-Length': String(tgz.length) } });
+    });
 
-    registry(integrity);
-    expect(await downloadNpmHelper()).toBe(helper);
+    expect(await downloadNpmHelper({ tarball, integrity })).toBe(helper);
+    // Only the file it was given: npm could name another version if asked again.
+    expect(asked).toEqual([tarball]);
 
-    registry('sha512-' + Buffer.alloc(64).toString('base64'));
-    await expect(downloadNpmHelper()).rejects.toThrow(/published hash/);
+    await expect(downloadNpmHelper({ tarball, integrity: 'sha512-' + Buffer.alloc(64).toString('base64') })).rejects.toThrow(/published hash/);
+    await expect(downloadNpmHelper({ tarball: 'https://example.com/pmirror-9.9.9.tgz', integrity })).rejects.toThrow(/Unexpected package details/);
+    await expect(downloadNpmHelper(undefined)).rejects.toThrow(/Unexpected package details/);
+  });
+
+  it('counts only a higher version as newer', () => {
+    for (const [version, current] of [['0.7.5', '0.7.4'], ['0.7.10', '0.7.9'], ['0.8.0', '0.7.12'], ['1.0.0', '0.99.99']]) {
+      expect(isNewer(version, current), `${version} over ${current}`).toBe(true);
+      expect(isNewer(current, version), `${current} over ${version}`).toBe(false);
+    }
+    expect(isNewer('0.7.4', '0.7.4')).toBe(false);
+    expect(isNewer('0.7.4', 'dev')).toBe(false);
   });
 });

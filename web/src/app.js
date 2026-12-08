@@ -5,6 +5,9 @@ import { createPopover, place } from './popover.js';
 import { atDesignWidth, keepDesignWidth } from './fit-memory.js';
 import { corners, fleshMorph } from './morph.js';
 import { gzipBase64, randomId } from './relay-codec.js';
+import { sendStage } from './send-stage.js';
+import { changeToUndo } from './undo-pick.js';
+import { wordsRoom } from './box-room.js';
 import { hasShaders, shaderRuntime, withRuntime } from './frame-runtime.js';
 import { MAC_UNINSTALL, NPM_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
 
@@ -46,13 +49,21 @@ let frameId; // the frame html is of. Files can have frames with the same id.
 let scrolled = [0, 0]; // where it's scrolled to, kept across updates
 let fitted = false; // F: show it at its exact design width instead of adapting it
 let shownFitted = false; // so is the preview on screen
+// Prototypes (see Prototype below): how the next frame comes in, a screen
+// open over another, and the screen to go back under when it closes.
+const OVER = new Set(['sheet', 'modal', 'menu']);
+let move = null; // { to, as, back, anchor, from, scrolled, at }
+let overlay = null; // { under: the screen's preview, dim, as, anchor, base: its frame, scrolled }
+let returnTo = null; // { id, scrolled }
 
-// Tells the next preview, for its own script: where to scroll, and whether to
-// fit the frame to the window.
-function framePage(page) {
+// Tells the next preview, for its own script: where to scroll, whether to
+// fit the frame to the window, and whether it opens over another screen.
+function framePage(page, next = null) {
   const [x, y] = scrolled;
-  const meta = (fitted ? '<meta name="mirror-fit" content="1">' : '')
-    + (x || y ? `<meta name="mirror-scroll" content="${Math.round(x)},${Math.round(y)}">` : '');
+  const over = next ? (OVER.has(next.as) ? next : null) : overlay;
+  const meta = (fitted && !over ? '<meta name="mirror-fit" content="1">' : '')
+    + (x || y ? `<meta name="mirror-scroll" content="${Math.round(x)},${Math.round(y)}">` : '')
+    + (over ? `<meta name="mirror-overlay" content="${over.as}${over.anchor ? ':' + over.anchor.map(Math.round).join(',') : ''}">` : '');
   return meta ? page.replace('<meta charset="utf-8">', (head) => head + meta) : page;
 }
 
@@ -74,12 +85,13 @@ let toTop = false; // another frame, or another size, that isn't on screen yet
 let shownAt = 0;
 const rulesOf = (page) => /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(page)?.[0] + /<script>.*?<\/script>/s.exec(page)?.[0];
 
-function showFrame({ top = false } = {}) {
+function showFrame({ top = false, next = null } = {}) {
   if (top) { toTop = true; scrolled = [0, 0]; }
   // One that's loading takes in what came since when it takes over.
   if (loading && loading.id === frameId && !top) return;
   stopLoading();
-  if (rules !== rulesOf(html)) { loadFrame(); return; }
+  // A prototype's next screen comes in a preview of its own, to move between them.
+  if (next || rules !== rulesOf(html)) { loadFrame(next); return; }
   const message = { seq: ++updateSeq, page: html, fit: fitted, scroll: toTop ? [0, 0] : null };
   const send = (runtime) => { if (message.seq === updateSeq) frame.contentWindow?.postMessage({ mirrorUpdate: { ...message, runtime } }, '*'); };
   if (hasShaders(html) && !shading) void shaderRuntime().then((loaded) => send(loaded?.code)); else send();
@@ -96,19 +108,22 @@ function answered(seq, worked) {
   if (shownFitted !== fitted) { shownFitted = fitted; renderFit(); }
 }
 
-function loadFrame() {
+function loadFrame(next = null) {
   stopLoading();
   const view = frame.cloneNode();
   view.id = 'next-design';
   view.hidden = false;
-  view.removeAttribute('srcdoc');
+  view.inert = false;
+  for (const name of ['srcdoc', 'class', 'style']) view.removeAttribute(name);
   const page = html;
-  loading = { view, page, id: frameId, heard: false, drawn: false, late: false, overflowing: false };
-  void withRuntime(framePage(page)).then((ready) => {
+  loading = { view, page, id: frameId, heard: false, drawn: false, late: false, overflowing: false, next };
+  void withRuntime(framePage(page, next)).then((ready) => {
     if (loading?.view !== view) return;
     view.srcdoc = ready;
+    viewFrames.set(view, frameId);
     view.addEventListener('load', () => {
       syncComments(view);
+      if (detecting) view.contentWindow?.postMessage({ mirrorDetect: { names: layerNames?.frame === frameId ? layerNames.names : null } }, '*');
       // Its messages can come in after this (Safari). None: it won't say when it's ready.
       setTimeout(() => { if (!loading?.heard) takeOver(view); }, 150);
     });
@@ -128,7 +143,7 @@ function stopLoading() {
 }
 function takeOver(view) {
   if (loading?.view !== view) return;
-  const { page, heard } = loading;
+  const { page, heard, next } = loading;
   ({ overflowing } = loading);
   loading = null;
   // This page runs only the scripts it knows: with a helper of another version,
@@ -138,9 +153,12 @@ function takeOver(view) {
   toTop = false;
   shownFitted = fitted;
   const focused = document.activeElement === frame;
-  frame.remove();
+  const old = frame;
   view.id = 'design';
   frame = view;
+  if (next && OVER.has(next.as)) cover(old, view, next);
+  else if (next) moveTo(old);
+  else { old.remove(); if (overlay) view.classList.add('over'); }
   if (focused) view.focus();
   shownAt = Date.now();
   status.hidden = true;
@@ -226,7 +244,12 @@ function showSetup() {
   closeEvents();
   stopLoading();
   rules = undefined; // load it again when the helper is back
+  // The frame is off screen now, so it's no longer held: back with the helper,
+  // the page shows what it says (Paper's weekly limit, say) until it sends one.
+  html = undefined;
+  etag = undefined;
   frame.hidden = true;
+  frame.removeAttribute('srcdoc');
   toolbar.hidden = true;
   status.hidden = true;
   setup.hidden = false;
@@ -298,6 +321,51 @@ function closeEvents() {
   events = undefined;
 }
 
+function takeFrame(data) {
+  etag = data.etag;
+  html = data.html;
+  // An update to the same frame keeps where you'd scrolled; another frame starts
+  // at the top, and at its design width if that's how you left it.
+  const id = target ? `${target.fileId} ${target.nodeId}` : undefined;
+  const other = id !== frameId;
+  if (other) { frameId = id; fitted = atDesignWidth(id); }
+  // A prototype's next screen moves in; the one under a closed sheet stays
+  // where you'd scrolled it. Any other frame takes the place of both.
+  const next = move && Date.now() - move.at < 15_000 && move.to === target?.nodeId ? move : null;
+  const back = Boolean(returnTo && returnTo.id === target?.nodeId);
+  if (other) { move = null; returnTo = null; }
+  if (other && !next) dropOverlay();
+  renderFit();
+  showFrame({ top: other && !back, next });
+  pushToPhone();
+}
+// While a comment box is open, the frame it's on stays, also in Live, which
+// follows Paper at once: the frame Paper has then (or none) shows when the
+// box closes. held: what the helper has meanwhile { target, frames, none, frame }.
+let held = null;
+let releasing;
+let clickedAway = false; // the box is closing because you clicked away from it
+const sameFrame = (a, b) => a?.fileId === b?.fileId && a?.nodeId === b?.nodeId;
+function holdFrame(data) {
+  // Until it's let in (just after the box closes), what comes is held too.
+  if (!(composing || held) || !target || sameFrame(data.target, target)) { held = null; return data; }
+  held = { target: data.target ?? null, frames: data.frames ?? [], none: data.state === 'select', frame: held && sameFrame(held.target, data.target) ? held.frame : null };
+  return { ...data, target, frames, state: data.state === 'select' ? 'ready' : data.state };
+}
+function releaseFrame() {
+  if (composing || !held) return;
+  const { target: next, frames: list, none, frame } = held;
+  held = null;
+  target = next;
+  frames = list;
+  trail = trail.filter((step) => frames.some((other) => other.nodeId === step.id));
+  if (none) showEmpty();
+  renderToolbar();
+  if ((target?.fileId ?? null) !== commentFile) void loadComments(target?.fileId ?? null);
+  if (commenting) void loadNames();
+  if (frame) takeFrame(frame); else syncComments();
+}
+
 function connect() {
   setup.hidden = true;
   document.body.dataset.view = 'preview';
@@ -310,7 +378,8 @@ function connect() {
     if (updated) { updated = false; updatingUntil = 0; quietUpdate = false; }
     let state;
     const wasPaused = paused && autoPaused;
-    ({ state, paused, mode, usage, notice, frames = [], target = null, update = null, autoPaused = false, follows = false } = JSON.parse(event.data));
+    const data = holdFrame(JSON.parse(event.data));
+    ({ state, paused, mode, usage, notice, frames = [], target = null, update = null, autoPaused = false, follows = false } = data);
     if (wasPaused && !paused) resumedAt = Date.now();
     // The helper is about to restart into a new version (this tab was just
     // opened or reloaded): wait for it quietly instead of showing the setup page.
@@ -321,25 +390,22 @@ function connect() {
     if (state === 'select') showEmpty();
     else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
     renderToolbar();
-    receiveAutopilot(JSON.parse(event.data).autopilot);
-    receiveAgents(JSON.parse(event.data).agents);
+    receiveAutopilot(data.autopilot);
+    receiveAgents(data.agents);
+    receiveSettings(data.settings);
+    // Back only goes to frames that are still selected.
+    trail = trail.filter((step) => frames.some((other) => other.nodeId === step.id));
     if ((target?.fileId ?? null) !== commentFile) void loadComments(target?.fileId ?? null);
+    if (commenting) void loadNames();
   });
   events.addEventListener('comments', (event) => receiveComments(JSON.parse(event.data)));
+  events.addEventListener('links', (event) => receiveLinks(JSON.parse(event.data)));
   events.addEventListener('autopilot', (event) => receiveAutopilot(JSON.parse(event.data)));
   events.addEventListener('agents', (event) => receiveAgents(JSON.parse(event.data)));
+  events.addEventListener('settings', (event) => receiveSettings(JSON.parse(event.data)));
   events.addEventListener('frame', (event) => {
     const data = JSON.parse(event.data);
-    etag = data.etag;
-    html = data.html;
-    // An update to the same frame keeps where you'd scrolled; another frame starts
-    // at the top, and at its design width if that's how you left it.
-    const id = target ? `${target.fileId} ${target.nodeId}` : undefined;
-    const top = id !== frameId;
-    if (top) { frameId = id; fitted = atDesignWidth(id); }
-    renderFit();
-    showFrame({ top });
-    pushToPhone();
+    if (held) held.frame = data; else takeFrame(data);
   });
   events.addEventListener('ping', () => touchPhone());
   events.addEventListener('error', () => {
@@ -452,7 +518,7 @@ const menu = $('#mirror-menu');
 const menuButton = $('#menu-button');
 const menuPopover = createPopover(menu, menuButton, { align: 'end' });
 function setMenu(open, focus = false) {
-  if (open) { setFrameMenu(false); agentsPopover.hide(); menuPopover.show(); } else menuPopover.hide();
+  if (open) { setFrameMenu(false); agentsPopover.hide(); settingsPopover.hide(); menuPopover.show(); } else menuPopover.hide();
   if (open && focus) menu.querySelector('[aria-checked="true"]')?.focus();
 }
 menuButton.addEventListener('click', (event) => setMenu(!menuPopover.open, event.detail === 0));
@@ -585,6 +651,7 @@ document.addEventListener('pointerdown', (event) => { if (!event.target.closest(
 const picker = $('.frame-picker');
 const frameButton = $('#frame-button');
 const frameMenu = $('#frame-menu');
+const frameOptions = $('#frame-options');
 const CHECK = '<svg class="check-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 const frameLabel = (frame) => frame.name || 'Untitled frame';
 
@@ -596,9 +663,9 @@ function renderFrames(picked) {
   $('#frame-name').textContent = frameLabel(current);
   frameButton.setAttribute('aria-label', `Frame: ${frameLabel(current)}. Choose another selected frame`);
   const key = JSON.stringify(frames);
-  if (frameMenu.dataset.key !== key) {
-    frameMenu.dataset.key = key;
-    frameMenu.replaceChildren(...frames.map((frame) => {
+  if (frameOptions.dataset.key !== key) {
+    frameOptions.dataset.key = key;
+    frameOptions.replaceChildren(...frames.map((frame) => {
       const option = document.createElement('button');
       option.type = 'button';
       option.className = 'card-row frame-option';
@@ -612,13 +679,13 @@ function renderFrames(picked) {
       return option;
     }));
   }
-  for (const option of frameMenu.children) option.setAttribute('aria-checked', String(option.dataset.id === current.nodeId));
+  for (const option of frameOptions.children) option.setAttribute('aria-checked', String(option.dataset.id === current.nodeId));
 }
 
 let framePopover;
 function setFrameMenu(open, focus = false) {
   framePopover ??= createPopover(frameMenu, frameButton);
-  if (open) { setMenu(false); framePopover.show(); } else framePopover.hide();
+  if (open) { setMenu(false); settingsPopover.hide(); framePopover.show(); } else framePopover.hide();
   if (open && focus) frameMenu.querySelector('[aria-checked="true"]')?.focus();
 }
 frameButton.addEventListener('click', (event) => setFrameMenu(!framePopover?.open, event.detail === 0));
@@ -627,13 +694,16 @@ frameMenu.addEventListener('click', (event) => {
   if (!option) return;
   renderFrames(option.dataset.id); // the helper says so in a moment
   setFrameMenu(false);
+  trail = []; // a frame picked here starts the prototype over
+  typed.clear();
+  move = null;
   if (event.detail === 0) frameButton.focus(); // keyboard: keep focus on the button
   post('frame', { id: option.dataset.id });
 });
 frameMenu.addEventListener('keydown', (event) => {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   event.preventDefault();
-  const items = [...frameMenu.children];
+  const items = [...frameMenu.querySelectorAll('button')];
   const index = items.indexOf(document.activeElement);
   items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
 });
@@ -689,7 +759,9 @@ function renderFitToggle() {
   $('#fit-hint').hidden = !width;
   fitToggle.classList.toggle('at-design', fitted);
   if (!width) return;
-  $('#fit-label').textContent = fitted ? 'Fit to window' : `Show at ${width} px`;
+  const label = fitted ? 'Fit to window' : `Show at ${width} px`;
+  $('#fit-label').textContent = label;
+  fitToggle.setAttribute('aria-label', label); // its name: what it does, as its tip says
   $('#fit-now').textContent = fitted ? `${innerWidth} px` : `now ${innerWidth}`;
 }
 function toggleFit() {
@@ -704,6 +776,11 @@ $('#fit-toggle').addEventListener('click', toggleFit);
 addEventListener('resize', renderFitToggle);
 renderFitToggle();
 addEventListener('keydown', (event) => {
+  // ⌘Z (Ctrl+Z) undoes the agent's last change, unless you're typing.
+  if (undoKey(event)) {
+    if (!event.target.closest('input:not([readonly]),textarea:not([readonly]),select,[contenteditable=true]')) { event.preventDefault(); void undoChange(); }
+    return;
+  }
   // ⇧S sends the drafts to the agent.
   if (event.shiftKey && event.code === 'KeyS' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey
     && !event.target.closest('input,textarea,select,[contenteditable=true]')) { event.preventDefault(); void sendComments(); return; }
@@ -715,6 +792,11 @@ addEventListener('keydown', (event) => {
   else if (event.code === 'KeyR') { event.preventDefault(); post('refresh'); }
   else if (event.code === 'KeyF') { event.preventDefault(); toggleFit(); }
   else if (event.code === 'KeyC') { event.preventDefault(); setCommenting(!commenting); }
+  // ↑ outlines the layer the one you point at is in, ↓ goes back.
+  else if ((event.code === 'ArrowUp' || event.code === 'ArrowDown') && commenting && !event.target.closest('.mirror-menu,[role=menu],[role=listbox]')) {
+    event.preventDefault();
+    frame.contentWindow?.postMessage({ mirrorClimb: event.code === 'ArrowUp' ? 1 : -1 }, '*');
+  }
   // Esc or V (Paper's and Figma's move tool) leaves comment mode.
   else if ((event.code === 'Escape' || event.code === 'KeyV') && commenting) { event.preventDefault(); setCommenting(false); }
 });
@@ -733,7 +815,11 @@ addEventListener('keydown', (event) => {
 // dismisses the box: Escape cancels, a click elsewhere or into the preview
 // keeps what was written.
 let commenting = false;
-let comments = []; // { id, frame, frameName, node, at: [x, y] share of the layer, n, text, state, html, label, createdAt, sentAt }
+let comments = []; // { id, frame, frameName, node, at: [x, y] share of the layer, spot: [x, y] share of the frame, n, text, state, html, label, createdAt, sentAt }
+// Comments whose layer was deleted in Paper, per preview: their pins stay on
+// the frame, where they were clicked.
+const goneIn = new WeakMap();
+const goneIds = (data) => new Set(data.filter((id) => typeof id === 'string').slice(0, 500));
 let commentFile = null; // the Paper file they belong to; the helper keeps them per file
 
 // The helper keeps the comments (per Paper file, until resolved), so they
@@ -741,6 +827,7 @@ let commentFile = null; // the Paper file they belong to; the helper keeps them 
 async function loadComments(fileId) {
   commentFile = fileId;
   comments = [];
+  void loadLinks(fileId);
   if (composing) closeComposer();
   syncComments();
   if (!fileId) return;
@@ -760,9 +847,11 @@ function persist(comment) {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ comment }), signal: AbortSignal.timeout(5000),
   }).catch(() => {});
 }
-function forget(comment) {
+// read: you read a done comment and closed it, so the helper marks the changes
+// before it as read (see undo-pick.js).
+function forget(comment, read = false) {
   if (!commentFile) return;
-  fetch(commentsUrl(commentFile, `&id=${encodeURIComponent(comment.id)}`), { method: 'DELETE', signal: AbortSignal.timeout(5000) }).catch(() => {});
+  fetch(commentsUrl(commentFile, `&id=${encodeURIComponent(comment.id)}${read ? '&read=1' : ''}`), { method: 'DELETE', signal: AbortSignal.timeout(5000) }).catch(() => {});
 }
 // Another tab (or this one) changed them: take the helper's list, keeping the
 // comment being written here as it is.
@@ -780,10 +869,12 @@ const PIN = 28;
 // A pin is wider from 10 up (9px either side of its number, as in render.mjs).
 const ruler = document.createElement('canvas').getContext('2d');
 const pinWidthOf = (n) => { ruler.font = '600 12px system-ui, sans-serif'; return Math.max(PIN, ruler.measureText('0'.repeat(String(n).length)).width + 18); };
-const frameComments = () => comments.filter((comment) => comment.frame === target?.nodeId);
+const frameComments = () => comments.filter((comment) => comment.frame === target?.nodeId && comment.kind !== 'prototype');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 let glow = null; // a pin that just took its comment in
+let fading = null; // a done comment you've read, its pin still there until the box is back in it
+const readUpTo = new Map(); // frame -> when the newest done comment you read was done
 // Runs done as the preview paints its pins: when a pin takes over from a morph,
 // the two must not overlap (glass on glass is darker) or leave a gap.
 let pinsSeq = 0;
@@ -793,24 +884,202 @@ function handOver(done) {
   const timer = setTimeout(() => waiting.done(), 100);
   syncComments();
 }
+function followed() {
+  if (!composing) return null;
+  const { node, at, spot } = composing.comment ?? pointOn(composing.pick);
+  return { id: composing.follows, node, at, spot };
+}
 function syncComments(view = frame) {
+  const found = detecting ? detected.get(viewFrames.get(view) ?? here()) : null;
+  const fieldList = (detectOnly ? [] : fieldsHere()).map((field) => ({ layer: field.layer, input: field.input, value: typed.get(field.layer) ?? '' }));
+  for (const field of found?.fields ?? []) if (!fieldList.some((other) => other.layer === field.layer)) fieldList.push({ ...field, value: typed.get(field.layer) ?? '' });
   // The box stands in for its pin while open, except a card beside its pin.
   const hidden = composing?.card ? composing.splitting ?? closing : composing?.comment?.id ?? closing;
+  const shown = fading && fading.frame === target?.nodeId ? [...frameComments(), fading] : frameComments();
   view.contentWindow?.postMessage({ mirrorComments: {
     on: commenting,
     seq: ++pinsSeq,
-    pins: frameComments().map(({ id, node, at, n, state }) => ({ id, node, at, n, state, active: id === hidden, glow: id === glow })),
+    pins: shown.map(({ id, node, at, spot, n, state }) => ({ id, node, at, spot, n, state, active: id === hidden, glow: id === glow })),
+    // The point an open box is on: the preview says where it is as the frame
+    // scrolls or the window changes (followPoint).
+    follow: followed(),
+    names: commenting && layerNames?.frame === target?.nodeId ? layerNames.names : null,
+    // An open comment about several layers outlines them all, while you
+    // write it and when you open its pin, in comment mode or not.
+    chosen: composing?.layers?.length ? [composing.pick?.node ?? composing.comment?.node, ...composing.layers.map((other) => other.node)] : [],
+    // The prototype's layers you can click on this frame, while not commenting.
+    links: commenting ? [] : [...new Set([...(detectOnly ? [] : linksHere()).map((link) => link.layer), ...(found?.buttons ?? [])])],
+    // Its fields to type in, with what you've typed (as designed while commenting).
+    fields: fieldList,
   } }, '*');
   glow = null;
   $('#comment-label').textContent = commenting ? 'Stop commenting' : 'Add comments';
   $('#comment-toggle').setAttribute('aria-pressed', String(commenting));
+  makePrototypeButton.setAttribute('aria-disabled', String(prototypeOut()));
   renderSend();
 }
+
+// ---------- Prototype (several frames selected in Paper) ----------
+
+// The frame menu asks the agent to link the selected frames: which layer opens
+// which frame. The request goes out at once, like sent comments, and the Send
+// button follows it. Once linked, clicking those layers (out of comment mode)
+// shows the frame they lead to, always as Paper has it now; back links go to
+// the frame you came from. The helper keeps the links, never the frames.
+let links = []; // the file's: { screen, layer, to: a frame's id, or 'back', as } or { screen, layer, input }
+// A test, on with ?detect in the address: the fields and buttons found in a
+// frame work without a prototype (typing, the eye, hover and press).
+// ?detect=only leaves out the prototype's own, to see just what was found.
+const detecting = new URLSearchParams(location.search).has('detect');
+// Prototypes get a launch of their own: until then only ?prototype in the
+// address offers Make a prototype and follows a prototype's links and fields.
+const prototyping = new URLSearchParams(location.search).has('prototype');
+const detectOnly = new URLSearchParams(location.search).get('detect') === 'only';
+const detected = new Map(); // frame id → { buttons: [layer], fields: [{ layer, input }] }
+const viewFrames = new WeakMap(); // preview → the frame it shows
+function onDetected(view, found) {
+  const id = viewFrames.get(view);
+  if (!detecting || !id || !found || typeof found !== 'object') return;
+  const ok = (layer) => typeof layer === 'string' && /^[\w:-]{1,80}$/.test(layer);
+  detected.set(id, {
+    buttons: (Array.isArray(found.buttons) ? found.buttons : []).filter(ok),
+    fields: (Array.isArray(found.fields) ? found.fields : []).filter((field) => ok(field?.layer)).map((field) => ({ layer: field.layer, input: field.input === 'password' ? 'password' : 'text' })),
+  });
+  syncComments(view);
+}
+let trail = []; // the frames you came from by clicking through: { id }
+const typed = new Map(); // what you've typed in the fields, by layer
+async function loadLinks(fileId) {
+  links = [];
+  if (!fileId || !prototyping) return;
+  try {
+    const response = await fetch(`${bridge}/links?file=${encodeURIComponent(fileId)}`, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok || commentFile !== fileId) return;
+    links = (await response.json()).links ?? [];
+    syncComments();
+  } catch { /* The helper is restarting; the links come with the next change. */ }
+}
+function receiveLinks({ fileId, links: list }) {
+  if (!prototyping || fileId !== commentFile || !Array.isArray(list)) return;
+  links = list;
+  syncComments();
+}
+// The links on the frame on screen that lead somewhere now: to another of
+// the selected frames, or back to the one you came from.
+// The screen on show: right after a sheet closes, the one that was under it.
+const here = () => returnTo?.id ?? target?.nodeId;
+const linksHere = () => links.filter((link) => link.to && link.screen === here()
+  && (link.to === 'back' ? trail.length > 0 || Boolean(overlay) : link.to !== here() && frames.some((other) => other.nodeId === link.to)));
+const fieldsHere = () => links.filter((link) => link.input && link.screen === here());
+// rect: the layer clicked, in the preview, for a menu to open beside it.
+function followLink(layer, rect) {
+  const link = !commenting && linksHere().find((other) => other.layer === layer);
+  if (!link) return;
+  if (link.to === 'back') {
+    if (overlay) { closeOverlay(); return; }
+    const last = trail.pop();
+    if (last) go(last.id, {});
+    return;
+  }
+  const { as } = link;
+  const base = overlay ? overlay.base : here();
+  if (OVER.has(as)) {
+    const anchor = Array.isArray(rect) && rect.length === 4 && rect.every(Number.isFinite) ? rect : null;
+    go(link.to, { as, anchor, from: base, scrolled: overlay ? overlay.scrolled : scrolled });
+    return;
+  }
+  trail.push({ id: base });
+  go(link.to, {});
+}
+function go(to, how) {
+  move = { to, at: Date.now(), ...how };
+  renderFrames(to); // the helper says so in a moment
+  post('frame', { id: to });
+}
+// Every screen comes in at once, as on a real site: no slides or fades. The
+// screen it leaves goes, with anything open over it.
+function moveTo(old) {
+  old.remove();
+  if (!overlay) return;
+  overlay.under.remove();
+  overlay.dim.remove();
+  overlay = null;
+}
+// A sheet, modal or menu shows over the screen, which stays under it, dimmed
+// (not for a menu), as it was. One over another takes its place.
+function cover(old, view, next) {
+  view.classList.add('over');
+  if (overlay) {
+    old.remove();
+    Object.assign(overlay, { as: next.as, anchor: next.anchor });
+    overlay.dim.classList.toggle('clear', next.as === 'menu');
+  } else {
+    old.id = 'design-under';
+    old.inert = true;
+    const dim = document.createElement('div');
+    dim.className = 'screen-dim';
+    dim.classList.toggle('clear', next.as === 'menu');
+    old.after(dim);
+    overlay = { under: old, dim, as: next.as, anchor: next.anchor, base: next.from, scrolled: next.scrolled };
+  }
+}
+// Clicking outside it, or a back link, closes it, back to the screen under it.
+function closeOverlay() {
+  if (!overlay) return;
+  const { under, dim, base, scrolled: was } = overlay;
+  overlay = null;
+  stopLoading();
+  frame.remove();
+  dim.remove();
+  under.id = 'design';
+  under.inert = false;
+  frame = under;
+  returnTo = { id: base, scrolled: was };
+  scrolled = was;
+  renderFrames(base);
+  post('frame', { id: base });
+  syncComments();
+}
+// Another frame came instead: the screen under it goes too, and the next
+// preview is a screen again.
+function dropOverlay() {
+  if (!overlay) return;
+  overlay.under.remove();
+  overlay.dim.remove();
+  overlay = null;
+  rules = undefined;
+}
+const makePrototypeButton = $('#make-prototype');
+if (!prototyping) makePrototypeButton.closest('.info-actions').remove();
+const prototypeOut = () => comments.some((comment) => comment.kind === 'prototype' && comment.state === 'sent');
+async function makePrototype() {
+  const fileId = commentFile;
+  if (!fileId || sending || prototypeOut()) return;
+  setFrameMenu(false);
+  // Nobody to make it yet: show who could, and how to connect them.
+  if (sendTarget() === 'none') { setAgentsMenu(true); return; }
+  sending = true;
+  renderSend();
+  try {
+    const response = await fetch(`${bridge}/prototype?file=${encodeURIComponent(fileId)}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error('Prototype failed');
+    const result = await response.json();
+    // An agent may have picked it up already: the helper said so meanwhile.
+    const pickedUp = new Map(comments.map((comment) => [comment.id, comment.deliveredAt]));
+    if (commentFile === fileId) comments = (result.comments ?? comments).map((comment) => ({ ...comment, deliveredAt: comment.deliveredAt ?? pickedUp.get(comment.id) ?? null }));
+  } catch {
+    activity.textContent = 'Couldn’t ask for the prototype. Try again.';
+  } finally {
+    sending = false;
+    syncComments();
+  }
+}
+makePrototypeButton.addEventListener('click', () => void makePrototype());
 
 // ---------- Send to agent (the button, or ⇧S) ----------
 
 // Hands every draft in the file to the agent at once; their pins turn grey.
-// Then the button says the agent is working, until it has resolved them.
+// Then the button says whether an agent has them yet, until it has resolved them.
 const FLUID = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const sendButton = $('#send-comments');
 let agentsInfo = null; // who can take the comments (see Agents below)
@@ -828,11 +1097,15 @@ let sending = false;
 let sendState = null; // 'send' or 'working', to morph between them
 function renderSend() {
   const drafts = comments.filter((comment) => comment.state === 'draft').length;
-  const working = !drafts && (sending || comments.some((comment) => comment.state === 'sent'));
+  const stage = sendStage({ comments, sending, autopilotRunning: Boolean(autopilot?.running), agentWaiting: Boolean(agentsInfo?.waiting) });
+  const working = stage === 'working' || stage === 'waiting';
+  // It can be taken back while no agent has it, or stopped while Autopilot does.
+  const cancels = stage === 'waiting' || (stage === 'working' && Boolean(autopilot?.running));
   const next = drafts ? 'send' : working ? 'working' : null;
   const target = sendTarget();
-  // One steady word while the agent works, so the toolbar never changes width.
-  const label = working ? 'Iterating'
+  // While it's out, the words change once: when an agent picks the comments up.
+  const label = stage === 'waiting' ? 'Waiting for agent'
+    : working ? 'Iterating'
     : target === 'none' ? 'Connect an agent'
     : target === 'autopilot' ? `Send ${drafts} to Autopilot`
     : drafts === 1 ? 'Send 1 to agent' : `Send ${drafts} to agent`;
@@ -846,18 +1119,22 @@ function renderSend() {
   const animates = !reduced.matches;
   const before = !animates ? null : shown ? sendSize() : SEND_GONE;
   const changes = animates && shown && sendState && sendState !== next;
-  const ghosts = changes ? [sendButton.querySelector(sendState === 'working' ? '.working-icon' : '.send-icon'), $('#send-label')].map((part) => ghost(part)) : [];
+  // Only the words change when an agent picks the comments up.
+  const relabels = animates && shown && sendState === next && next === 'working' && $('#send-label').textContent !== label;
+  const ghosts = changes ? [sendButton.querySelector(sendState === 'working' ? '.working-icon' : '.send-icon'), $('#send-label')].map((part) => ghost(part))
+    : relabels ? [ghost($('#send-label'))] : [];
   const resizes = !shown || !sendState || sendState !== next || $('#send-label').textContent !== label;
   sendState = next;
   sendButton.hidden = false;
   sendButton.toggleAttribute('data-working', working);
-  sendButton.setAttribute('aria-disabled', String(working));
+  sendButton.toggleAttribute('data-cancels', cancels);
+  sendButton.setAttribute('aria-disabled', String(working && !cancels));
   $('#send-label').textContent = label;
   sendButton.title = !working && autopilot?.error ? autopilot.error : '';
-  sendButton.setAttribute('aria-label', working ? 'Your agent is iterating on the comments' : target === 'none' ? 'Connect an agent to send your comments to' : `Send ${drafts} comment${drafts === 1 ? '' : 's'} to your agent (Shift+S)`);
+  sendButton.setAttribute('aria-label', stage === 'waiting' ? 'Waiting for your agent. Cancel to take the comments back' : cancels ? 'Autopilot is iterating. Cancel to stop it and get the comments back as drafts' : working ? 'Your agent is iterating on the comments' : target === 'none' ? 'Connect an agent to send your comments to' : `Send ${drafts} comment${drafts === 1 ? '' : 's'} to your agent (Shift+S)`);
   // The pill flows to its new width, whatever changed it.
   if (before && resizes) resizeSend(before, shown ? 340 : 240);
-  if (!changes) return;
+  if (!changes && !relabels) return;
   // Its glass changes colour (CSS); the old icon and words lift away,
   // blurring, as the new ones rise in.
   const up = working ? -1 : 1;
@@ -866,7 +1143,7 @@ function renderSend() {
       .finished.then(() => ghostPart.remove(), () => ghostPart.remove());
   }
   const icon = sendButton.querySelector(working ? '.working-icon' : '.send-icon');
-  for (const part of [icon, $('#send-label')]) {
+  for (const part of relabels ? [$('#send-label')] : [icon, $('#send-label')]) {
     part.animate([{ opacity: 0, filter: 'blur(4px)', translate: `0 ${-up * 8}px` }, { opacity: 1, filter: 'blur(0)', translate: '0 0' }], { duration: 300, delay: 80, easing: FLUID, fill: 'backwards' });
   }
 }
@@ -921,7 +1198,9 @@ async function sendComments() {
     const response = await fetch(`${bridge}/comments/send?file=${encodeURIComponent(fileId)}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error('Send failed');
     const result = await response.json();
-    if (commentFile === fileId) comments = result.comments ?? comments;
+    // An agent may have picked them up already: the helper said so meanwhile.
+    const pickedUp = new Map(comments.map((comment) => [comment.id, comment.deliveredAt]));
+    if (commentFile === fileId) comments = (result.comments ?? comments).map((comment) => ({ ...comment, deliveredAt: comment.deliveredAt ?? pickedUp.get(comment.id) ?? null }));
   } catch {
     activity.textContent = 'Couldn’t send the comments. Try again.';
   } finally {
@@ -929,36 +1208,137 @@ async function sendComments() {
     syncComments();
   }
 }
-sendButton.addEventListener('click', () => void sendComments());
+// Cancel: the sent comments come back as drafts, and Autopilot stops.
+async function cancelComments() {
+  const fileId = commentFile;
+  if (!fileId || sending) return;
+  sending = true;
+  try {
+    const response = await fetch(`${bridge}/comments/cancel?file=${encodeURIComponent(fileId)}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error('Cancel failed');
+    const result = await response.json();
+    if (commentFile === fileId) comments = result.comments ?? comments;
+  } catch {
+    activity.textContent = 'Couldn’t cancel. Try again.';
+  } finally {
+    sending = false;
+    syncComments();
+  }
+}
+sendButton.addEventListener('click', () => void (sendButton.hasAttribute('data-cancels') ? cancelComments() : sendComments()));
+// ⌘Z (Ctrl+Z): undoes the agent's last change on this frame: the done comment
+// that's open, else the newest done pin (see undo-pick.js). The mirror never changes the design
+// itself: the comment goes back to the agent at once, by itself, with the
+// agent's note on what it changed, and the agent puts that back.
+const undoKey = (event) => !event.repeat && !event.shiftKey && !event.altKey && event.key?.toLowerCase() === 'z' && (/Mac|iP/.test(navigator.platform) ? event.metaKey : event.ctrlKey);
+async function undoChange() {
+  // An undone change that's open isn't undone again: ⌘Z goes on to the one before.
+  const open = composing?.done && !composing.comment.undo ? composing.comment : null;
+  const comment = open ?? changeToUndo(frameComments(), readUpTo.get(target?.nodeId));
+  const fileId = commentFile;
+  if (!fileId || !comment || sending) return;
+  if (sendTarget() === 'none') { setAgentsMenu(true); return; }
+  const before = { ...comment };
+  // It's a sent comment again: an open box goes back into its pin, which stays.
+  Object.assign(comment, { state: 'sent', sentAt: Date.now(), deliveredAt: null, resolvedAt: null });
+  if (open) { composing.done = false; closeComposer(true); } else glow = comment.id;
+  sending = true;
+  syncComments();
+  try {
+    const response = await fetch(`${bridge}/comments/undo?file=${encodeURIComponent(fileId)}&id=${encodeURIComponent(comment.id)}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error('Undo failed');
+    const result = await response.json();
+    const pickedUp = new Map(comments.map((other) => [other.id, other.deliveredAt]));
+    if (commentFile === fileId) comments = (result.comments ?? comments).map((other) => ({ ...other, deliveredAt: other.deliveredAt ?? pickedUp.get(other.id) ?? null }));
+  } catch {
+    Object.assign(comment, before);
+    activity.textContent = 'Couldn’t undo. Try again.';
+  } finally {
+    sending = false;
+    syncComments();
+  }
+}
 
 function setCommenting(on) {
   commenting = on;
   if (!on) closeComposer();
+  else void loadNames();
   syncComments();
+}
+
+// The outline says which Paper layer you point at, by its name. The names
+// cost a Paper call, so they're asked for once you comment on a frame, and
+// again (at most every 30 seconds) when you point at a layer added since.
+let layerNames = null; // { frame, names: { id: name } }
+let namesAsked = { frame: null, at: 0 };
+async function loadNames(again = false) {
+  const frameId = target?.nodeId;
+  if (!commenting || !frameId || (!again && layerNames?.frame === frameId)) return;
+  if (namesAsked.frame === frameId && Date.now() - namesAsked.at < (again ? 30_000 : 2000)) return;
+  namesAsked = { frame: frameId, at: Date.now() };
+  try {
+    const response = await fetch(`${bridge}/layer-names?frame=${encodeURIComponent(frameId)}${again ? '&again=1' : ''}`, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) return;
+    const { names } = await response.json();
+    if (names && target?.nodeId === frameId) { layerNames = { frame: frameId, names }; syncComments(); }
+  } catch { /* the outline goes without names */ }
 }
 
 // The box's pointed corner sits exactly on the point you clicked (the same
 // corner the pin marks it with), and stays there as it grows with your text.
 // Usually that's the bottom left; near the right edge the box is on the point's
-// left, and near the top below it (flip, from the preview).
+// left, and near the top below it (flip, from the preview). Where the window
+// has less room on its side than it wants, its words scroll (box-room.js).
 function placeComposer() {
   if (!composing || composing.card) return;
   const { pin, flip: [fx, fy] } = composing;
-  const { width, height } = boxOf(composer);
   const x = fx ? pin.left + pin.width : pin.left;
   const y = fy ? pin.top : pin.top + pin.height;
+  const most = wordsRoom({ point: y, below: fy, back: scrolled[1], windowHeight: innerHeight, boxHeight: boxOf(composer).height, wordsHeight: boxOf(commentText).height });
+  if (commentText.style.maxHeight !== most + 'px') commentText.style.maxHeight = most + 'px';
+  const { width, height } = boxOf(composer);
   const left = fx ? Math.max(12, x - width) : Math.max(0, Math.min(innerWidth - 12 - width, x));
   const top = fy ? Math.min(innerHeight - 12 - height, y) : Math.max(12, y - height);
   Object.assign(composer.style, fy ? { left: left + 'px', top: top + 'px', bottom: 'auto' } : { left: left + 'px', top: 'auto', bottom: innerHeight - top - height + 'px' });
   // Where it grows from: that point.
   composer.style.setProperty('--origin', `${x - left}px ${y - top}px`);
 }
+// Scrolled down, a box that opens upward near the window's top has no room
+// there: the frame scrolls back just enough (never past its own top), and the
+// pin with it, so the box still opens on its spot, touching its pin. Also as
+// the box grows while you type.
+function makeRoom() {
+  if (!composing || composing.card || composing.flip[1]) return;
+  const { pin } = composing;
+  const by = Math.min(Math.ceil(12 + boxOf(composer).height - (pin.top + pin.height)), Math.floor(scrolled[1]));
+  if (!(by > 0)) return;
+  frame.contentWindow?.postMessage({ mirrorScrollBy: -by }, '*');
+  scrolled = [scrolled[0], scrolled[1] - by];
+  pin.top += by;
+}
 // Its layout box, exact, whatever scale or slide is running.
 function boxOf(el) {
   const { left, top, width, height } = getComputedStyle(el);
   return { left: parseFloat(left), top: parseFloat(top), width: parseFloat(width), height: parseFloat(height) };
 }
-new ResizeObserver(placeComposer).observe(composer);
+new ResizeObserver(() => { makeRoom(); placeComposer(); }).observe(composer);
+// A box above its point hangs from the window's bottom, so a taller or shorter
+// window would move it off its point: placed again at once.
+addEventListener('resize', () => placeComposer());
+// As the frame scrolls, or moves in a window that changed, the box goes along
+// with its point, by as much, so it stays as it was placed (also out of the
+// window, with its point). x, y: the point in the preview.
+function followPoint([x, y]) {
+  const { pin, flip: [fx, fy] } = composing;
+  const to = inPage([fx ? x - pin.width : x, fy ? y : y - pin.height, pin.width, pin.height]);
+  const [dx, dy] = [to.left - pin.left, to.top - pin.top];
+  if (Math.abs(dx) + Math.abs(dy) < 0.1) return;
+  Object.assign(pin, to);
+  const box = composer.style;
+  box.left = parseFloat(box.left) + dx + 'px';
+  if (box.top === 'auto') box.bottom = parseFloat(box.bottom) - dy + 'px';
+  else box.top = parseFloat(box.top) + dy + 'px';
+}
 
 // The morph resizes only the glass surface behind the content, from the pin's
 // box (relative to the comment box) to the whole box; the content fades in on
@@ -969,6 +1349,15 @@ const label = surface.querySelector('.composer-pin-label');
 // A pin's box relative to the comment box, which the surface is placed in.
 const within = (pin, box) => ({ left: pin.left - box.left, top: pin.top - box.top, width: pin.width, height: pin.height });
 const whole = (box) => ({ left: 0, top: 0, width: box.width, height: box.height });
+// What the pin shows while the box stands in for it: its number, or a done
+// pin's check.
+const doneCheck = $('#comment-note svg');
+function pinLabel(comment) {
+  if (comment?.state === 'resolved') label.replaceChildren(Object.assign(doneCheck.cloneNode(true), { style: 'display:block' }));
+  else label.textContent = comment?.n ?? '';
+}
+// How green a done pin's glass still is (1: the pin, 0: the box).
+const tint = (pinness) => composer.style.setProperty('--done-pin', pinness.toFixed(3));
 let morph = null; // the morph's Web Animation, or a stop function from UI SDK
 let layer = null;
 const stopMotion = () => {
@@ -977,36 +1366,49 @@ const stopMotion = () => {
   morph = null;
 };
 let openedAt = 0;
+let opened = 0; // boxes opened, so the preview's word on where a point is goes to the right one
+// A done comment (an agent resolved it) opens the same way, read-only: your
+// words, and the agent's line on what it changed. Its green pin turns into the
+// usual dark glass as it grows. Closing it means you've read it: it goes back
+// into its pin, and the pin goes.
 function openComposer(pin, state) {
   openedAt = Date.now();
   stopMotion();
   for (const animation of composer.getAnimations()) animation.cancel(); // a card still sliding
   closing = null;
-  composing = { flip: [false, false], ...state, pin };
-  composer.removeAttribute('data-preview');
-  commentText.readOnly = false;
+  if (fading) { fading = null; syncComments(); } // a read one still going: gone
+  // layers: the others it's about, besides its own (Shift-click adds them).
+  composing = { flip: [false, false], ...state, pin, layers: (state.comment?.layers ?? []).map((other) => ({ ...other })), follows: ++opened };
+  const { done } = composing;
+  composer.toggleAttribute('data-preview', Boolean(done));
+  composer.toggleAttribute('data-done', Boolean(done));
+  $('#comment-note').hidden = !done;
+  if (done) $('#comment-note-text').textContent = state.comment.note || 'Done';
+  // A done one says what happened in the agent's note instead.
+  const gone = Boolean(state.comment && !done && goneIn.get(frame)?.has(state.comment.id));
+  composer.toggleAttribute('data-gone', gone);
+  $('#comment-gone').hidden = !gone;
+  // One the agent couldn't do says why, until you edit or send it.
+  const reason = !done && state.comment?.state === 'draft' ? state.comment.reason ?? '' : '';
+  composer.toggleAttribute('data-reason', Boolean(reason));
+  $('#comment-reason').hidden = !reason;
+  $('#comment-reason').textContent = reason;
+  commentText.readOnly = Boolean(done);
   commentText.value = state.comment?.text ?? '';
-  $('#comment-delete').hidden = !state.comment;
+  $('#comment-delete').hidden = !state.comment || Boolean(done);
   composer.hidden = false;
   composer.style.cssText = '';
+  commentText.style.maxHeight = '';
   composer.style.setProperty('--corners', corners(16, composing.flip).map((r) => r + 'px').join(' '));
-  layer ??= bindLayer(composer, {
-    topLayer: true,
-    closeOnBlur: true,
-    onDismiss: (reason) => {
-      if (reason === 'escape-key') closeComposer();
-      else {
-        if (holdsComment()) deadClick = Date.now();
-        saveComment();
-      }
-    },
-  });
+  bindComposer();
+  makeRoom();
   placeComposer();
   if (state.comment && !reduced.matches) {
-    label.textContent = state.comment.n;
+    pinLabel(state.comment);
     const box = boxOf(composer);
     morph = fleshMorph(surface, {
       pin: within(pin, box), card: whole(box), direction: 'out', kind: 'grow', flip: composing.flip, label, parts: content(), duration: 200,
+      onPinness: done ? tint : undefined,
       onDone: () => stopMotion(),
     });
   } else {
@@ -1016,19 +1418,53 @@ function openComposer(pin, state) {
   commentText.focus();
   syncComments();
 }
+// Escape closes the box; a click outside saves and closes it.
+function bindComposer() {
+  layer ??= bindLayer(composer, {
+    topLayer: true,
+    closeOnBlur: true,
+    onDismiss: (reason) => {
+      if (reason === 'escape-key') {
+        // Opened from its pin with the keyboard: the pin has focus again,
+        // once it's back (the preview waits for it).
+        const back = composing?.back ? composing.comment.id : null;
+        closeComposer();
+        if (back) { frame.focus(); frame.contentWindow?.postMessage({ mirrorFocus: back }, '*'); }
+      } else {
+        if (holdsComment()) deadClick = Date.now();
+        clickedAway = true;
+        saveComment();
+        clickedAway = false;
+      }
+    },
+  });
+}
 // Back into its pin (or, for a comment that was dropped, away at that spot).
+// A done comment you've now read goes back into its pin too, which then goes.
 function closeComposer(kept = Boolean(composing?.comment)) {
   if (!composing) return;
-  const { pin, comment, saved, card, flip } = composing;
+  const { pin, comment, saved, card, flip, done: read } = composing;
+  if (read) {
+    comments = comments.filter((other) => other !== comment);
+    forget(comment, true);
+    // An undone one marks nothing: ⌘Z still goes on to the change before it.
+    if (!comment.undo) readUpTo.set(comment.frame, Math.max(readUpTo.get(comment.frame) ?? 0, comment.resolvedAt ?? 0));
+  }
   // A kept comment morphs into its pin (a new one into the pin it just got),
   // which shows again once the morph lands; a dropped one shrinks back into
   // the point it came from.
   const id = comment?.id ?? saved;
-  const morphs = kept && Boolean(id) && !reduced.matches;
+  const morphs = (kept || read) && Boolean(id) && !reduced.matches;
+  // Its pin stays on screen until the box is back in it.
+  fading = read && morphs ? comment : null;
   // While a box morphs into its pin, the pin stays hidden; the box shows its
   // number instead.
   closing = morphs ? id : null;
   composing = null;
+  // The frame Paper has now, unless another box opens first: a click on
+  // another pin closes this one before it opens, so that waits for the click.
+  clearTimeout(releasing);
+  releasing = setTimeout(releaseFrame, clickedAway ? DEAD_CLICK : 0);
   // Keys go back to the mirror (V, C, Esc) while the box is still leaving.
   if (composer.contains(document.activeElement)) document.activeElement.blur();
   const from = morph?.pinness ?? 0; // closed while still opening: back from there
@@ -1048,16 +1484,20 @@ function closeComposer(kept = Boolean(composing?.comment)) {
     // Into its pin (a card beside its pin merges into it), with the pin's
     // number arriving on the way. Once it has settled it looks exactly like
     // the pin, so the real pin takes over, then the box goes.
-    label.textContent = (comment ?? comments.find((other) => other.id === id))?.n ?? '';
+    pinLabel(comment ?? comments.find((other) => other.id === id));
     morph = fleshMorph(surface, {
       pin: within(pin, box), card: whole(box), direction: 'in', kind: card ? 'merge' : 'grow', flip, label, parts: content(), duration: card ? 380 : 180, from, now,
+      onPinness: read ? tint : undefined,
       onDone: () => {
         // The real pin takes over, with a soft white glow inside as it
-        // receives the comment.
+        // receives the comment. A read one's pin, green again, then goes.
         closing = null;
-        glow = id;
+        if (!read) glow = id;
         const merged = morph;
-        handOver(() => { if (morph === merged && !composing) done(); });
+        handOver(() => {
+          if (morph === merged && !composing) done();
+          if (fading === comment) { fading = null; syncComments(); }
+        });
       },
     });
   } else {
@@ -1072,6 +1512,7 @@ function closeComposer(kept = Boolean(composing?.comment)) {
 // preview, back into the pin, and doesn't start another comment. The same goes
 // for clicking away from an open pin or a comment you've written.
 let deadClick = 0;
+const DEAD_CLICK = 1000; // how long the click that closed a box may take
 const holdsComment = () => Boolean(composing && (composing.comment || commentText.value.trim()));
 // The pin comes out of the box: the box's corner end stays on the point and
 // becomes the pin, and the rest draws back from it, 8px clear. Its other end
@@ -1107,7 +1548,7 @@ function showPreview() {
   syncComments();
 }
 function editPreview() {
-  if (!composing?.preview) return;
+  if (!composing?.preview || composing.done) return;
   const before = boxOf(composer);
   composing.preview = false;
   composing.splitting = null;
@@ -1131,6 +1572,12 @@ function editPreview() {
 }
 composer.addEventListener('click', editPreview);
 
+// Where a click was on its layer (at: its share of the layer's width and
+// height), and on the frame for when the layer is deleted (spot).
+function pointOn({ node, rect: [x, y, width, height], point: [px, py], spot }) {
+  const kept = Array.isArray(spot) && spot.length === 2 && spot.every(Number.isFinite) ? spot : undefined;
+  return { node, at: [width ? (px - x) / width : 0, height ? (py - y) / height : 0], spot: kept };
+}
 function saveComment(viaEnter = false) {
   if (!composing) return;
   if (composing.preview) { closeComposer(); return; }
@@ -1138,18 +1585,19 @@ function saveComment(viaEnter = false) {
   const { comment, pick } = composing;
   if (comment) {
     // An edited comment the agent already has goes back to being a draft.
-    if (text && text !== comment.text) { Object.assign(comment, { text, state: 'draft', sentAt: null }); void persist(comment); }
+    const layers = composing.layers.map((other) => ({ ...other }));
+    if (text && (text !== comment.text || !sameLayers(layers, comment.layers ?? []))) { Object.assign(comment, { text, layers, state: 'draft', sentAt: null, undo: null, reason: '' }); void persist(comment); }
     if (!text) { comments = comments.filter((other) => other !== comment); forget(comment); }
     closeComposer(Boolean(text));
     return;
   }
   if (pick && text) {
     const n = Math.max(0, ...frameComments().map((other) => other.n)) + 1;
-    const [x, y, width, height] = pick.rect;
-    const [px, py] = pick.point;
-    const at = [width ? (px - x) / width : 0, height ? (py - y) / height : 0];
+    const { at, spot } = pointOn(pick);
     const id = randomId().slice(0, 12);
-    const comment = { id, frame: target?.nodeId, frameName: target?.name ?? '', node: pick.node, at, n, text, state: 'draft', html: pick.html, label: pick.text, createdAt: Date.now() };
+    // How you saw it, for the agent: Paper only has the design width.
+    const seen = pick.seen && typeof pick.seen === 'object' ? { ...pick.seen, window: innerWidth, fit: !fitted } : undefined;
+    const comment = { id, frame: target?.nodeId, frameName: target?.name ?? '', node: pick.node, at, spot, seen, n, text, state: 'draft', html: pick.html, label: pick.text, layerName: typeof pick.name === 'string' ? pick.name : '', layers: composing.layers.map((other) => ({ ...other })), createdAt: Date.now() };
     comments.push(comment);
     void persist(comment);
     composing.saved = id;
@@ -1194,7 +1642,7 @@ const agentsMenu = $('#agents-menu');
 const agentsButton = $('#agents-button');
 const agentsPopover = createPopover(agentsMenu, agentsButton);
 function setAgentsMenu(open) {
-  if (open) { setMenu(false); agentsPopover.show(); } else agentsPopover.hide();
+  if (open) { setMenu(false); settingsPopover.hide(); agentsPopover.show(); } else agentsPopover.hide();
 }
 agentsButton.addEventListener('click', () => setAgentsMenu(agentsButton.getAttribute('aria-expanded') !== 'true'));
 function agentRow({ state, name, status, action, onAction }) {
@@ -1228,6 +1676,38 @@ async function connectAgent(key, connect = true) {
     if (response.ok) receiveAgents(await response.json());
   } catch {}
 }
+
+// ---------- Settings ----------
+
+// Show what changed: a comment an agent resolved stays as a done pin with
+// its line on what it changed, until you've read it. Off, it just goes.
+let settings = { showChanges: true };
+const settingsMenu = $('#settings-menu');
+const settingsButton = $('#settings-button');
+const settingsPopover = createPopover(settingsMenu, settingsButton);
+function setSettingsMenu(open) {
+  if (open) { setMenu(false); setFrameMenu(false); agentsPopover.hide(); settingsPopover.show(); } else settingsPopover.hide();
+}
+settingsButton.addEventListener('click', () => setSettingsMenu(!settingsPopover.open));
+const showChangesSwitch = $('#show-changes');
+function renderSettings() {
+  showChangesSwitch.setAttribute('aria-checked', String(settings.showChanges));
+}
+function receiveSettings(value) {
+  if (!value) return;
+  settings = { ...settings, ...value };
+  renderSettings();
+}
+renderSettings();
+const setShowChanges = (showChanges) => fetch(`${bridge}/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ showChanges }), signal: AbortSignal.timeout(5000) })
+  .then((response) => (response.ok ? response.json() : null), () => null);
+showChangesSwitch.addEventListener('click', () => {
+  // It switches at once, and back if the helper didn't take it.
+  const was = settings.showChanges;
+  receiveSettings({ showChanges: !was });
+  void setShowChanges(!was).then((value) => receiveSettings(value ?? { showChanges: was }));
+});
+
 const setAutopilot = (enabled) => fetch(`${bridge}/autopilot`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }), signal: AbortSignal.timeout(5000) })
   .then((response) => (response.ok ? response.json() : null)).then((status) => status && receiveAutopilot(status), () => {});
 function renderAgents() {
@@ -1313,21 +1793,40 @@ function inPage([x, y, width, height]) {
 }
 function onPick(pick) {
   if (!Array.isArray(pick.point)) return;
+  // Shift-click adds a layer to the comment you're writing, or takes it off.
+  if (pick.shift === true && composing && !composing.done) { toggleLayer(pick); return; }
   // The click that closed a comment isn't a new one.
   if (holdsComment()) { saveComment(); deadClick = 0; return; }
-  if (Date.now() - deadClick < 1000) { deadClick = 0; return; }
+  if (Date.now() - deadClick < DEAD_CLICK) { deadClick = 0; return; }
   if (composing) saveComment();
   const [x, y] = pick.point;
   const flip = (Array.isArray(pick.flip) ? pick.flip : []).map(Boolean);
   const [fx = false, fy = false] = flip;
   openComposer(inPage([fx ? x - PIN : x, fy ? y : y - PIN, PIN, PIN]), { pick, flip: [fx, fy] });
 }
-function onPin({ id, rect, flip }) {
+// A comment can be about several layers: the one its pin is on, and the
+// others you Shift-click while it's open (up to 10).
+const MAX_LAYERS = 10;
+const sameLayers = (a, b) => a.length === b.length && a.every((layer, index) => layer.node === b[index].node);
+function toggleLayer(pick) {
+  if (composing.preview) editPreview(); // a comment just posted: it's being edited again
+  const own = composing.pick?.node ?? composing.comment?.node;
+  const index = composing.layers.findIndex((other) => other.node === pick.node);
+  if (pick.node === own) return;
+  if (index >= 0) composing.layers.splice(index, 1);
+  else if (composing.layers.length < MAX_LAYERS) composing.layers.push({ node: pick.node, html: pick.html, label: pick.text, layerName: typeof pick.name === 'string' ? pick.name : '' });
+  syncComments();
+  commentText.focus();
+}
+// key: it was opened from the keyboard (Tab to the pin, Enter), so Esc gives
+// the pin focus again.
+function onPin({ id, rect, flip, key }) {
   const comment = frameComments().find((other) => other.id === id);
   if (!comment || !Array.isArray(rect)) return;
   deadClick = 0; // a pin click always opens its pin
   if (composing) saveComment();
-  openComposer(inPage(rect), { comment, flip: [Boolean(flip?.[0]), Boolean(flip?.[1])] });
+  const flips = [Boolean(flip?.[0]), Boolean(flip?.[1])];
+  openComposer(inPage(rect), { comment, flip: flips, done: comment.state === 'resolved', back: key === true });
 }
 
 // The helper doesn't read Paper while this tab is hidden, and refreshes when you
@@ -1365,6 +1864,8 @@ document.documentElement.addEventListener('pointerenter', (event) => { if (!html
 document.documentElement.addEventListener('pointerleave', () => { if (!html) pointerLeft(); });
 addEventListener('message', (event) => {
   if (loading && event.source === loading.view.contentWindow) {
+    if (event.data?.mirrorDetected) { onDetected(loading.view, event.data.mirrorDetected); return; }
+    if (Array.isArray(event.data?.mirrorGone)) { goneIn.set(loading.view, goneIds(event.data.mirrorGone)); return; }
     loading.heard = true;
     if (typeof event.data?.mirrorOverflow === 'boolean') loading.overflowing = event.data.mirrorOverflow;
     if (event.data === 'mirror-drawn') loading.drawn = true;
@@ -1372,11 +1873,19 @@ addEventListener('message', (event) => {
     return;
   }
   if (event.source !== frame.contentWindow) return;
+  if (event.data?.mirrorDetected) { onDetected(frame, event.data.mirrorDetected); return; }
+  if (Array.isArray(event.data?.mirrorGone)) { goneIn.set(frame, goneIds(event.data.mirrorGone)); return; }
   if (event.data?.mirrorUpdated) { answered(event.data.mirrorUpdated, true); return; }
   if (event.data?.mirrorFailed) { answered(event.data.mirrorFailed, false); return; }
   if (typeof event.data?.mirrorOverflow === 'boolean') { overflowing = event.data.mirrorOverflow; renderFit(); return; }
   const position = event.data?.mirrorScroll;
   if (Array.isArray(position) && position.length === 2 && position.every(Number.isFinite)) { scrolled = position; return; }
+  const told = event.data?.mirrorPoint;
+  if (told) {
+    const { id, point } = told;
+    if (composing && id === composing.follows && Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) followPoint(point);
+    return;
+  }
   if (event.data === 'mirror-activity') { void noteActivity(); return; }
   if (event.data === 'mirror-move') { noteMove(); return; }
   if (event.data === 'mirror-enter') { pointerCame(); return; }
@@ -1387,10 +1896,16 @@ addEventListener('message', (event) => {
     return;
   }
   if (typeof event.data?.mirrorPin?.id === 'string') { onPin(event.data.mirrorPin); return; }
+  if (typeof event.data?.mirrorGo === 'string') { followLink(event.data.mirrorGo, event.data.rect); return; }
+  const field = event.data?.mirrorField;
+  if (typeof field?.layer === 'string' && typeof field.value === 'string') { typed.set(field.layer, field.value.slice(0, 500)); return; }
+  if (event.data === 'mirror-outside') { if (!commenting) closeOverlay(); return; }
   if (event.data?.mirrorDrawn >= pinsDrawn?.seq) { pinsDrawn.done(); return; }
   if (event.data === 'mirror-comment') { setCommenting(!commenting); return; }
   if (event.data === 'mirror-select') { if (commenting) setCommenting(false); return; }
   if (event.data === 'mirror-send') { void sendComments(); return; }
+  if (event.data === 'mirror-undo') { void undoChange(); return; }
+  if (event.data === 'mirror-unnamed') { void loadNames(true); return; }
   if (event.data === 'mirror-toggle') void toggleUpdates();
   else if (event.data === 'mirror-refresh') post('refresh');
   else if (event.data === 'mirror-fit') toggleFit();
