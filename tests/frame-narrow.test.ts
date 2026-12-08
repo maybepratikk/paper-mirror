@@ -341,7 +341,9 @@ describe.skipIf(!hasBrowser)('a window narrower than the design', () => {
         setTimeout(() => {
           const shown = pins();
           postMessage({ mirrorComments: { on: false, pins: [{ id: 'kept', node: stat.id, at: [0.5, 0.5], n: 1, state: 'draft' }] } }, '*');
-          setTimeout(() => done({ gone, spot, point: point.map(Math.round), shown, stat: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)], root: [Math.round(root.left + 12), Math.round(root.top + 12)] }), 300);
+          const finish = () => done({ gone, spot, point: point.map(Math.round), shown, stat: [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)], root: [Math.round(root.left + 12), Math.round(root.top + 12)] });
+          const started = Date.now(), wait = () => (gone.length >= 2 || Date.now() - started > 5000 ? finish() : setTimeout(wait, 20));
+          setTimeout(wait, 300); // a slow machine takes longer to say the pins are back
         }, 80);
       }, 50);
     }));

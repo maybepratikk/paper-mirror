@@ -43,6 +43,8 @@ export async function openBrowser() {
   const tab = (method: string, params?: object) => ask(method, params, sessionId);
   await tab('Page.enable');
   await tab('Runtime.enable');
+  // The same motion setting on every machine: CI's macOS has Reduce motion turned on.
+  await tab('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
 
   // Runs a function in the page, with these arguments.
   async function run<T>(code: (...args: any[]) => T, ...args: unknown[]): Promise<Awaited<T>> {
