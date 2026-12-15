@@ -69,6 +69,28 @@ iframe { width: 100%; height: 100%; min-height: 0; border: 0; background: white;
 /* A prototype's screens share one place while one moves in, or opens over
    another as a sheet, modal or menu, with the screen under it dimmed. */
 main > iframe { grid-area: 1 / 1; }
+/* Responsive mode: the preview at a width of its own, centred, never wider
+   than the window (web/src/preview-width.js). */
+[data-preview-width] main > iframe, [data-preview-width] main > .screen-dim { width: var(--preview-width); max-width: 100%; }
+[data-preview-width] #next-design { margin-inline: auto; }
+/* Its handles (web/src/width-handles.js): a grey bar with a light edge, seen
+   on the dark page and over a light frame alike, whiter while you drag. */
+.width-handle { position: fixed; z-index: 9; display: grid; place-items: center; width: 16px; height: 72px; cursor: ew-resize; touch-action: none; }
+.width-handle::before { content: ""; width: 6px; height: 40px; border-radius: 3px; background: rgb(64 64 64 / 92%); outline: 1px solid rgb(255 255 255 / 18%); transition: background-color 150ms ease, height 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .width-handle:hover::before { background: #8a8a8a; } }
+.width-handle[data-dragging]::before { height: 48px; background: #f5f5f5; }
+:root.resizing-preview, :root.resizing-preview * { cursor: ew-resize !important; }
+:root.resizing-preview iframe { pointer-events: none; }
+/* While you drag: the width at the top, and where the device widths are. */
+.width-label { position: fixed; z-index: 9; translate: -50% 0; padding: 4px 10px; border-radius: 999px; background: rgb(23 23 23 / 72%); outline: 1px solid rgb(255 255 255 / 8%); -webkit-backdrop-filter: blur(32px) saturate(160%) brightness(0.4); backdrop-filter: blur(32px) saturate(160%) brightness(0.4); color: #fafafa; font: 500 12px/1.5 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 150ms ease; }
+.width-label[data-on] { opacity: 1; transition-duration: 80ms; }
+.width-label span { color: #a3a3a3; }
+.width-tick { position: fixed; z-index: 8; translate: -50% 0; display: grid; justify-items: center; gap: 2px; padding-top: 6px; color: #8a8a8a; font: 500 11px/1 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; pointer-events: none; }
+.width-tick::after { content: ""; width: 1px; height: 8px; background: currentColor; }
+.width-tick span { padding: 2px 5px; border-radius: 4px; background: rgb(23 23 23 / 80%); }
+.width-tick[data-side="left"] span { visibility: hidden; }
+.width-tick[data-snapped] { color: #fafafa; }
+@media (prefers-reduced-motion: reduce) { .width-handle::before, .width-label { transition: none; } }
 main:has(> #design:not([hidden])) { overflow: clip; }
 /* The same colour scheme as the frame, or the browser paints the frame's
    page white behind it, hiding the screen under it. */
@@ -93,7 +115,8 @@ a { color: inherit; text-underline-offset: 3px; }
 .helper-tag.connected .dot { background: #7ED5A1; box-shadow: 0 0 0 4px rgb(126 213 161 / 14%); animation: none; }
 
 /* Info icon: same row as the tag, pinned to the right edge. Its card opens below, toward the left. */
-.info { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+/* Above the command (z-index 1), so its card is too: its transform makes it a layer of its own. */
+.info { position: absolute; z-index: 2; right: 0; top: 50%; transform: translateY(-50%); }
 .info-button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: rgb(255 255 255 / 55%); transition: color 150ms ease, background-color 150ms ease, scale 150ms ease-out; }
 @media (hover: hover) and (pointer: fine) { .info-button:hover { color: #fff; background: rgb(255 255 255 / 7%); } }
 .info[data-open="true"] .info-button { color: #fff; background: rgb(255 255 255 / 7%); }
@@ -128,6 +151,9 @@ a { color: inherit; text-underline-offset: 3px; }
 .setup-copy { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
 .setup-copy h1 { margin: 0; color: #fff; font-size: 18px; font-weight: 500; line-height: 22px; }
 .setup-copy p { margin: 0; max-width: 492px; color: rgb(255 255 255 / 50%); font-size: 14px; line-height: 1.5; text-wrap: balance; }
+/* The shorter version sits in the middle of the room the longer one keeps. */
+.setup-copy .stack > [data-for] { align-self: center; visibility: hidden; }
+.setup-copy [data-lead="first"] > [data-for="first"], .setup-copy [data-lead="again"] > [data-for="again"] { visibility: visible; }
 #empty .setup-copy h1 { line-height: 150%; }
 #empty .setup-copy p { line-height: 150%; text-wrap: wrap; }
 /* One pill holds everything: platform toggle on the left, command centered, Copy on the right. */
@@ -334,6 +360,9 @@ a { color: inherit; text-underline-offset: 3px; }
 .frame-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame-chevron { flex: none; opacity: 0.6; }
 .frame-menu { display: grid; gap: 2px; width: min(240px, calc(100vw - 24px)); max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; }
+/* Screen width: four rows, each a width. */
+.width-menu { width: min(230px, calc(100vw - 24px)); }
+.width-menu .menu-option { grid-template-columns: 16px minmax(0, 1fr); }
 .frame-menu[hidden] { display: none; }
 .frame-option { grid-template-columns: minmax(0, 1fr) 16px; align-items: center; }
 .frame-option .option-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

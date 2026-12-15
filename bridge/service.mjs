@@ -289,10 +289,13 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
 
     // Any page can ask whether a bridge is running, so the setup page can tell
     // "not running" apart from "running for another site". It learns nothing else.
+    // The site it was installed for goes only to that site and to asks with no
+    // Origin: its own page (Chrome sends none to the same origin) and this
+    // computer. Another site's page always sends one, so it never sees it.
     if (url.pathname === '/status' && req.method === 'GET') {
       const body = { app: 'paper-mirror', version, allowed: !origin || allowedOrigins.has(origin) };
+      if (!origin || allowedOrigins.has(origin)) body.site = siteOrigins[0] ?? null;
       if (!origin) Object.assign(body, { sites: siteOrigins, viewers: viewers.size });
-      else if (allowedOrigins.has(origin)) body.site = siteOrigins[0] ?? null;
       res.writeHead(200, { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }).end(JSON.stringify(body));
       return;
     }
@@ -330,9 +333,12 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return;
     }
 
-    // Autopilot: GET its status, POST { enabled } to switch it.
+    // Autopilot: GET its status, POST { enabled } to switch it. Asked without
+    // an Origin (pmirror doctor, or this helper's own page), it also says which
+    // Claude Code it runs, so the doctor checks that one.
     if (url.pathname === '/autopilot') {
-      const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(autopilot.status()));
+      const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' })
+        .end(JSON.stringify(origin ? autopilot.status() : { ...autopilot.status(), claude: autopilot.claudePath() }));
       if (req.method === 'GET') { reply(); return; }
       if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
       readJson(req, 1000).then((body) => { autopilot.setEnabled(body?.enabled === true); reply(); }, () => res.writeHead(400, cors).end());

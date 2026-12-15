@@ -11,9 +11,11 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 const PAPER_MCP = 'http://127.0.0.1:29979/mcp';
+// Claude Code before this doesn't know --tools, which every run uses.
+export const CLAUDE_NEEDED = '2.0.31';
 // Who Autopilot's pmirror mcp is to the helper: the comments it claims are its.
 export const AUTOPILOT_AGENT = 'autopilot';
 const RUN_LIMIT = 15 * 60 * 1000; // a stuck run is stopped after this
@@ -35,17 +37,26 @@ export function brief(said = '') {
   return plain.length > 280 ? `${plain.slice(0, 279).replace(/\s+\S*$/, '')}…` : plain;
 }
 
-// Where the user's Claude Code is. The helper may run as a LaunchAgent with a
-// bare PATH, so the usual install places are checked too.
-export function findClaude(env = process.env, exists = existsSync) {
+// Every Claude Code on this computer, in the order the helper looks: on PATH,
+// then the usual install places, since the helper may run as a LaunchAgent
+// with a bare PATH. Only folders given in full: what a relative one holds
+// depends on where it's run from.
+export function claudeCandidates(env = process.env, exists = existsSync) {
   const home = homedir();
+  const name = process.platform === 'win32' ? 'claude.exe' : 'claude';
   const dirs = [...(env.PATH ?? '').split(delimiter), join(home, '.local/bin'), join(home, '.claude/local'), '/opt/homebrew/bin', '/usr/local/bin'];
+  const found = [];
   for (const dir of dirs) {
-    if (!dir) continue;
-    const path = join(dir, process.platform === 'win32' ? 'claude.exe' : 'claude');
-    if (exists(path)) return path;
+    if (!dir || !isAbsolute(dir)) continue;
+    const path = join(dir, name);
+    if (!found.includes(path) && exists(path)) found.push(path);
   }
-  return null;
+  return found;
+}
+
+// Where the user's Claude Code is: the first of them.
+export function findClaude(env = process.env, exists = existsSync) {
+  return claudeCandidates(env, exists)[0] ?? null;
 }
 
 // What the mirror shows while it works, from the tool the agent is using.
@@ -185,6 +196,8 @@ export function createAutopilot({ comments, store, agentWaiting = () => false, n
 
   return {
     status,
+    // Which Claude Code it runs (a path on this computer), or null.
+    claudePath: () => claude(),
     get running() { return Boolean(child); },
     setEnabled(value) {
       store.saveSettings({ autopilot: Boolean(value) });

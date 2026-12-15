@@ -55,6 +55,13 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 
 ## What's new
 
+**0.7.7 · 15 December 2026**
+
+- **Responsive mode.** Click **Screen width** and see your frame at a phone's, a tablet's or a desktop's width, or drag the preview's edges to any width. The frame reflows the way it would on that screen.
+- **The tab shows your frame's name,** so several mirror tabs are easy to tell apart.
+- **A stopped helper gets the line that starts it,** not the install steps.
+- **`npx pmirror doctor` checks Autopilot, Claude Code and your agents** too.
+
 **0.7.6 · 15 December 2026**
 
 - **Frames show again with the latest Paper.** Paper changed how it hands a frame over, and the mirror said it "can't read this frame yet". It now asks Paper in whatever words Paper accepts, so it keeps working as Paper updates itself.
@@ -145,6 +152,7 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 | **Gear** | Settings: **Show what changed**, on unless you switch it off |
 | **Plug** | Your agents: who's connected, connecting one, and **Autopilot**. The green dot means an agent is connected or Autopilot is on. |
 | **Speech bubble** | Turns commenting on and off |
+| **Screen width** | Shows the preview at a **Phone**, **Tablet** or **Desktop** width, or fills the **Window**. Drag the edges of a narrowed preview to any width; double-click one to fill the window again. |
 | **Arrows** | Shows the frame at its design width, or fits it back to the window. Hidden when that's the same. |
 | **Leaf or bolt** | Switches between **Saver** (leaf) and **Live** (bolt), and refreshes |
 | **Pause / Resume** | Stops reading Paper and keeps the preview on screen |

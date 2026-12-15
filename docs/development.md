@@ -96,10 +96,14 @@ web/                    the site's pages
   src/toolbar.js        draggable toolbar
   src/popover.js        menus and tips, placed and animated with UI SDK
   src/fit-memory.js     which frames are shown at their design width (F), kept in the browser
+  src/preview-width.js  responsive mode: the preview at a width of its own (Screen width menu, or `?width=375` in the address), kept for the tab
+  src/width-handles.js  the handles on both edges of a narrowed preview: drag to any width, snapping to the menu's, double-click to fill the window
   src/morph.js          the liquid morph between a comment's box and its pin
   src/send-stage.js     what the Send button says: send, waiting for an agent, or iterating
   src/undo-pick.js      which change ⌘Z undoes: the newest done one you haven't read yet
   src/box-room.js       how tall a comment's words may grow so its box stays on screen, on its point
+  src/tab-title.js      the tab's title: the frame on screen, like "Overview · Paper Mirror"
+  src/helper-seen.js    whether this browser reached a helper before: then setup leads with the line that starts it again
   src/frame-runtime.js  inlines the shader runtime into the sandboxed preview
   src/shader-props.js   turns shader settings into props, including images for image shaders
   src/shader-runtime.js Paper's shader package, bundled on its own as /shader-runtime.js
@@ -227,6 +231,7 @@ Run this before a release, on real Paper frames, and check the published version
 - [ ] The arrows and <kbd>F</kbd> on frames of different kinds (an app with a sidebar or icon rail, a page, a frame with a chart), narrower and wider than the design, and remembered for each frame. The tip has the window's width, also while you change it.
 - [ ] Drag the window from the design width down to about 350 and back: no broken words, nothing over anything else, no sideways scrolling, and the design is back exactly at the end. An app starts with its main panel, and its sidebar comes right after it. The same with an edit in Paper while it's narrow.
 - [ ] Make the window taller than the design and lower again: an app's panels and sidebar reach the bottom, what's in them stays in place, and a login card stays in the middle.
+- [ ] Responsive mode: **Screen width** → Phone shows the preview 390 wide and centred, the frame reflows to it, <kbd>F</kbd>'s tip says 390, and a frame at its design width fits again. Drag either handle: both edges follow, it snaps to 390, 768 and 1280 with the width at the top, and a double-click fills the window. A comment being written is kept when the width changes, and comments open on their spot. Desktop in a smaller window fills the window with no handles. A reload keeps the width, a new tab fills the window
 - [ ] Comments: place, edit, delete, send; the pins follow the layout, turn green when resolved and open like any pin (green to dark glass), show the agent's note, and go once read (or at once with Show what changed off); ⌘Z (Ctrl+Z) sends the newest done one, or the open one, back to be undone, and does nothing while you type; the outline shows the layer's Paper name, ↑ and ↓ move it to the layer around it and back, and a click comments on the outlined layer; ⇧-click adds a layer to the comment you're writing (outlined while it's open, and again when you reopen it) and takes it off again
 - [ ] Prototype (with `?prototype` in the address, until it launches): select screens and a smaller frame, **Make a prototype**, click through and back; type in a field, leave and come back; show the password with its eye; press Enter in a field; open a sheet, modal or menu and close it by clicking outside; while commenting, a click comments; Cancel while it waits or works leaves no links
 - [ ] Autopilot, and each agent you can: connect, wait, send, resolve, disconnect

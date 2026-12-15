@@ -49,7 +49,7 @@ The helper is a tiny local web server on **`127.0.0.1:47831`**. `127.0.0.1` mean
 | `GET /status` | Any page | Says "a Paper Mirror helper is running" and whether the asking site is allowed. Nothing else. |
 | `GET /events` | Your site only | A live stream of status updates and rendered frames |
 | `POST /control/…` | Your site only | Pause and Resume, Refresh, Saver or Live, which selected frame to show, and whether the tab is visible |
-| `/comments`, `/autopilot`, `/agents` | Your site only | Saving and sending comments, turning Autopilot on or off, and connecting an agent |
+| `/comments`, `/autopilot`, `/agents` | Your site only | Saving and sending comments, turning Autopilot on or off, and connecting an agent. Asked by a program on this computer (`pmirror doctor`), `/autopilot` also says which Claude Code it runs. |
 | `/agent/…` | Programs on this computer | What `pmirror mcp` uses to hand your comments to your agent. Other websites are refused. |
 | `GET /fonts/…` | The preview | The installed fonts the frame uses |
 | `GET /` and the page's files | Anyone (they're public) | The mirror page itself, for `npx pmirror` and for Safari. Opens however you get there, including from a link. |
@@ -253,7 +253,7 @@ The npm package is the same single file, `bridge.mjs`, with no dependencies.
 - `npx pmirror install` copies `bridge.mjs` into the helper's folder and registers the same login item as below. It uses the Node.js that ran the command. It opens the page once the new helper answers, since the login item first gets the newest version from npm.
 - `npx pmirror` runs it in the terminal instead, with no site, until the terminal closes. It answers only its own page at `localhost:47831` and opens that page in your browser.
 - `npx pmirror uninstall` runs the folder's uninstaller.
-- `npx pmirror doctor` checks Node.js, Paper Desktop (with free calls, including whether it still accepts everything the mirror asks for), the helper on its port, the login item and the newest version, and explains each problem. It changes nothing.
+- `npx pmirror doctor` checks Node.js, Paper Desktop (with free calls, including whether it still accepts everything the mirror asks for), the helper on its port, Autopilot and the Claude Code it runs (`claude --version`, only ever for a Claude Code it finds on this computer itself, never just because the helper names a program), the agents set up for Paper Mirror (reading their settings) and connected now, the login item and the newest version, and explains each problem. It changes nothing.
 - An older Node.js than 20 gets a clear message and exits, before anything else runs.
 
 ### The one-line scripts
@@ -312,7 +312,7 @@ Only one helper can use port 47831.
 ## Limits
 
 - **Fonts:** fonts installed on the computer running the helper (including custom and paid fonts) and fonts from the Google Fonts catalogue are loaded, like in Paper. Bunny only has weights in hundreds, so an in-between weight such as 450 of a Google font shows as the nearest one. Font collections (`.ttc`) can't be loaded by browsers; system fonts in them still show by name on the same computer. A font that is neither installed nor in the catalogue shows in Inter instead.
-- **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver on the free plan, colour and text-only edits show when you rest your pointer on the mirror, come back to it or press <kbd>R</kbd>.
+- **Refresh rate:** see [What it reads, and what it costs](#what-it-reads-and-what-it-costs). In Saver on the free plan, colour and text-only edits show when you rest your pointer on the mirror, come back to it or press <kbd>R</kbd>. A frame inside another frame that you rename in Paper keeps its old name in the tab and the frame menu until you come back to the mirror or press <kbd>R</kbd>: Paper's free check only names frames that aren't inside another, and asking would cost a counted call.
 - **Screenshots:** layers shown as screenshots are images (not selectable text), and Paper can only capture frames on the page that's open in Paper.
 - **Frame size:** Paper exports over 4 MB are refused.
 - **One site per helper:** a helper only answers the site it was installed for (or, from npm, only its own `localhost` page). Several people can each install a helper for the same site on their own computers.

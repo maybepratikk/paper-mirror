@@ -3,9 +3,13 @@ import './toolbar.js';
 import { animateIn, animateOut, bindLayer } from '@ui-sdk/core';
 import { createPopover, place } from './popover.js';
 import { atDesignWidth, keepDesignWidth } from './fit-memory.js';
+import { previewWidth, setPreviewWidth, shownWidth, startPreviewWidth } from './preview-width.js';
+import { bindWidthHandles } from './width-handles.js';
 import { corners, fleshMorph } from './morph.js';
 import { gzipBase64, randomId } from './relay-codec.js';
 import { sendStage } from './send-stage.js';
+import { frameName, tabTitle } from './tab-title.js';
+import { helperSeen, pickLead, rememberHelper, setupLead } from './helper-seen.js';
 import { changeToUndo } from './undo-pick.js';
 import { wordsRoom } from './box-room.js';
 import { hasShaders, shaderRuntime, withRuntime } from './frame-runtime.js';
@@ -45,6 +49,7 @@ let autoPaused = false; // the helper paused itself after 5 minutes without acti
 let resumedAt = 0; // when that ended because you came back
 let follows = false; // the helper follows the Paper selection by itself (Live, or Saver on Paper Pro)
 let target = null;
+let shown = null; // the frame whose preview is on screen, which names the tab
 let frameId; // the frame html is of. Files can have frames with the same id.
 let scrolled = [0, 0]; // where it's scrolled to, kept across updates
 let fitted = false; // F: show it at its exact design width instead of adapting it
@@ -181,10 +186,14 @@ if (servedByBridge) try { site = localStorage.getItem(SITE_KEY); } catch { site 
 // ---------- Setup page (shown whenever the helper isn't reachable) ----------
 
 let setupOs = /Windows/i.test(navigator.userAgent) ? 'windows' : 'mac';
-let setupMode = 'install';
+let setupChoice = null; // the line picked from the info card's toggle, if any
+let portTaken = false; // something answers on the helper's port, but won't show this page
 
 function renderSetup() {
-  const install = setupMode === 'install';
+  const { mode, again } = setupLead(helperSeen(), setupChoice, portTaken);
+  const install = mode === 'install';
+  // Both are in the page, one over the other: this picks which shows.
+  for (const words of ['#setup-title', '#setup-text']) $(words).dataset.lead = again ? 'again' : 'first';
   for (const os of ['mac', 'windows']) {
     const tab = $(`#tab-${os}`);
     tab.setAttribute('aria-selected', String(os === setupOs));
@@ -221,7 +230,7 @@ for (const os of ['mac', 'windows']) {
   });
 }
 $('#mode-toggle').addEventListener('click', () => {
-  setupMode = setupMode === 'install' ? 'once' : 'install';
+  setupChoice = pickLead(helperSeen(), setupChoice, portTaken);
   renderSetup();
 });
 const isSafari = /Safari/.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg|Firefox|FxiOS/.test(navigator.userAgent);
@@ -256,6 +265,8 @@ function showSetup() {
   empty.hidden = true;
   document.body.dataset.view = 'setup';
   renderSetup();
+  shown = null;
+  renderTitle();
 }
 
 // Copy buttons name what they copy (data-copy) and, optionally, which part of
@@ -296,11 +307,14 @@ async function check() {
   if (previewSelect) { toolbar.hidden = false; renderToolbar(); showEmpty(); return; }
   if (checking || events) return;
   checking = true;
+  let reached = false;
   try {
     const response = await fetch(bridge + '/status', { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    reached = true;
     const helper = await response.json();
     if (helper.app !== 'paper-mirror') throw new Error('Not Paper Mirror');
-    if (!helper.allowed) { showSetup(); return; }
+    if (!helper.allowed) { portTaken = true; showSetup(); return; }
+    rememberHelper();
     if (servedByBridge) {
       site = helper.site ?? null;
       try { if (site) localStorage.setItem(SITE_KEY, site); else localStorage.removeItem(SITE_KEY); } catch {}
@@ -309,6 +323,7 @@ async function check() {
   } catch {
     // Restarting to update: keep the preview on screen and try again shortly.
     if (Date.now() < updatingUntil) return;
+    portTaken = reached;
     showSetup();
   } finally {
     checking = false;
@@ -329,6 +344,9 @@ function takeFrame(data) {
   const id = target ? `${target.fileId} ${target.nodeId}` : undefined;
   const other = id !== frameId;
   if (other) { frameId = id; fitted = atDesignWidth(id); }
+  if (target) shown = { ...target };
+  renderTitle();
+  renderFrames();
   // A prototype's next screen moves in; the one under a closed sheet stays
   // where you'd scrolled it. Any other frame takes the place of both.
   const next = move && Date.now() - move.at < 15_000 && move.to === target?.nodeId ? move : null;
@@ -381,6 +399,8 @@ function connect() {
     const data = holdFrame(JSON.parse(event.data));
     ({ state, paused, mode, usage, notice, frames = [], target = null, update = null, autoPaused = false, follows = false } = data);
     if (wasPaused && !paused) resumedAt = Date.now();
+    // The frame on screen, renamed in Paper: the tab follows.
+    if (shown && target && target.fileId === shown.fileId && target.nodeId === shown.nodeId) shown = { ...target };
     // The helper is about to restart into a new version (this tab was just
     // opened or reloaded): wait for it quietly instead of showing the setup page.
     if (update?.installing) { updatingUntil = Date.now() + 60_000; quietUpdate = true; }
@@ -390,6 +410,7 @@ function connect() {
     if (state === 'select') showEmpty();
     else if (state !== 'ready' && !html) showMessage(notice ?? messages[state] ?? messages.waiting);
     renderToolbar();
+    renderTitle();
     receiveAutopilot(data.autopilot);
     receiveAgents(data.agents);
     receiveSettings(data.settings);
@@ -426,6 +447,8 @@ function showEmpty() {
   status.hidden = true;
   empty.hidden = false;
   document.body.dataset.view = 'empty';
+  shown = null;
+  renderTitle();
 }
 
 function hideEmpty() {
@@ -438,6 +461,11 @@ function showMessage(message) {
   hideEmpty();
   status.textContent = message;
   status.hidden = false;
+}
+
+function renderTitle() {
+  const title = tabTitle(shown);
+  if (document.title !== title) document.title = title;
 }
 
 function activityText() {
@@ -517,8 +545,11 @@ function bindTip(hint, tip, button) {
 const menu = $('#mirror-menu');
 const menuButton = $('#menu-button');
 const menuPopover = createPopover(menu, menuButton, { align: 'end' });
+const widthMenu = $('#width-menu');
+const widthButton = $('#width-button');
+const widthPopover = createPopover(widthMenu, widthButton);
 function setMenu(open, focus = false) {
-  if (open) { setFrameMenu(false); agentsPopover.hide(); settingsPopover.hide(); menuPopover.show(); } else menuPopover.hide();
+  if (open) { setFrameMenu(false); agentsPopover.hide(); settingsPopover.hide(); widthPopover.hide(); menuPopover.show(); } else menuPopover.hide();
   if (open && focus) menu.querySelector('[aria-checked="true"]')?.focus();
 }
 menuButton.addEventListener('click', (event) => setMenu(!menuPopover.open, event.detail === 0));
@@ -653,13 +684,17 @@ const frameButton = $('#frame-button');
 const frameMenu = $('#frame-menu');
 const frameOptions = $('#frame-options');
 const CHECK = '<svg class="check-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
-const frameLabel = (frame) => frame.name || 'Untitled frame';
+const frameLabel = (frame) => frameName(frame.name);
 
 function renderFrames(picked) {
   const show = frames.length > 1;
   picker.hidden = !show;
   if (!show) { setFrameMenu(false); return; }
-  const current = frames.find((frame) => frame.nodeId === (picked ?? target?.nodeId)) ?? frames[0];
+  // The frame on screen (or one just picked, there in a moment), as the tab
+  // names it. A screen that isn't among them, like a prototype's next one, is
+  // named as it is, with none of them checked.
+  const on = picked ?? target?.nodeId;
+  const current = frames.find((frame) => frame.nodeId === on) ?? shown ?? target ?? frames[0];
   $('#frame-name').textContent = frameLabel(current);
   frameButton.setAttribute('aria-label', `Frame: ${frameLabel(current)}. Choose another selected frame`);
   const key = JSON.stringify(frames);
@@ -685,7 +720,7 @@ function renderFrames(picked) {
 let framePopover;
 function setFrameMenu(open, focus = false) {
   framePopover ??= createPopover(frameMenu, frameButton);
-  if (open) { setMenu(false); settingsPopover.hide(); framePopover.show(); } else framePopover.hide();
+  if (open) { setMenu(false); settingsPopover.hide(); widthPopover.hide(); framePopover.show(); } else framePopover.hide();
   if (open && focus) frameMenu.querySelector('[aria-checked="true"]')?.focus();
 }
 frameButton.addEventListener('click', (event) => setFrameMenu(!framePopover?.open, event.detail === 0));
@@ -751,7 +786,7 @@ $('#refresh').addEventListener('click', () => { setMenu(false); post('refresh');
 function designWidth() {
   const root = /<div class="frame-layout[^"]*"[^>]*>/.exec(html ?? '')?.[0] ?? '';
   const width = Number(/data-mirror-width="(\d+)"/.exec(root)?.[1]) || null;
-  return root.includes(' data-mirror-widest') && innerWidth >= width ? null : width;
+  return root.includes(' data-mirror-widest') && shownWidth() >= width ? null : width;
 }
 function renderFitToggle() {
   const fitToggle = $('#fit-toggle');
@@ -762,7 +797,7 @@ function renderFitToggle() {
   const label = fitted ? 'Fit to window' : `Show at ${width} px`;
   $('#fit-label').textContent = label;
   fitToggle.setAttribute('aria-label', label); // its name: what it does, as its tip says
-  $('#fit-now').textContent = fitted ? `${innerWidth} px` : `now ${innerWidth}`;
+  $('#fit-now').textContent = fitted ? `${shownWidth()} px` : `now ${shownWidth()}`;
 }
 function toggleFit() {
   if (!designWidth()) return;
@@ -774,6 +809,48 @@ function toggleFit() {
 }
 $('#fit-toggle').addEventListener('click', toggleFit);
 addEventListener('resize', renderFitToggle);
+addEventListener('previewwidth', renderFit);
+
+// ---------- Screen width ----------
+
+// The preview at a phone's, a tablet's or a desktop's width, or the window's
+// (web/src/preview-width.js), from the menu or by dragging its edges. A frame
+// shown at its design width (F) fits again, so you see it reflow, and a
+// comment being written is kept first: its box would be left behind.
+function beforeWidth() {
+  if (composing) saveComment();
+  if (!fitted) return;
+  fitted = false;
+  keepDesignWidth(frameId, false);
+  renderFit();
+  if (html) showFrame({ top: true });
+}
+// Once the frame has its new layout, the outline goes back on its layer.
+const afterWidth = () => requestAnimationFrame(() => requestAnimationFrame(() => syncComments()));
+const widthHandles = bindWidthHandles({ onStart: beforeWidth, onEnd: afterWidth });
+function setWidthMenu(open) {
+  if (open) { setMenu(false); setFrameMenu(false); agentsPopover.hide(); settingsPopover.hide(); widthPopover.show(); } else widthPopover.hide();
+}
+widthButton.addEventListener('click', () => setWidthMenu(!widthPopover.open));
+widthMenu.addEventListener('click', (event) => {
+  const row = event.target.closest('[data-width]');
+  if (!row) return;
+  const width = Number(row.dataset.width) || null;
+  if (width) beforeWidth();
+  else if (composing) saveComment();
+  setPreviewWidth(width);
+  setWidthMenu(false);
+  afterWidth();
+  if (width) widthHandles.showLabel(shownWidth());
+});
+// On while the preview has a width of its own; a width you dragged to is none of the four.
+function renderWidth() {
+  const width = previewWidth();
+  widthButton.setAttribute('aria-pressed', String(Boolean(width)));
+  for (const row of widthMenu.querySelectorAll('[data-width]')) row.setAttribute('aria-checked', String((Number(row.dataset.width) || null) === width));
+}
+addEventListener('previewwidth', renderWidth);
+startPreviewWidth();
 renderFitToggle();
 addEventListener('keydown', (event) => {
   // ⌘Z (Ctrl+Z) undoes the agent's last change, unless you're typing.
@@ -992,7 +1069,7 @@ function followLink(layer, rect) {
   go(link.to, {});
 }
 function go(to, how) {
-  move = { to, at: Date.now(), ...how };
+  move = { to, at: Date.now(), shownUnder: shown, ...how };
   renderFrames(to); // the helper says so in a moment
   post('frame', { id: to });
 }
@@ -1020,14 +1097,19 @@ function cover(old, view, next) {
     dim.className = 'screen-dim';
     dim.classList.toggle('clear', next.as === 'menu');
     old.after(dim);
-    overlay = { under: old, dim, as: next.as, anchor: next.anchor, base: next.from, scrolled: next.scrolled };
+    overlay = { under: old, dim, as: next.as, anchor: next.anchor, base: next.from, scrolled: next.scrolled, shownUnder: next.shownUnder };
   }
 }
 // Clicking outside it, or a back link, closes it, back to the screen under it.
 function closeOverlay() {
   if (!overlay) return;
-  const { under, dim, base, scrolled: was } = overlay;
+  const { under, dim, base, scrolled: was, shownUnder } = overlay;
   overlay = null;
+  // The tab names the screen that shows now, as the frame menu does, also if
+  // the helper never sends it.
+  const listed = frames.find((other) => other.nodeId === base);
+  shown = listed ? { ...shownUnder, ...listed } : shownUnder ?? null;
+  renderTitle();
   stopLoading();
   frame.remove();
   dim.remove();
@@ -1596,7 +1678,7 @@ function saveComment(viaEnter = false) {
     const { at, spot } = pointOn(pick);
     const id = randomId().slice(0, 12);
     // How you saw it, for the agent: Paper only has the design width.
-    const seen = pick.seen && typeof pick.seen === 'object' ? { ...pick.seen, window: innerWidth, fit: !fitted } : undefined;
+    const seen = pick.seen && typeof pick.seen === 'object' ? { ...pick.seen, window: shownWidth(), fit: !fitted } : undefined;
     const comment = { id, frame: target?.nodeId, frameName: target?.name ?? '', node: pick.node, at, spot, seen, n, text, state: 'draft', html: pick.html, label: pick.text, layerName: typeof pick.name === 'string' ? pick.name : '', layers: composing.layers.map((other) => ({ ...other })), createdAt: Date.now() };
     comments.push(comment);
     void persist(comment);
@@ -1642,7 +1724,7 @@ const agentsMenu = $('#agents-menu');
 const agentsButton = $('#agents-button');
 const agentsPopover = createPopover(agentsMenu, agentsButton);
 function setAgentsMenu(open) {
-  if (open) { setMenu(false); settingsPopover.hide(); agentsPopover.show(); } else agentsPopover.hide();
+  if (open) { setMenu(false); settingsPopover.hide(); widthPopover.hide(); agentsPopover.show(); } else agentsPopover.hide();
 }
 agentsButton.addEventListener('click', () => setAgentsMenu(agentsButton.getAttribute('aria-expanded') !== 'true'));
 function agentRow({ state, name, status, action, onAction }) {
@@ -1686,7 +1768,7 @@ const settingsMenu = $('#settings-menu');
 const settingsButton = $('#settings-button');
 const settingsPopover = createPopover(settingsMenu, settingsButton);
 function setSettingsMenu(open) {
-  if (open) { setMenu(false); setFrameMenu(false); agentsPopover.hide(); settingsPopover.show(); } else settingsPopover.hide();
+  if (open) { setMenu(false); setFrameMenu(false); agentsPopover.hide(); widthPopover.hide(); settingsPopover.show(); } else settingsPopover.hide();
 }
 settingsButton.addEventListener('click', () => setSettingsMenu(!settingsPopover.open));
 const showChangesSwitch = $('#show-changes');

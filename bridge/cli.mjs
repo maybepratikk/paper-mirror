@@ -11,7 +11,7 @@ import { loadAssets } from './assets.mjs';
 import { createStore, defaultDataDir } from './store.mjs';
 import { install, KEEP_EXIT_CODE, refreshNpmLauncher, UPDATE_EXIT_CODE } from './install.mjs';
 import { downloadNpmHelper, downloadSiteHelper, isNewer } from './update.mjs';
-import { diagnose, report } from './doctor.mjs';
+import { checking, diagnose, report } from './doctor.mjs';
 import { runMcp } from './mcp.mjs';
 
 const version = typeof PAPER_MIRROR_VERSION === 'string' ? PAPER_MIRROR_VERSION : 'dev';
@@ -38,7 +38,11 @@ if (command === 'mcp') {
 }
 
 if (command === 'doctor') {
-  const { text, problems } = report(await diagnose({ version, port: PORT, dataDir: defaultDataDir() }), version);
+  // Paper can take a while to answer: in a terminal, say so meanwhile.
+  const checked = checking();
+  const results = await diagnose({ version, port: PORT, dataDir: defaultDataDir() });
+  checked();
+  const { text, problems } = report(results, version);
   console.log(text);
   process.exit(problems ? 1 : 0);
 }

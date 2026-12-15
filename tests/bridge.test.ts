@@ -94,6 +94,11 @@ describe('bridge', () => {
     expect(other).toEqual({ app: 'paper-mirror', version: 'dev', allowed: false });
   });
 
+  it('tells its own page, which asks without an Origin, which site it was installed for', async () => {
+    const { base } = await start();
+    expect(await (await fetch(base + '/status')).json()).toMatchObject({ app: 'paper-mirror', allowed: true, site });
+  });
+
   it('rejects other origins, cross-site requests without an Origin, and foreign Host headers', async () => {
     const { base, port, paper } = await start();
     expect((await readEvents(port, 1, { Origin: 'https://evil.example' })).status).toBe(403);

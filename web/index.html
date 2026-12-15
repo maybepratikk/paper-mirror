@@ -43,8 +43,9 @@
 
         <div class="setup-main">
           <div class="setup-copy">
-            <h1 id="setup-title">Setup Paper mirror on this computer</h1>
-            <p>Paper only shares designs with apps running on your computer, so Paper mirror uses a small helper. There’s no account and no app to download.</p>
+            <!-- The first time, or the helper only stopped: both stacked in one grid cell, so the command below never moves. -->
+            <h1 id="setup-title" class="stack" data-lead="first"><span data-for="first">Set up Paper Mirror on this computer</span><span data-for="again">Start Paper Mirror again</span></h1>
+            <p id="setup-text" class="stack" data-lead="first"><span data-for="first">Paper only shares designs with apps running on your computer, so Paper Mirror uses a small helper. There’s no account and no app to download.</span><span data-for="again">The helper isn’t running on this computer. Run this line to start it again.</span></p>
           </div>
           <div class="setup-command">
             <div class="os-switch" role="tablist" aria-label="Your computer" data-os="mac">
@@ -73,7 +74,7 @@
         <div class="setup-main">
           <div class="setup-copy">
             <h1 id="empty-title">Select a frame in Paper</h1>
-            <p>Paper mirror is connected and ready.<br>Select any frame or artboard in Paper to preview it here.</p>
+            <p>Paper Mirror is connected and ready.<br>Select any frame or artboard in Paper to preview it here.</p>
           </div>
         </div>
       </section>
@@ -139,6 +140,33 @@
           <svg  width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
         </button>
         <p id="comment-tip" class="hint-tip" role="tooltip"><span id="comment-label">Add comments</span><kbd>C</kbd></p>
+      </div>
+      <!-- Screen width: the preview at a phone's, a tablet's or a desktop's width, or the window's. -->
+      <div class="hint tool-hint">
+        <button id="width-button" class="icon-button tool-button" type="button" aria-label="Screen width" aria-haspopup="true" aria-expanded="false" aria-controls="width-menu" aria-pressed="false" aria-describedby="width-tip">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8"/><path d="M10 19v-3.96 3.15"/><path d="M7 19h5"/><rect width="6" height="10" x="16" y="12" rx="2"/></svg>
+        </button>
+        <p id="width-tip" class="hint-tip" role="tooltip">Screen width</p>
+      </div>
+      <div class="mirror-menu width-menu" id="width-menu" role="group" aria-label="Screen width" hidden>
+        <div class="menu-section" role="radiogroup" aria-label="Screen width">
+          <button type="button" class="card-row menu-option" role="radio" aria-checked="true" data-width="">
+            <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/></svg>
+            <span class="option-text"><span class="option-title">Window</span><span class="option-detail">Fills the window</span></span>
+          </button>
+          <button type="button" class="card-row menu-option" role="radio" aria-checked="false" data-width="1280">
+            <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+            <span class="option-text"><span class="option-title">Desktop</span><span class="option-detail">1280 px</span></span>
+          </button>
+          <button type="button" class="card-row menu-option" role="radio" aria-checked="false" data-width="768">
+            <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M12 18h.01"/></svg>
+            <span class="option-text"><span class="option-title">Tablet</span><span class="option-detail">768 px</span></span>
+          </button>
+          <button type="button" class="card-row menu-option" role="radio" aria-checked="false" data-width="390">
+            <svg class="note-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></svg>
+            <span class="option-text"><span class="option-title">Phone</span><span class="option-detail">390 px</span></span>
+          </button>
+        </div>
       </div>
       <div class="hint tool-hint" id="fit-hint" hidden>
         <button id="fit-toggle" class="icon-button tool-button" type="button" aria-label="Show at design width" aria-keyshortcuts="F" aria-describedby="fit-toggle-tip">

@@ -158,6 +158,7 @@ export class Watcher {
     this.activeAt = Date.now(); // last edit, frame change or action on the mirror
     this.backAt = 0; // when you last came back to the mirror
     this.frames = []; // the frames selected in Paper, when there are several
+    this.nameHeard = {}; // the frame on screen's name, as each of Paper's answers last gave it
     this.picked = null; // a frame chosen in the toolbar, shown on the next tick
     this.renders = new Map(); // nodeId -> { html, text, fingerprint, at }
     this.layerNames = new Map(); // nodeId -> { names, at }: the frame's layer names, while you comment
@@ -191,13 +192,31 @@ export class Watcher {
       mode: this.mode,
       notice: this.notice,
       target: this.target ? { nodeId: this.target.nodeId, name: this.target.name ?? null, fileId: this.target.fileId ?? null } : null,
-      frames: this.frames.length > 1 ? this.frames.map(({ nodeId, name }) => ({ nodeId, name: name ?? null })) : [],
+      // The frame on screen has one name: the frame menu says what the tab says.
+      frames: this.frames.length > 1 ? this.frames.map(({ fileId, nodeId, name }) => ({ nodeId, name: (this.#isShown(fileId, nodeId) ? this.target.name : name) ?? null })) : [],
       updatedAt: this.frame?.at ?? null,
       usage: this.store?.usage() ?? null,
     };
   }
 
   #emit() { this.onStatus(this.status()); }
+  #isShown(fileId, nodeId) { return Boolean(this.target) && this.target.fileId === fileId && this.target.nodeId === nodeId; }
+
+  // The name of the frame on screen, as one of Paper's answers gives it: the
+  // free file check (a frame that isn't inside another) or the selection. Each
+  // renames it only when its own answer changes, so two answers that differ
+  // can't switch the tab between them. Its place in the list of selected frames
+  // takes the name too, so it keeps it once another frame shows, and when it
+  // shows again. True if the name changed.
+  #heardName(from, name) {
+    const target = this.target;
+    if (!target || typeof name !== 'string' || this.nameHeard[from] === name) return false;
+    this.nameHeard[from] = name;
+    if (name === target.name) return false;
+    target.name = name;
+    for (const frame of this.frames) if (this.#isShown(frame.fileId, frame.nodeId)) frame.name = name;
+    return true;
+  }
   #set(state, notice = null) {
     if (this.state === state && this.notice === notice) return;
     this.state = state;
@@ -570,7 +589,11 @@ export class Watcher {
       this.#set('select');
       return;
     }
-    if (target.nodeId === target.artboardId) Object.assign(target, { width: artboard.width, height: artboard.height, name: artboard.name });
+    // Renamed in Paper: the page's tab title follows, for no counted call.
+    if (target.nodeId === target.artboardId) {
+      Object.assign(target, { width: artboard.width, height: artboard.height });
+      if (this.#heardName('file', artboard.name)) this.#emit();
+    }
     const fingerprint = JSON.stringify([artboard.width, artboard.height, artboard.childCount, info.nodeCount, info.tokenHash]);
     if (this.fingerprint !== null && fingerprint !== this.fingerprint) {
       this.dirty = true;
@@ -594,7 +617,10 @@ export class Watcher {
     }
     const listChanged = JSON.stringify(frames.map((frame) => [frame.nodeId, frame.name])) !== JSON.stringify(this.frames.map((frame) => [frame.nodeId, frame.name]));
     this.frames = frames;
-    if (listChanged) this.#emit();
+    // The frame on screen, renamed in Paper (also one inside another frame,
+    // which get_basic_info doesn't list): the selection has its name now.
+    const renamed = this.#heardName('selection', frames.find((frame) => this.#isShown(frame.fileId, frame.nodeId))?.name);
+    if (listChanged || renamed) this.#emit();
     let next = frameFromSelection(this.target, selection);
     // Several frames selected: keep the one on screen if it's among them,
     // otherwise show the first.
@@ -741,6 +767,8 @@ export class Watcher {
 
   #setTarget(target) {
     this.target = target;
+    // Its name came from the selection.
+    this.nameHeard = { selection: target?.name };
     this.fingerprint = null;
     this.dirty = false;
     this.liveStep = 0;

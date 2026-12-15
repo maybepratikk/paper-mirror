@@ -650,6 +650,75 @@ describe('Saver on Paper Pro follows the selection', () => {
   });
 });
 
+describe('a frame renamed in Paper while it shows', () => {
+  it('sends its new name, for the tab title, without a counted call', async () => {
+    const { paper, watcher, statuses } = setup();
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'home', name: 'Home' });
+    const spent = paper.metered();
+    const basic = paper.basicInfo;
+    paper.basicInfo = async () => { const info = await basic(); info.artboards[0].name = 'Home, final'; return info; };
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'home', name: 'Home, final' });
+    expect(paper.metered()).toBe(spent);
+  });
+
+  it('sends the new name of a frame inside another frame, from the selection', async () => {
+    const { paper, watcher, statuses } = setup('live');
+    let name = 'Pricing card';
+    paper.selection = async () => ({ fileId: 'file', selectedNodes: [{ id: 'card', name, component: 'Frame', artboardId: 'home', artboardName: 'Home', width: 280, height: 200 }] });
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'card', name: 'Pricing card' });
+    name = 'Pro plan card';
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'card', name: 'Pro plan card' });
+  });
+
+  it('gives the frame menu the new name too, the same as the tab', async () => {
+    const { paper, watcher, statuses } = setup();
+    paper.state.selected = ['home', 'about'];
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    const basic = paper.basicInfo;
+    paper.basicInfo = async () => { const info = await basic(); info.artboards[0].name = 'Home renamed'; return info; };
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'home', name: 'Home renamed' });
+    expect(statuses.at(-1).frames).toEqual([{ nodeId: 'home', name: 'Home renamed' }, { nodeId: 'about', name: 'About' }]);
+  });
+
+  it('keeps the new name once another frame shows, and when it shows again', async () => {
+    const { paper, watcher, statuses } = setup();
+    paper.state.selected = ['home', 'about'];
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(100);
+    const basic = paper.basicInfo;
+    paper.basicInfo = async () => { const info = await basic(); info.artboards[0].name = 'Home renamed'; return info; };
+    await vi.advanceTimersByTimeAsync(5000);
+    watcher.pick('about');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'about', name: 'About' });
+    expect(statuses.at(-1).frames).toEqual([{ nodeId: 'home', name: 'Home renamed' }, { nodeId: 'about', name: 'About' }]);
+    watcher.pick('home');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'home', name: 'Home renamed' });
+  });
+
+  it('doesn’t switch between two names when Paper’s answers differ, only when one of them changes', async () => {
+    const { paper, watcher, statuses } = setup('live');
+    let name = 'Home ';
+    paper.selection = async () => ({ fileId: 'file', selectedNodes: [{ id: 'home', name, component: 'Frame', artboardId: null, width: 390, height: 844 }] });
+    watcher.addViewer('a');
+    await vi.advanceTimersByTimeAsync(10_000);
+    const names = statuses.map((status) => status.target?.name).filter(Boolean);
+    expect(names.filter((one, i) => i > 0 && one !== names[i - 1]).length).toBeLessThanOrEqual(1);
+    name = 'Home, final';
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(statuses.at(-1).target).toMatchObject({ nodeId: 'home', name: 'Home, final' });
+  });
+});
+
 describe('Live mode', () => {
   it('follows the Paper selection within about a second', async () => {
     const { paper, watcher, frames } = setup('live');

@@ -289,7 +289,7 @@ describe('fit to window', () => {
   it('offers the design width only when it isn’t the same: not in a window that has room for a frame that stays as wide as it is', async () => {
     const source = (await import('node:fs')).readFileSync('web/src/app.js', 'utf8');
     const code = /function designWidth\(\) \{[\s\S]*?\n\}/.exec(source)![0];
-    const width = (html: string, innerWidth: number) => new Function('html', 'innerWidth', `${code} return designWidth();`)(html, innerWidth);
+    const width = (html: string, innerWidth: number) => new Function('html', 'shownWidth', `${code} return designWidth();`)(html, () => innerWidth);
     const flexible = renderFrame(`<div style={{ display: 'flex', flexDirection: 'column' }}><p>Hi</p></div>`, { width: 1440, height: 900 });
     expect([width(flexible, 1920), width(flexible, 1440), width(flexible, 390)]).toEqual([1440, 1440, 1440]);
     expect([width(byHand, 1920), width(byHand, 1440), width(byHand, 1439)]).toEqual([null, null, 1440]);
@@ -304,7 +304,7 @@ describe('fit to window', () => {
     const tip = (html: string, innerWidth: number, fitted: boolean) => {
       const parts: Record<string, any> = {};
       const $ = (name: string) => (parts[name] ??= { classList: { toggle() {} }, textContent: '', setAttribute(key: string, value: string) { this[key] = value; } });
-      new Function('html', 'innerWidth', 'fitted', '$', `${code} renderFitToggle();`)(html, innerWidth, fitted, $);
+      new Function('html', 'shownWidth', 'fitted', '$', `${code} renderFitToggle();`)(html, () => innerWidth, fitted, $);
       if (parts['#fit-hint'].hidden) return null;
       // The button's name for screen readers is what it does, the words its tip shows.
       expect(parts['#fit-toggle']['aria-label']).toBe(parts['#fit-label'].textContent);

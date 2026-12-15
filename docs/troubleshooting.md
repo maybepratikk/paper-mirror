@@ -46,7 +46,7 @@ Find what you're seeing below. Most problems come down to one of three things: t
 npx pmirror doctor
 ```
 
-It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design file, the helper and its port, the login item, updates) and says what to do about each problem. It only reads, and costs no Paper calls. It works for Vercel installs too.
+It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design file, the helper and its port, Autopilot and your Claude Code's version, the agents connected to Paper Mirror, the login item, updates) and says what to do about each problem. It only reads: it never changes an agent's settings or turns Autopilot on or off, and it costs no Paper calls. It works for Vercel installs too.
 
 ## Two quick checks
 

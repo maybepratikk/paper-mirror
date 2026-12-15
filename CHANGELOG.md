@@ -2,6 +2,17 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.7.7 · 15 December 2026
+
+- Responsive mode: see your frame at a phone's, a tablet's or a desktop's width. Click **Screen width** in the toolbar and choose Phone (390 px), Tablet (768 px), Desktop (1280 px) or Window. The preview takes that width, centred in the window, and the frame reflows the way it would on that screen. It asks Paper for nothing.
+- Drag either edge of a narrowed preview to any width from 320 px. Both edges move together, it snaps to the three widths as you pass them, and the width shows at the top. Double-click an edge to fill the window again.
+- The width stays when you reload, for that tab only: a new tab fills its window. `?width=375` in the address asks for one.
+- A frame shown at its design width (F) fits again when you choose a width, so you see it reflow. A comment you're writing is kept, and comments open on their spot at any width.
+- The browser tab shows the frame on screen, like "Overview · Paper Mirror", so several mirror tabs are easy to tell apart. The setup page's tab says "Set up Paper Mirror". A frame you rename in Paper is renamed in the tab and the frame menu too.
+- When the helper is installed but stopped, the setup page leads with the one line that starts it again, instead of the install steps. It only says that when nothing answers at all.
+- `npx pmirror doctor` also checks Autopilot and which Claude Code it runs, and the agents connected to Paper Mirror. It only reads: it never changes an agent's settings or turns Autopilot on or off, and it only asks a Claude Code it finds on your computer itself for its version, never a program the helper names. Ctrl-C stops it at any point.
+- `npx pmirror doctor` says when Codex's `config.toml` isn't valid TOML. It called it JSON.
+
 ## 0.7.6 · 15 December 2026
 
 - Frames show again with the latest Paper. In December 2026 Paper changed how it hands a frame over, and turned away the request Paper Mirror made, so the mirror said "Paper was updated and Paper Mirror can't read this frame yet". Paper Mirror now reads Paper's own list of what it accepts and asks in those words, so it works with both the new and the older Paper. If Paper updates itself while the mirror is open, the mirror asks again in Paper's new words instead of stopping.
