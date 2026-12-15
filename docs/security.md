@@ -63,7 +63,7 @@ The mirror page carries a Content Security Policy that only allows its own scrip
 ### Comments, agents and Autopilot
 
 - **Only your mirror page can write comments,** connect an agent or turn on Autopilot. These requests go through the same origin checks as the live connection.
-- **Connect changes one entry in one file,** only when you click it: `~/.claude.json`, `~/.codex/config.toml` or `~/.cursor/mcp.json`. The old file is kept next to it, ending in `.bak-pmirror`. **Disconnect** removes the entry.
+- **Connect changes one entry in one file,** only when you click it: `~/.claude.json`, `~/.codex/config.toml` or `~/.cursor/mcp.json`. The old file is kept next to it, ending in `.bak-pmirror`. **Disconnect** removes the entry. A file that isn't valid JSON (or TOML, for Codex) is left as it is.
 - **Autopilot is off until you turn it on,** and only runs when you send comments or ask for a prototype (only with `?prototype` in the mirror's address, until it launches). Its limits are [below](#what-autopilot-can-and-cant-do).
 - **`pmirror mcp` can't read your designs.** It only lists, waits for and resolves comments, and saves the links of a prototype (with `?prototype`). What it hands the agent is what the helper gave it: each comment with its layer, and for a prototype, the outline of the frames you selected.
 

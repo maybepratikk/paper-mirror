@@ -2,6 +2,13 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## Unreleased
+
+Comes to helpers installed with npm in the next version.
+
+- Connecting Codex no longer breaks its settings. Codex's `config.toml` can list Paper Mirror in several ways: as a `[mcp_servers.pmirror]` section, on one line (`pmirror = { … }`), or with dots (`pmirror.command = …`). Connect only knew the first. With any other, it added a second copy, and Codex then refused to start ("duplicate key"). Connect now finds Paper Mirror however it's written and leaves exactly one copy. Disconnect removes every form, and the Agents menu shows Codex as set up whichever way it's written. Nothing else in the file changes.
+- A Codex `config.toml` that isn't valid TOML is left as it is. Connect stops with an error instead of writing to it.
+
 ## 0.7.5 · 8 December 2026
 
 - See what your agent changed, and put it back with ⌘Z.

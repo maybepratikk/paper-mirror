@@ -76,6 +76,7 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   comments.mjs          comments for the agent: checking, sending, waiting, resolving
   mcp.mjs               pmirror mcp: the MCP server agents start, over stdio, written without an SDK
   agents.mjs            which agents are connected and installed; connecting and disconnecting one
+  toml.mjs              enough of TOML to find Paper Mirror in Codex's config.toml however it's written, and change only that
   autopilot.mjs         runs Claude Code in the background when comments are sent
   doctor.mjs            npx pmirror doctor: checks everything and says what to fix
   render.mjs            JSX → sanitized static HTML, how frames adapt, and the preview's own script
@@ -183,6 +184,7 @@ npm run test:watch
 | `tests/box-room.test.ts` | How tall a comment's words may grow near the window's edges |
 | `tests/docs-and-names.test.ts` | The docs only mention prototypes with `?prototype`, and every toolbar button has a name |
 | `tests/doctor.test.ts` | What `npx pmirror doctor` says about each problem |
+| `tests/codex-config.test.ts` | Connect and Disconnect in Codex's config.toml, whichever way Paper Mirror's server is written there (a table, keys with dots, an inline table), change only that server, and leave a file that isn't TOML alone |
 | `tests/changelog.test.ts` | The current version has a changelog entry, and the update tip's line comes from it |
 | `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes, and which version counts as newer |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |

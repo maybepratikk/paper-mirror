@@ -51,7 +51,7 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 - **It's a preview, not a prototype.** Buttons and inputs look right, but using them does nothing.
 - **Paper limits how often it can be read:** 100 calls a week on its free plan. Paper Mirror starts in **Saver**, which spends as few as it can. **Live**, which follows every change, is best on Paper Pro.
 - **Comments can send design content off your computer.** The preview never does. But when you send comments, your AI agent sends what it reads to its own provider, as it does whenever you use it.
-- **Comments and Autopilot are new.** They're tested with Claude Code on a Mac. Codex, Cursor and agents on Windows can connect, but we haven't run them start to finish yet.
+- **Comments and Autopilot are new.** They're tested with Claude Code on a Mac. Codex's own MCP client has been tested too: it lists, picks up, waits for and resolves comments. Cursor and agents on Windows can connect, but we haven't run them start to finish yet.
 
 ## What's new
 
@@ -301,7 +301,8 @@ Paper Mirror is new. Here's what has been tested so far:
 | Deployed on Vercel | ✅ Tested |
 | Chrome, Firefox and Safari | ✅ Tested (comments: Chrome only so far) |
 | Comments and Autopilot with Claude Code on macOS | ✅ Tested |
-| Comments with Codex or Cursor, and anything with agents on Windows | Not tested yet. [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) |
+| Comments with Codex's MCP client on macOS (connect, list, pick up, wait, resolve) | ✅ Tested |
+| Comments with Cursor, and anything with agents on Windows | Not tested yet. [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) |
 
 Tried it on another setup? A [setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) helps.
 

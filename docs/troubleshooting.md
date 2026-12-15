@@ -26,6 +26,7 @@ Find what you're seeing below. Most problems come down to one of three things: t
 - [Autopilot stopped, or couldn't do a comment](#autopilot-stopped-or-couldnt-do-a-comment)
 - [An agent says "Set up", but not "Connected"](#an-agent-says-set-up-but-not-connected)
 - [Codex stops waiting after a minute](#codex-stops-waiting-after-a-minute)
+- [Codex won't start after you connected it ("duplicate key")](#codex-wont-start-after-you-connected-it-duplicate-key)
 
 **Installing and running**
 - [Install problems](#installing)
@@ -203,7 +204,13 @@ It reads its settings when it starts. Quit and reopen it. If it still doesn't co
 
 ### Codex stops waiting after a minute
 
-Its limit for one tool call is too short for a wait. **Connect** sets it for you. If you added the server by hand, add `tool_timeout_sec = 300` under `[mcp_servers.pmirror]` in `~/.codex/config.toml`.
+Some versions of Codex limit one tool call to about a minute, too short for a wait. **Connect** sets a longer limit for you. If you added the server by hand, add `tool_timeout_sec = 300` to Paper Mirror's entry in `~/.codex/config.toml`.
+
+### Codex won't start after you connected it ("duplicate key")
+
+Before the fix in the [changelog](../CHANGELOG.md#unreleased), Connect could add a second Paper Mirror entry to `~/.codex/config.toml` when one was already there in another form, like `pmirror = { … }` on one line. Codex refuses a file with the same entry twice.
+
+To fix it, open `~/.codex/config.toml` and delete one of the two Paper Mirror entries. Or put back the copy Connect kept: `~/.codex/config.toml.bak-pmirror`. Then click **Connect** again.
 
 ---
 
