@@ -2,9 +2,7 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
-## Unreleased
-
-Comes to helpers installed with npm in the next version.
+## 0.7.6 · 15 December 2026
 
 - Frames show again with the latest Paper. In December 2026 Paper changed how it hands a frame over, and turned away the request Paper Mirror made, so the mirror said "Paper was updated and Paper Mirror can't read this frame yet". Paper Mirror now reads Paper's own list of what it accepts and asks in those words, so it works with both the new and the older Paper. If Paper updates itself while the mirror is open, the mirror asks again in Paper's new words instead of stopping.
 - Connecting Codex no longer breaks its settings. Codex's `config.toml` can list Paper Mirror in several ways: as a `[mcp_servers.pmirror]` section, on one line (`pmirror = { … }`), or with dots (`pmirror.command = …`). Connect only knew the first. With any other, it added a second copy, and Codex then refused to start ("duplicate key"). Connect now finds Paper Mirror however it's written and leaves exactly one copy. Disconnect removes every form, and the Agents menu shows Codex as set up whichever way it's written. Nothing else in the file changes.

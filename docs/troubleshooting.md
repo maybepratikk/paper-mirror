@@ -208,7 +208,7 @@ Some versions of Codex limit one tool call to about a minute, too short for a wa
 
 ### Codex won't start after you connected it ("duplicate key")
 
-Before the fix in the [changelog](../CHANGELOG.md#unreleased), Connect could add a second Paper Mirror entry to `~/.codex/config.toml` when one was already there in another form, like `pmirror = { … }` on one line. Codex refuses a file with the same entry twice.
+Before 0.7.6, Connect could add a second Paper Mirror entry to `~/.codex/config.toml` when one was already there in another form, like `pmirror = { … }` on one line. Codex refuses a file with the same entry twice.
 
 To fix it, open `~/.codex/config.toml` and delete one of the two Paper Mirror entries. Or put back the copy Connect kept: `~/.codex/config.toml.bak-pmirror`. Then click **Connect** again.
 

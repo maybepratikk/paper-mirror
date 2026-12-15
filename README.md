@@ -55,6 +55,11 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 
 ## What's new
 
+**0.7.6 · 15 December 2026**
+
+- **Frames show again with the latest Paper.** Paper changed how it hands a frame over, and the mirror said it "can't read this frame yet". It now asks Paper in whatever words Paper accepts, so it keeps working as Paper updates itself.
+- **Connecting Codex no longer breaks its settings,** however Paper Mirror is already written in Codex's `config.toml`.
+
 **0.7.5 · 8 December 2026**
 
 - **See what your agent changed.** A done comment turns into a green pin. Click it to read the change, like "Title 32 → 40px", and press <kbd>⌘</kbd> <kbd>Z</kbd> to put it back.
