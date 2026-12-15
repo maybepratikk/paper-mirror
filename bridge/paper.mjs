@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { describeProblem, paperProblems, readsLayers, REQUESTS } from './paper-tools.mjs';
+import { describeProblem, fit, paperProblems, readsLayers, REQUESTS } from './paper-tools.mjs';
 import { renderFrameDetailed, renderScreenshot } from './render.mjs';
 
 // Paper's documented way in: the `paper mcp` stdio relay that Paper Desktop
@@ -186,6 +186,8 @@ export class PaperClient {
   #shots = new Map(); // key -> a layer's data URL, or a whole-frame screenshot page
   #noShot = new Map(); // key -> when to ask again for a picture Paper couldn't give
   #reported = new Set();
+  #schemas = null; // tool name -> what it accepts, from Paper's list of tools
+  #listed = null; // that list, on its way
   #wasClosed = false;
   #session;
   #protocol;
@@ -269,12 +271,16 @@ export class PaperClient {
   // didn't say. Nothing waits for it: each request still goes out as it is.
   async checkTools() {
     const tools = await this.tools();
-    if (tools) this.layers = readsLayers(tools);
+    if (tools) {
+      this.layers = readsLayers(tools);
+      this.#schemas = new Map(tools.map((tool) => [tool.name, tool.inputSchema]));
+    }
     return tools && paperProblems(tools);
   }
 
   #watchTools() {
-    this.checkTools().then((problems) => {
+    this.#listed = this.checkTools();
+    this.#listed.then((problems) => {
       for (const problem of problems ?? []) this.#report(describeProblem(problem));
     }).catch(() => {});
   }
@@ -287,17 +293,27 @@ export class PaperClient {
     this.onProblem(text);
   }
 
-  async #tool(request, values = {}) {
+  async #tool(request, values = {}, again = false) {
     const { tool: name = request, args } = REQUESTS[request];
     const metered = !FREE_TOOLS.has(name);
+    // Only the settings this Paper takes: it refuses the rest. Its list is free
+    // and comes once per connection, so the first request waits for it.
+    if (!this.#schemas) await this.#listed?.catch(() => {});
+    const sent = fit(args(values), this.#schemas?.get(name));
     try {
-      const { content } = await this.#request('tools/call', { name, arguments: args(values) });
+      const { content } = await this.#request('tools/call', { name, arguments: sent });
       // Back after being closed: Paper may have updated itself meanwhile.
       if (this.#wasClosed) { this.#wasClosed = false; this.#watchTools(); }
       if (metered) this.onCall(name);
       return content;
     } catch (error) {
       if (error instanceof ClosedError) this.#wasClosed = true;
+      // Paper may have updated itself since it listed its tools: list them again,
+      // and if that changes what the request sends, send it once more.
+      if (error instanceof ChangedError && !again) {
+        await this.checkTools().catch(() => {});
+        if (JSON.stringify(fit(args(values), this.#schemas?.get(name))) !== JSON.stringify(sent)) return this.#tool(request, values, true);
+      }
       if (error instanceof ChangedError) this.#report(`Paper refused ${name}: ${error.detail}`);
       // Paper counts a call once it starts running it, even if it then fails.
       else if (metered && error instanceof PaperError) this.onCall(name);

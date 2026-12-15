@@ -1,8 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { vi } from 'vitest';
 
-// What Paper Desktop 0.5.19 accepts, saved by `npm run check:paper -- --record`.
+// What Paper Desktop accepts, saved by `npm run check:paper -- --record`: today's
+// Paper, and the one from before December 2026 (get_jsx took includeNodeIds and
+// format then, and Paper ignored settings it didn't know).
 export const paperTools = () => JSON.parse(readFileSync(new URL('./fixtures/paper-tools.json', import.meta.url), 'utf8')) as { name: string, inputSchema: any }[];
+export const olderPaperTools = () => JSON.parse(readFileSync(new URL('./fixtures/paper-tools-before-dec-2026.json', import.meta.url), 'utf8')) as ReturnType<typeof paperTools>;
 
 // Paper's own answer to a request it doesn't take, or null.
 function refuse(tools: ReturnType<typeof paperTools>, name: string, args: Record<string, unknown>) {
@@ -11,7 +14,8 @@ function refuse(tools: ReturnType<typeof paperTools>, name: string, args: Record
   const wrong = (schema.required ?? []).filter((key: string) => args[key] === undefined)
     .concat(Object.keys(args).filter((key) => {
       const known = schema.properties[key];
-      return known && ((Array.isArray(args[key]) ? 'array' : typeof args[key]) !== known.type || (known.enum && !known.enum.includes(args[key])));
+      if (!known) return schema.additionalProperties === false; // today's Paper refuses what it doesn't know
+      return (Array.isArray(args[key]) ? 'array' : typeof args[key]) !== known.type || (known.enum && !known.enum.includes(args[key]));
     }));
   if (!wrong.length) return null;
   return `Invalid arguments for tool ${name}: ${JSON.stringify(wrong.map((key: string) => ({ path: [key], message: 'Invalid input' })), null, 2)}\n\nInput schema: ${JSON.stringify(schema)}`;

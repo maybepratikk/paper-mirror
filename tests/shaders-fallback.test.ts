@@ -158,7 +158,7 @@ describe('Paper client fallback', () => {
     expect(result.html).toContain('data-mirror-screenshot');
     expect(result.html).toContain('max-width:390px');
     expect(fake.calls).toEqual([
-      { name: 'get_jsx', args: { fileId: 'f', nodeId: '1-0', includeNodeIds: true, format: 'inline-styles' } },
+      { name: 'get_jsx', args: { fileId: 'f', nodeId: '1-0', styles: 'inline', expandInstances: true } },
       { name: 'get_screenshot', args: { fileId: 'f', nodeId: '1-0', scale: 2 } },
     ]);
   });

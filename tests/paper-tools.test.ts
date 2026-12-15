@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChangedError, LimitError, PaperClient, layerNames, shortOutline } from '../bridge/paper.mjs';
-import { describeProblem, paperProblems, readsLayers } from '../bridge/paper-tools.mjs';
-import { fakePaper, paperTools, says } from './fake-paper';
+import { describeProblem, fit, paperProblems, readsLayers, REQUESTS } from '../bridge/paper-tools.mjs';
+import { fakePaper, olderPaperTools, paperTools, says } from './fake-paper';
 
 const frame = { fileId: 'f', nodeId: '1-0', width: 100, height: 100 };
 const unknown = (count: number) => `<div id="1-0">${Array.from({ length: count }, (_, i) => `<Mystery id="${i + 7}-0" style={{ width: 10, height: 10 }} />`).join('')}</div>`;
@@ -41,8 +41,8 @@ describe('what the mirror asks Paper', () => {
 
   it('notices a setting that was renamed, retyped or lost a choice', () => {
     const changes = (name: string, change: (schema: any) => void) => paperProblems(changed(name, change)).map((problem) => problem.change);
-    expect(changes('get_jsx', (schema) => { schema.properties.withIds = schema.properties.includeNodeIds; delete schema.properties.includeNodeIds; })).toEqual(['it doesn’t know “includeNodeIds” any more']);
-    expect(changes('get_jsx', (schema) => { schema.properties.format.enum = ['css', 'tailwind']; })).toEqual(['“format” can’t be “inline-styles” any more']);
+    expect(changes('get_jsx', (schema) => { schema.properties.node = schema.properties.nodeId; delete schema.properties.nodeId; schema.required = ['fileId']; })).toEqual(['it doesn’t know “nodeId” any more']);
+    expect(changes('get_jsx', (schema) => { schema.properties.styles.enum = ['css', 'tailwind']; })).toEqual(['“styles” can’t be “inline” any more']);
     expect(changes('get_screenshot', (schema) => { schema.properties.scale = { type: 'string' }; })).toEqual(['“scale” is now string']);
     expect(changes('get_screenshot', (schema) => { schema.properties.scale.minimum = 2; })).toEqual(['“scale” can’t be 1 any more']);
   });
@@ -160,6 +160,47 @@ describe('the names of a frame’s layers', () => {
   });
 });
 
+describe('keeping up with Paper’s updates', () => {
+  const jsxOf = (tools: ReturnType<typeof paperTools>) => fit(REQUESTS.get_jsx.args({ fileId: 'f', nodeId: '1-0' }), tools.find((tool) => tool.name === 'get_jsx')!.inputSchema);
+
+  it('asks each Paper for a frame in the words it knows', () => {
+    expect(jsxOf(paperTools())).toEqual({ fileId: 'f', nodeId: '1-0', styles: 'inline', expandInstances: true });
+    expect(jsxOf(olderPaperTools())).toEqual({ fileId: 'f', nodeId: '1-0', includeNodeIds: true, format: 'inline-styles' });
+    expect(paperProblems(paperTools())).toEqual([]);
+    expect(paperProblems(olderPaperTools())).toEqual([]);
+  });
+
+  it('draws frames from today’s Paper, which refuses settings it doesn’t know', async () => {
+    const fake = fakePaper({ jsx: '<div id="1-0" />' });
+    const { paper, problems } = await client();
+    const result = await paper.render(frame);
+    expect(result.html).toContain('1-0');
+    expect(fake.calls.filter(({ name }) => name === 'get_jsx').map(({ args }) => args)).toEqual([{ fileId: 'f', nodeId: '1-0', styles: 'inline', expandInstances: true }]);
+    expect(problems).toEqual([]);
+  });
+
+  it('still draws frames from a Paper before December 2026', async () => {
+    const fake = fakePaper({ jsx: '<div id="1-0" />', tools: olderPaperTools() });
+    const { paper, problems } = await client();
+    await paper.render(frame);
+    expect(fake.calls.filter(({ name }) => name === 'get_jsx').map(({ args }) => args)).toEqual([{ fileId: 'f', nodeId: '1-0', includeNodeIds: true, format: 'inline-styles' }]);
+    expect(problems).toEqual([]);
+  });
+
+  it('asks again in Paper’s new words when Paper updates itself while the mirror is open', async () => {
+    const fake = fakePaper({ jsx: '<div id="1-0" />', tools: olderPaperTools() });
+    const { paper, problems } = await client();
+    fake.tools = paperTools(); // Paper updated: it now refuses includeNodeIds and format
+    const result = await paper.render(frame);
+    expect(result.html).toContain('1-0');
+    expect(fake.calls.filter(({ name }) => name === 'get_jsx').map(({ args }) => Object.keys(args).sort())).toEqual([
+      ['fileId', 'format', 'includeNodeIds', 'nodeId'],
+      ['expandInstances', 'fileId', 'nodeId', 'styles'],
+    ]);
+    expect(problems).toEqual([]);
+  });
+});
+
 describe('one layer of the frame on screen', () => {
   it('is asked for as it is inside its frame, as one counted call', async () => {
     const fake = fakePaper({ jsx: '<div id="7-0" />' });
@@ -167,7 +208,7 @@ describe('one layer of the frame on screen', () => {
     await settled();
     expect(paper.layers).toBe(true);
     expect(await paper.layer('f', '7-0')).toBe('<div id="7-0" />');
-    expect(fake.calls).toEqual([{ name: 'get_jsx', args: { fileId: 'f', nodeId: '7-0', includeNodeIds: true, format: 'inline-styles', includeRootPositioning: true } }]);
+    expect(fake.calls).toEqual([{ name: 'get_jsx', args: { fileId: 'f', nodeId: '7-0', styles: 'inline', expandInstances: true, includeRootPositioning: true } }]);
     expect(counted).toEqual(['get_jsx']);
     expect(problems).toEqual([]);
   });

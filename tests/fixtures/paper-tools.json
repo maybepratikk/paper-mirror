@@ -40,23 +40,23 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "expandInstances": {
+     "type": "boolean"
+    },
     "fileId": {
      "type": "string"
-    },
-    "format": {
-     "enum": [
-      "inline-styles",
-      "tailwind"
-     ],
-     "type": "string"
-    },
-    "includeNodeIds": {
-     "type": "boolean"
     },
     "includeRootPositioning": {
      "type": "boolean"
     },
     "nodeId": {
+     "type": "string"
+    },
+    "styles": {
+     "enum": [
+      "inline",
+      "tailwind"
+     ],
      "type": "string"
     }
    },
