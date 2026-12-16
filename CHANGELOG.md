@@ -2,6 +2,21 @@
 
 What each version of Paper Mirror changes, newest first. Installed helpers update themselves; run `npx pmirror doctor` to see which version you have.
 
+## 0.8.0 · 16 December 2026
+
+- Connect your agent once, and Send runs it in the background, with no app open. Click **Connect** on Claude Code, and now Codex or Gemini CLI too, in the Agents menu, and that's it (for Codex, the one in the ChatGPT app counts too). It runs in an empty folder of its own, with Paper's and Paper Mirror's tools and as few of its own as it can be limited to. It uses your own plan with that agent, your Claude plan, your ChatGPT plan or your Google account, only when you send. One runs at a time: connecting another switches to it, and **Disconnect** turns it off. An agent you have open and waiting still gets the comments first. If Autopilot was on with Claude Code, it stays on.
+- Not signed in? **Connect** on Claude Code or Codex opens its own sign-in in your browser, in the same click. The row says **Finish signing in in your browser** until you're done, then it's on. Gemini CLI can only sign in in a terminal, so its **Sign in** opens one. Paper Mirror never sees your password.
+- Send says who gets your comments, like **Send 2 to Codex**, and so do its errors. The Agents menu has no Autopilot row of its own any more: the agent's own row says it's on, and what it's doing.
+- Cursor still connects with one click, for when you have it open. It doesn't run in the background: its command line can't be limited to Paper.
+- Prototypes: select the screens of a flow in Paper, open the frame menu and choose **Make a prototype**. Your agent links each screen's main button, back arrow and text fields, without changing your design, and you click through it in the mirror. A button goes to the next screen, a sheet or menu opens over the one under it, back goes back, and fields take typing. Until it's made, the frame menu's button says **Waiting for agent**, then **Iterating**, in place of the frame's name, and you can cancel while it waits.
+- Fields and buttons work in every frame, with no agent and no Paper call. The mirror finds a frame's text fields and buttons by itself: type in the fields (also ones with "$" or "https://" before what you type, and boxes for a few lines), show a password with its eye, and see buttons react to your pointer. It would rather miss one than be wrong, so tags, chips and saved values stay as drawn.
+- Autopilot works only on what you hand it: the comments you send while it's on. Comments already waiting for an agent wait on, with Cancel, and turning it on hands it nothing. Send with nobody to take the comments opens the Agents menu, and once you connect an agent there they go, with no second Send.
+- Iterating and Cancel are per Paper file: Cancel in one file takes back only its comments, and stops Autopilot only if it was on them.
+- A comment you change and send again while your agent works is done as you wrote it the second time, never the first.
+- Frames with shaders load Paper's shader script (about 500 KB) once, and the browser keeps it, instead of carrying it in every preview. If its download is slow or fails, the frame shows without it, and it's tried again.
+- On Windows, a save is no longer lost while another program has the file open: it's tried again for a moment, and one that still fails is written in the log and loses nothing.
+- Paper Mirror's tests run on Windows too, and before each release the mirror is compared with Paper's own screenshots of real frames.
+
 ## 0.7.7 · 15 December 2026
 
 - Responsive mode: see your frame at a phone's, a tablet's or a desktop's width. Click **Screen width** in the toolbar and choose Phone (390 px), Tablet (768 px), Desktop (1280 px) or Window. The preview takes that width, centred in the window, and the frame reflows the way it would on that screen. It asks Paper for nothing.

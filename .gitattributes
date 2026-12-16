@@ -1,0 +1,3 @@
+# Text files are checked out with LF everywhere, Windows too: tests compare
+# file contents, and the shell scripts need LF.
+* text=auto eol=lf

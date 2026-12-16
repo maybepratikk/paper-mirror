@@ -4,10 +4,18 @@
 //
 // This runs in the preview itself (see frameScript in render.mjs), which the page
 // can't reach into. The page sends the new version of the preview
-// ({mirrorUpdate: {seq, page, fit, scroll, runtime}}) and hears when it's shown
+// ({mirrorUpdate: {seq, page, fit, scroll}}) and hears when it's shown
 // ({mirrorUpdated: seq}). Once it is, 'mirrorupdate' tells the preview's other
-// scripts. runtime is the shaders' script, for a frame's first shader. Versions
-// with other rules (CSP) can't be shown this way: the page loads those anew.
+// scripts. Versions with other rules (CSP) can't be shown this way: the page
+// loads those anew.
+//
+// The shaders' script comes from the page too ({mirrorShaders: code}, when the
+// preview asks with 'mirror-need-shaders'): the page keeps it, and the preview,
+// which has no origin, can't. A preview that opens with shaders asks at once, and
+// says it's ready (see frameKeys in render.mjs) once they run; one on screen
+// asks with its first shader. The page answers null while it hasn't got it, and
+// sends it once it has, unless the preview has shown a frame without shaders
+// since ('mirror-no-shaders').
 //
 // It's a string, not a function, because pages allow the script by its hash:
 // the same text has to come out of the build, the helper and the tests.
@@ -117,11 +125,49 @@ export const frameUpdate = String.raw`(function () {
     await Promise.allSettled([...used].filter(([font]) => !shown.has(font)).map(([font, text]) => document.fonts.load(font, text)));
   }
 
+  // ---------- The shaders' script ----------
+
+  // From the page, run as this preview's own script, which its rules allow by
+  // its hash. It's asked for once, and the page gives it when it has it, which
+  // can be later: only the edit that asks waits for it, as long as for a picture,
+  // or until the page says it hasn't got it yet. Its shaders show their base
+  // colours until then. It's asked for again only if it didn't run, or after a
+  // frame without shaders, which tells the page it's no longer needed.
+  let asked = false; // the page has this preview's ask
+  let answered = null; // the edit that asked hears the page's first answer
+  const heard = () => { const done = answered; answered = null; done?.(); };
+  function loadShaders() {
+    if (window.mirrorShaders || asked) return null;
+    asked = true;
+    parent.postMessage('mirror-need-shaders', '*');
+    return new Promise((done) => { answered = done; });
+  }
+  function noShaders() {
+    if (!asked) return null;
+    asked = false;
+    heard();
+    if (!window.mirrorShaders) parent.postMessage('mirror-no-shaders', '*');
+    return null;
+  }
+  window.addEventListener('message', (event) => {
+    if (event.source !== parent || !event.data || event.data.mirrorShaders === undefined || !asked) return;
+    const code = event.data.mirrorShaders; // or null: not yet
+    if (typeof code === 'string' && code && !window.mirrorShaders) {
+      document.body.append(Object.assign(document.createElement('script'), { textContent: code }));
+      if (!window.mirrorShaders) asked = false; // its rules don't allow it
+    }
+    heard();
+  });
+  // A frame with shaders asks once it's all there: the tag for them comes after
+  // this script. It's ready when they run, the page says not yet, or a second on.
+  const opened = () => { if (document.querySelector('[data-mirror-runtime]')) window.mirrorShading = Promise.race([loadShaders() || Promise.resolve(), new Promise((done) => setTimeout(done, SLOW))]); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', opened); else opened();
+
   // ---------- An update ----------
 
   let latest = 0;
   let since = 0; // when the first edit that isn't shown yet came in
-  async function show({ seq, page: html, fit, scroll, runtime }) {
+  async function show({ seq, page: html, fit, scroll }) {
     latest = seq;
     since ||= Date.now();
     const page = new DOMParser().parseFromString(html, 'text/html');
@@ -129,18 +175,15 @@ export const frameUpdate = String.raw`(function () {
     const fonts = fontSheets(page);
     const known = fontSheets(document);
     const fresh = [...fonts].filter(([key]) => !known.has(key)).map(([, sheet]) => sheet);
+    const shading = page.querySelector('[data-mirror-runtime]') ? loadShaders() : noShaders();
     // Mostly it's all there, and this takes no time.
     await Promise.race([
-      Promise.allSettled([...loadImages(next), loadFonts(fresh, fontsIn(next))]),
+      Promise.allSettled([...loadImages(next), loadFonts(fresh, fontsIn(next)), shading]),
       new Promise((done) => setTimeout(done, since + SLOW - Date.now())),
     ]);
     if (seq !== latest) return; // a newer one is on its way
     lists = null; // they had their chance
     since = 0;
-    if (page.querySelector('[data-mirror-runtime]') && !window.mirrorShaders) {
-      document.body.append(Object.assign(document.createElement('script'), { textContent: runtime || '' }));
-      if (!window.mirrorShaders) throw new Error('The shaders can’t run in this preview');
-    }
 
     for (const [key, sheet] of fontSheets(document)) if (!fonts.has(key)) sheet.remove();
     const [had, has] = [ownSheet(document), ownSheet(page)];

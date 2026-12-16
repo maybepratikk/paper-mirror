@@ -263,4 +263,282 @@ export const frames = () => [
     k.row({ alignSelf: 'stretch', height: '40px', paddingInline: '12px', borderRadius: '6px', border: `1px solid ${k.t.line}` }, k.text('Showing 1–20 of 248', 13, { color: k.t.muted })),
     k.row({ alignSelf: 'stretch', height: '40px', paddingInline: '12px', borderTop: `1px solid ${k.t.line}`, borderBottom: `1px solid ${k.t.line}` }, k.text('Last synced 2 minutes ago', 13, { color: k.t.muted })),
     k.labelled('Note', k.is('field', k.input({ placeholder: 'Add a note…' }))))),
+
+  // An app's top bar: a line under it, a title, and a search box at its end.
+  // The bar isn't a field with the search box as its end; the search box is one.
+  frame('top bars with a title and a search box', 1200, 600, light, (k) => k.col({ alignSelf: 'stretch' },
+    k.row({ alignSelf: 'stretch', height: '56px', paddingInline: '24px', gap: '12px', borderBottom: `1px solid ${k.t.line}` },
+      k.text('Projects', 16, { fontWeight: 600 }), k.box({ flexGrow: 1 }),
+      k.is('search', k.row({ width: '220px', height: '34px', gap: '8px', paddingInline: '12px', borderRadius: '8px', border: '1px solid transparent', backgroundColor: k.t.soft, flexShrink: 0 }, k.icon('search', 16), k.text('Search', 14, { color: k.t.faint })))),
+    k.row({ alignSelf: 'stretch', height: '60px', paddingInline: '24px', gap: '12px', borderBottom: `1px solid ${k.t.line}` },
+      k.text('Inbox', 18), k.box({ flexGrow: 1 }),
+      k.is('search', k.row({ width: '260px', height: '36px', gap: '8px', paddingInline: '12px', borderRadius: '8px', border: `1px solid ${k.t.line}`, flexShrink: 0 }, k.icon('search', 16), k.text('acme', 14)))),
+    k.col({ padding: '32px', gap: '16px', width: '480px' },
+      k.labelled('Project name', k.is('field', k.input({ under: true, value: 'Website redesign' })))))),
+
+  // Read-only "label over value" tiles, tinted with no line under them, beside
+  // Material filled fields, whose line and theme-coloured label make them fields.
+  frame('read-only tiles and filled fields', 1200, 800, material, (k) => {
+    const filled = (label: string, value: string, ph = false) => k.col({ height: '56px', paddingInline: '16px', justifyContent: 'center', gap: '2px', borderRadius: '4px 4px 0 0', backgroundColor: '#e7e0ec', borderBottom: `2px solid ${k.t.primary}`, alignSelf: 'stretch', flexShrink: 0 },
+      k.text(label, 12, { color: k.t.primary }), k.text(value, 16, { color: ph ? k.t.faint : k.t.text }));
+    const tile = (label: string, value: string, fill: string) => k.col({ height: '56px', paddingInline: '16px', justifyContent: 'center', gap: '2px', borderRadius: '4px', backgroundColor: fill, alignSelf: 'stretch', flexShrink: 0 },
+      k.text(label, 12, { color: k.t.muted }), k.text(value, 16));
+    return k.col({ padding: '48px', gap: '20px', width: '560px' },
+      k.text('Your order', 24),
+      tile('Delivery estimate', 'Thursday, 10 December', '#f3edf7'),
+      tile('Paid with', 'Visa ending 4242', '#eef2ff'),
+      tile('Order number', 'NW-20418', '#f4f4f5'),
+      k.is('email', filled('Email', 'ana@northwind.co')),
+      k.is('field', filled('Full name', 'e.g. Ana Martins', true)));
+  }),
+
+  // A bar that says what was searched for, with a magnifier: a summary, not a
+  // search. The search above it is one.
+  frame('results bars with a magnifier', 1200, 700, light, (k) => k.col({ padding: '32px', gap: '16px', width: '760px' },
+    k.is('search', k.input({ lead: 'search', value: 'running shoes' })),
+    k.row({ alignSelf: 'stretch', height: '44px', gap: '10px', paddingInline: '14px', borderRadius: '8px', backgroundColor: k.t.soft },
+      k.icon('search', 16), k.text('Results for “running shoes” in Sport', 14), k.box({ flexGrow: 1 }), k.text('248 items', 14, { color: k.t.muted })),
+    k.row({ alignSelf: 'stretch', height: '44px', gap: '10px', paddingInline: '14px', borderRadius: '8px', backgroundColor: k.t.soft },
+      k.icon('search', 16), k.text('Showing 248 results for “running shoes”', 14)),
+    k.row({ alignSelf: 'stretch', height: '40px', gap: '10px', paddingInline: '12px', borderRadius: '8px', border: `1px solid ${k.t.line}` },
+      k.icon('search', 16), k.text('Results for running shoes in Sport', 14)))),
+
+  // Controls drawn switched off stay as drawn, also when named: faded, washed
+  // out, grey on grey, or named so. A loading button, a little faded, works.
+  frame('switched off, named or not', 1200, 800, light, (k) => k.col({ padding: '48px', gap: '16px', width: '520px' },
+    k.labelled('Billing email', k.is('email', k.input({ value: 'billing@northwind.co', lead: 'mail' }))),
+    k.col({ gap: '6px', alignSelf: 'stretch' }, k.text('Plan', 13, { fontWeight: 500, color: k.t.faint }),
+      k.name('Input/Disabled', k.row({ height: '40px', gap: '8px', paddingInline: '12px', borderRadius: '8px', border: `1px solid ${k.t.line}`, backgroundColor: '#f9fafb', opacity: 0.7, alignSelf: 'stretch' }, k.text('Pro (annual)', 14, { color: k.t.faint }), k.box({ flexGrow: 1 }), k.icon('lock', 16)))),
+    k.col({ gap: '6px', alignSelf: 'stretch' }, k.text('Workspace', 13, { fontWeight: 500 }),
+      k.name('Input', k.box({ opacity: 0.7, alignSelf: 'stretch', display: 'flex' }, k.input({ value: 'northwind' })))),
+    k.row({ gap: '10px' },
+      k.name('Button/Primary', k.row({ height: '40px', paddingInline: '16px', justifyContent: 'center', borderRadius: '8px', backgroundColor: '#93c5fd', flexShrink: 0 }, k.text('Upgrade to Business', 14, { color: '#ffffff', fontWeight: 600 }))),
+      k.name('Button', k.row({ height: '40px', paddingInline: '16px', justifyContent: 'center', borderRadius: '8px', backgroundColor: '#f3f4f6', border: '1px solid #e5e7eb', flexShrink: 0 }, k.text('Send invite', 14, { color: '#9ca3af', fontWeight: 500 }))),
+      // Only its name says so: without names, it's a button like any.
+      k.is('maybe', k.name('Button/Disabled', k.primary('Export')))),
+    k.row({ gap: '10px' },
+      k.is('button', k.name('Button/Secondary', k.outline('Cancel'))),
+      k.is('button', k.row({ height: '40px', gap: '8px', paddingInline: '16px', justifyContent: 'center', borderRadius: '8px', backgroundColor: k.t.primary, opacity: 0.85, flexShrink: 0 }, k.icon('spinner', 16, '#ffffff'), k.text('Save', 14, { color: '#ffffff', fontWeight: 500 })))))),
+
+  // Material's outlined fields: the label sits on the top line, on a patch of
+  // the page that cuts it. A plan row with a bold badge on its line isn't one.
+  frame('labels on the top line', 1200, 700, material, (k) => {
+    const notched = (label: string, value: string) => k.box({ position: 'relative', height: '56px', alignSelf: 'stretch', flexShrink: 0 },
+      k.row({ height: '56px', paddingInline: '16px', borderRadius: '4px', border: `1px solid ${k.t.line}` }, k.text(value, 16)),
+      k.box({ position: 'absolute', left: '12px', top: '-9px', paddingInline: '4px', backgroundColor: k.t.bg }, k.text(label, 12, { color: k.t.muted })));
+    return k.col({ padding: '48px', gap: '24px', width: '520px' },
+      k.text('Shipping address', 24),
+      k.is('field', notched('Street address', '221B Baker Street')),
+      k.is('field', notched('City', 'London')),
+      k.box({ position: 'relative', height: '56px', alignSelf: 'stretch', flexShrink: 0 },
+        k.row({ height: '56px', paddingInline: '16px', borderRadius: '8px', border: `1px solid ${k.t.primary}` }, k.text('Team plan, £12 a seat', 16)),
+        k.box({ position: 'absolute', left: '12px', top: '-10px', paddingInline: '6px', borderRadius: '4px', backgroundColor: k.t.primary }, k.text('Popular', 12, { color: '#ffffff', fontWeight: 600 }))));
+  }),
+
+  // A dialog over a dimmed page: the page's buttons, named or not, are under
+  // the dimmed layer, so they stay as drawn. The dialog's work.
+  frame('buttons under a dimmed modal', 1000, 700, light, (k) => k.box({ position: 'relative', width: '1000px', height: '700px' },
+    k.col({ position: 'absolute', left: '0px', top: '0px', width: '1000px', height: '700px', padding: '32px', gap: '12px' },
+      k.row({ gap: '12px' }, k.text('Repositories', 24, { fontWeight: 600 }), k.box({ flexGrow: 1 }), k.name('Button', k.primary('New repository'))),
+      ...['acme/web', 'acme/api', 'acme/docs'].map((w) => k.row({ alignSelf: 'stretch', height: '56px', paddingInline: '16px', gap: '12px', borderBottom: `1px solid ${k.t.line}` }, k.text(w, 15, { fontWeight: 500 }), k.box({ flexGrow: 1 }), k.name('Button', k.outline('Open', { h: 32 }))))),
+    k.box({ position: 'absolute', left: '0px', top: '0px', width: '1000px', height: '700px', backgroundColor: 'rgba(15,23,42,0.5)' }),
+    k.col({ position: 'absolute', left: '280px', top: '170px', width: '440px', padding: '24px', gap: '16px', borderRadius: '14px', backgroundColor: '#ffffff', boxShadow: '0 24px 64px rgba(0,0,0,0.3)' },
+      k.text('Delete acme/web?', 18, { fontWeight: 700 }),
+      k.labelled('Type acme/web to confirm', k.is('field', k.input({ placeholder: 'acme/web' }))),
+      k.row({ gap: '8px', justifyContent: 'flex-end' }, k.is('button', k.name('Button', k.outline('Cancel'))), k.is('button', k.name('Button', k.danger('Delete repository'))))))),
+  // Grey words in a box beside a real field: a link to copy, a note, a strip
+  // about the plan. None asks for anything, so none is a field. A box of grey
+  // words with a button right after it is a form of one line, and is one.
+  frame('grey words in boxes, beside a real field', 1200, 800, light, (k) => {
+    const link = '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" /><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />';
+    return k.col({ padding: '48px', gap: '16px', width: '560px' },
+      k.text('Share “Q3 review”', 22, { fontWeight: 600 }),
+      k.labelled('Invite by email', k.row({ gap: '10px', alignSelf: 'stretch' }, k.is('email', k.input({ placeholder: 'name@company.com', w: '360px' })), k.is('button', k.primary('Invite')))),
+      k.row({ gap: '8px', alignSelf: 'stretch' },
+        k.name('Share link', k.row({ height: '40px', gap: '8px', paddingInline: '12px', borderRadius: '8px', backgroundColor: k.t.soft, flexGrow: 1 }, k.icon(link, 16), k.text('https://deck.to/s/q3-review', 14, { color: k.t.muted }))),
+        k.is('maybe', k.outline('Copy link', { lead: 'copy' }))),
+      k.name('Info box', k.row({ height: '40px', gap: '8px', paddingInline: '12px', borderRadius: '8px', border: `1px solid ${k.t.line}`, backgroundColor: '#ffffff', alignSelf: 'stretch' },
+        k.text('Anyone with the link can view', 14, { color: k.t.faint }), k.box({ flexGrow: 1 }), k.icon('info', 16, k.t.faint))),
+      k.row({ height: '30px', paddingInline: '12px', borderRadius: '999px', backgroundColor: k.t.soft, alignSelf: 'flex-start' }, k.text('Viewers can leave comments', 13, { color: '#374151', fontWeight: 500 })),
+      k.row({ gap: '8px', alignSelf: 'stretch' }, k.is('field', k.input({ placeholder: 'Paste a Paper link', w: '360px' })), k.is('button', k.outline('Import'))),
+      k.labelled('Team', k.is('field', k.input({ placeholder: 'Company name' }))));
+  }),
+
+  // A place on a photo, in a glass pill, and a picker named so, by a field
+  // and a button: neither is a field.
+  frame('a trip search over a photo', 1200, 700, light, (k) => {
+    const pin = '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" />';
+    return k.col({ alignSelf: 'stretch', flexGrow: 1, padding: '56px', gap: '20px', backgroundColor: '#1e293b', backgroundImage: 'linear-gradient(160deg, #0f766e 0%, #155e75 45%, #1e293b 100%)' },
+      k.name('Pill', k.row({ height: '30px', gap: '6px', paddingInline: '12px', borderRadius: '999px', backgroundColor: 'rgba(255,255,255,0.18)', alignSelf: 'flex-start' },
+        k.icon(pin, 13, '#ffffff'), k.text('Madeira · Portugal', 13, { color: '#ffffff' }))),
+      k.text('Islands worth the flight', 40, { color: '#ffffff', fontWeight: 700 }),
+      k.name('Search bar', k.row({ gap: '4px', padding: '4px', borderRadius: '12px', backgroundColor: '#ffffff', alignSelf: 'flex-start' },
+        k.is('field', k.name('Input/Destination', k.input({ placeholder: 'Where to?', lead: pin, w: '300px', h: 48 }))),
+        k.name('DatePicker', k.row({ width: '260px', height: '48px', gap: '8px', paddingInline: '12px', borderRadius: '8px', backgroundColor: '#f3f4f6', flexShrink: 0 },
+          k.icon('calendar', 16), k.text('Sat, Mar 14 — Tue, Mar 17', 14))),
+        k.is('button', k.name('Button/Search', k.primary('Search', { h: 48 }))))));
+  }),
+
+  // A board with dashed rows to add a card: buttons or nothing, never fields.
+  // The card being written below is a field.
+  frame('a board with dashed add rows', 1200, 760, light, (k) => {
+    const card = (title: string) => k.col({ padding: '12px', borderRadius: '8px', backgroundColor: '#ffffff', boxShadow: '0 1px 2px rgba(0,0,0,0.12)', alignSelf: 'stretch' }, k.text(title, 14));
+    const column = (title: string, ...rows: string[]) => k.col({ width: '280px', padding: '10px', gap: '8px', borderRadius: '12px', backgroundColor: '#f1f2f4', flexShrink: 0 }, k.text(title, 14, { fontWeight: 600 }), ...rows);
+    const add = (words: string) => k.is('button', k.row({ height: '36px', gap: '6px', paddingInline: '8px', borderRadius: '6px', border: '1px dashed #c1c7d0', alignSelf: 'stretch' }, k.icon('plus', 14), k.text(words, 13, { color: k.t.muted })));
+    return k.col({ padding: '32px', gap: '20px' },
+      k.row({ gap: '12px', width: '1136px' }, k.text('Launch board', 22, { fontWeight: 700 }), k.box({ flexGrow: 1 }),
+        k.is('search', k.input({ placeholder: 'Search cards', lead: 'search', w: '260px' })), k.is('button', k.primary('Share'))),
+      k.row({ gap: '16px', alignItems: 'flex-start' },
+        column('To do', card('Write the launch post'), card('Record the demo'), add('Add a card')),
+        column('Doing', card('Fix the pin outline'), add('Add card')),
+        column('Done', card('Ship the comments'),
+          k.is('field', k.input({ placeholder: 'Enter a title for this card…' })),
+          k.row({ gap: '8px' }, k.is('button', k.primary('Add card')), k.icon('x', 16)))));
+  }),
+
+  // Buttons with just an icon, where one is: a back arrow at the top left, a
+  // toolbar, a filter after a field, a heart beside a button, a button floating
+  // at the side. Icons that aren't: a quick action's circle over its words, a
+  // feature's tinted tile, a list's grey tiles, an info row's, a view toggle in
+  // its track, a status tick, pins on a map, an avatar before a field and a
+  // select's chevron box.
+  frame('buttons with just an icon, and icons that aren’t', 1200, 900, light, (k) => {
+    const { t } = k;
+    const ringed = (ic: string, size: number, radius = 999, style: object = {}, color = t.text) => k.row({ width: `${size}px`, height: `${size}px`, justifyContent: 'center', borderRadius: `${radius}px`, border: `1px solid ${t.line}`, backgroundColor: t.field, flexShrink: 0, ...style }, k.icon(ic, 16, color));
+    const tile = (ic: string, bg: string, fg: string, size = 40) => k.row({ width: `${size}px`, height: `${size}px`, justifyContent: 'center', borderRadius: '10px', backgroundColor: bg, flexShrink: 0 }, k.icon(ic, 18, fg));
+    const grid = '<rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" />';
+    const pin = (left: number, top: number, bg: string) => k.row({ position: 'absolute', left: `${left}px`, top: `${top}px`, width: '36px', height: '36px', justifyContent: 'center', borderRadius: '999px', backgroundColor: bg, border: '2px solid #ffffff', boxShadow: '0 1px 4px rgba(0,0,0,0.3)' }, k.icon('star', 16, '#ffffff'));
+    return k.box({ position: 'relative', width: '1200px', height: '900px' }, k.row({ padding: '32px', gap: '48px', alignItems: 'flex-start' },
+      k.col({ gap: '24px', width: '520px', flexShrink: 0 },
+        k.row({ gap: '12px', alignSelf: 'stretch' }, k.is('button', ringed('arrowLeft', 40)), k.text('Order #4821', 20, { fontWeight: 600 }), k.box({ flexGrow: 1 }), k.is('maybe', ringed('bell', 40))),
+        k.row({ gap: '6px' }, k.is('button', ringed('trash', 32, 6)), k.is('button', ringed('upload', 32, 6)), k.is('button', ringed('copy', 32, 6)), k.text('3 selected', 13, { color: t.muted, paddingLeft: '8px' })),
+        k.row({ gap: '8px', alignSelf: 'stretch' }, k.is('search', k.input({ placeholder: 'Search orders', lead: 'search', w: '400px' })), k.is('button', ringed('filter', 40, 8))),
+        k.row({ gap: '8px' }, k.is('button', k.primary('Add to bag', { h: 48, w: '240px' })), k.is('button', ringed('heart', 48, 8))),
+        k.row({ gap: '8px', alignSelf: 'stretch' }, k.is('maybe', k.input({ placeholder: 'Quantity', w: '200px' })), ringed('chevronDown', 40, 8)),
+        k.row({ gap: '10px', alignSelf: 'stretch' }, ringed('user', 36), k.is('field', k.input({ placeholder: 'Write a comment…', w: '340px' })), k.is('button', k.primary('Post'))),
+        k.row({ justifyContent: 'space-between', alignSelf: 'stretch' }, ...[['send', 'Send'], ['upload', 'Request'], ['copy', 'Split'], ['more', 'More']].map(([ic, w]) =>
+          k.is('maybe', k.col({ alignItems: 'center', gap: '8px', width: '72px' }, ringed(ic, 52, 999, {}, t.primary), k.text(w, 12, { fontWeight: 500 }))))),
+        k.row({ gap: '12px' }, k.row({ width: '32px', height: '32px', justifyContent: 'center', borderRadius: '999px', backgroundColor: '#16a34a', flexShrink: 0 }, k.icon('check', 16, '#ffffff')), k.text('Paid on 2 March', 14))),
+      k.col({ gap: '20px', width: '560px', flexShrink: 0 },
+        k.row({ gap: '12px', alignSelf: 'stretch' }, ...[['star', 'Favourites'], ['bell', 'Alerts'], ['globe', 'Worldwide']].map(([ic, w]) =>
+          k.col({ gap: '10px', padding: '16px', borderRadius: '12px', border: `1px solid ${t.line}`, flexGrow: 1 }, tile(ic, '#dbeafe', '#2563eb', 44), k.text(w, 15, { fontWeight: 600 })))),
+        k.col({ alignSelf: 'stretch' }, ...[['home', 'Home address'], ['mail', 'Email receipts'], ['lock', 'Privacy']].map(([ic, w]) =>
+          k.row({ height: '56px', gap: '12px', alignSelf: 'stretch' }, tile(ic, t.soft, t.text), k.text(w, 15)))),
+        ...[['calendar', 'Thursday, 18 March', '9:00 – 18:00'], ['home', 'Fort Mason Center', '2 Marina Blvd']].map(([ic, a, b]) =>
+          k.row({ gap: '12px' }, ringed(ic, 40, 10), k.col({ gap: '2px' }, k.text(a, 14, { fontWeight: 500 }), k.text(b, 13, { color: t.muted })))),
+        k.row({ padding: '3px', gap: '2px', borderRadius: '8px', backgroundColor: t.soft, alignSelf: 'flex-start' },
+          k.row({ width: '32px', height: '32px', justifyContent: 'center', borderRadius: '6px', backgroundColor: '#ffffff', boxShadow: '0 1px 2px rgba(0,0,0,0.15)' }, k.icon(grid, 16, t.text)),
+          k.row({ width: '32px', height: '32px', justifyContent: 'center', borderRadius: '6px' }, k.icon('menu', 16, t.muted))),
+        k.box({ position: 'relative', width: '560px', height: '260px', borderRadius: '12px', backgroundColor: '#e5efe0', flexShrink: 0 },
+          pin(180, 60, '#ea4335'), pin(300, 130, '#1e8e3e'), pin(240, 180, '#f29900'),
+          k.is('button', k.row({ position: 'absolute', right: '16px', bottom: '16px', width: '44px', height: '44px', justifyContent: 'center', borderRadius: '999px', backgroundColor: '#ffffff', boxShadow: '0 2px 6px rgba(0,0,0,0.3)' }, k.icon('arrowRight', 18, t.primary)))))),
+      k.is('button', k.row({ position: 'absolute', right: '32px', bottom: '32px', width: '56px', height: '56px', justifyContent: 'center', borderRadius: '999px', backgroundColor: t.primary, boxShadow: '0 6px 16px rgba(37,99,235,0.35)' }, k.icon('plus', 22, '#ffffff'))));
+  }),
+
+  // Fields with words before what's typed: a currency, "@", a web address's
+  // start (in its own grey cell, or not), a country's code with a chevron to
+  // pick it, and a label floating over what's typed. What's typed goes after
+  // them. Not fields: a terminal's "$" line, a balance in big numbers, a price
+  // on a button, a mention chip and a price in a table.
+  frame('fields with words before what’s typed', 1200, 900, light, (k) => {
+    const { t } = k;
+    const ring = { height: '40px', gap: '8px', paddingInline: '12px', border: `1px solid ${t.line}`, borderRadius: '8px', backgroundColor: t.field, alignSelf: 'stretch' };
+    const before = (lead: string, typed: string, o: { grey?: boolean, trail?: string, pick?: boolean } = {}) => k.row(ring,
+      k.text(lead, 14, { color: t.muted }), o.pick ? k.icon('chevronDown', 14) : '', k.text(typed, 14, o.grey ? { color: t.faint } : {}), k.box({ flexGrow: 1 }), o.trail ? k.text(o.trail, 14, { color: t.muted }) : '');
+    return k.row({ padding: '48px', gap: '64px', alignItems: 'flex-start' },
+      k.col({ gap: '20px', width: '420px', flexShrink: 0 },
+        k.text('Send a payment', 24, { fontWeight: 600 }),
+        k.labelled('Amount', k.is('field', before('$', '1,250.00', { trail: 'USD' }))),
+        k.labelled('Username', k.is('field', before('@', 'username', { grey: true }))),
+        k.labelled('Website', k.is('field', k.row({ ...ring, paddingInline: '0px', gap: '0px', overflow: 'hidden' },
+          k.row({ height: '38px', paddingInline: '12px', backgroundColor: t.soft, borderRight: `1px solid ${t.line}`, flexShrink: 0 }, k.text('https://', 14, { color: t.muted })),
+          k.text('acme.com', 14, { paddingLeft: '12px' })))),
+        k.labelled('Phone', k.is('field', before('🇬🇧 +44', '7700 900123', { pick: true }))),
+        k.labelled('Profile address', k.is('field', before('acme.com/', 'pratik'))),
+        k.is('field', k.col({ height: '52px', justifyContent: 'center', paddingInline: '12px', border: `1px solid ${t.line}`, borderRadius: '8px', backgroundColor: t.field, alignSelf: 'stretch' },
+          k.text('Card number', 12, { color: t.muted }), k.text('4242 4242 4242 4242', 15))),
+        k.is('button', k.primary('Send $1,250.00', { w: '420px' }))),
+      k.col({ gap: '24px', width: '520px', flexShrink: 0 },
+        k.col({ gap: '6px', padding: '20px', borderRadius: '12px', backgroundColor: t.soft, alignSelf: 'stretch' },
+          k.text('Balance', 13, { color: t.muted }),
+          k.row({ gap: '4px' }, k.text('$', 28, { fontWeight: 600 }), k.text('12,480.00', 28, { fontWeight: 600 }))),
+        k.col({ gap: '4px', padding: '16px', borderRadius: '8px', backgroundColor: '#0f172a', alignSelf: 'stretch' },
+          k.row({ gap: '8px' }, k.text('$', 13, { color: '#94a3b8', fontFamily: 'Menlo, monospace' }), k.text('npm install pmirror', 13, { color: '#e2e8f0', fontFamily: 'Menlo, monospace' }))),
+        k.row({ gap: '8px' }, k.text('Ask', 14), k.row({ height: '24px', paddingInline: '8px', gap: '2px', borderRadius: '999px', backgroundColor: '#dbeafe' }, k.text('@', 13, { color: '#1d4ed8' }), k.text('pratik', 13, { color: '#1d4ed8', fontWeight: 500 })), k.text('to review it', 14)),
+        k.col({ alignSelf: 'stretch' }, ...[['Seats', '€', '24.00'], ['Storage', '€', '8.00']].map(([a, c, v]) =>
+          k.row({ height: '44px', gap: '8px', borderBottom: `1px solid ${t.line}`, alignSelf: 'stretch' }, k.text(a, 14), k.box({ flexGrow: 1 }), k.text(c, 14, { color: t.muted }), k.text(v, 14)))),
+        k.is('button', k.row({ height: '40px', gap: '4px', paddingInline: '16px', justifyContent: 'center', borderRadius: '8px', backgroundColor: t.primary, alignSelf: 'flex-start' },
+          k.text('$', 14, { color: t.onPrimary, fontWeight: 500 }), k.text('24 / month', 14, { color: t.onPrimary, fontWeight: 500 })))));
+  }),
+  // Boxes to write a few lines in: under a label, with grey words or what's
+  // written, a count and a corner to drag, or grey words that ask with no
+  // label. Not: a stat tile, a quote, a tinted note, a card with a shadow, a
+  // dashed place to drop files and a command to copy, each under words too.
+  frame('boxes to write a few lines in, and boxes that aren’t', 1200, 900, light, (k) => {
+    const { t } = k;
+    const area = (h: number, ...kids: string[]) => k.col({ position: 'relative', height: `${h}px`, padding: '12px', border: `1px solid ${t.line}`, borderRadius: '8px', backgroundColor: t.field, alignSelf: 'stretch' }, ...kids);
+    const para = (words: string, style: object = {}) => k.text(words, 14, { whiteSpace: 'pre-wrap', width: '440px', ...style });
+    const grip = '<path d="M21 13l-8 8M21 5L5 21" />';
+    return k.row({ padding: '48px', gap: '64px', alignItems: 'flex-start' },
+      k.col({ gap: '20px', width: '480px', flexShrink: 0 },
+        k.text('Get in touch', 24, { fontWeight: 600 }),
+        k.labelled('Message', k.is('field', area(120, k.text('Tell us what you need…', 14, { color: t.faint })))),
+        k.labelled('Bio', k.is('field', area(104, para('Product designer in Lisbon. I draw maps and make tools for people who make things.'),
+          k.text('84 / 160', 12, { color: t.faint, position: 'absolute', right: '28px', bottom: '8px' }),
+          k.icon(grip, 10, t.faint, { position: 'absolute', right: '4px', bottom: '4px' })))),
+        k.is('field', area(88, k.text('Add a note for the courier', 14, { color: t.faint }))),
+        k.is('button', k.primary('Send message', { w: '480px' }))),
+      k.col({ gap: '20px', width: '480px', flexShrink: 0 },
+        k.col({ gap: '6px', height: '96px', padding: '16px', border: `1px solid ${t.line}`, borderRadius: '12px', alignSelf: 'stretch' },
+          k.text('Visitors', 14, { color: t.muted }), k.text('2,131', 26, { fontWeight: 600 })),
+        area(96, para('“The fastest way to see a design the way people will use it.”')),
+        k.labelled('Before you start', k.col({ height: '80px', padding: '12px', border: '1px solid #bfdbfe', borderRadius: '8px', backgroundColor: '#eff6ff', alignSelf: 'stretch' },
+          para('Have your order number ready. It’s in the email we sent you.', { color: '#1d4ed8' }))),
+        k.labelled('Shipping address', k.col({ height: '96px', padding: '12px', borderRadius: '8px', backgroundColor: t.field, boxShadow: '0 1px 3px rgba(0,0,0,0.15)', alignSelf: 'stretch' },
+          para('2200 Mission St, San Francisco, CA 94110'))),
+        k.labelled('Attachments', k.col({ height: '88px', padding: '12px', border: `1px dashed ${t.line}`, borderRadius: '8px', alignSelf: 'stretch' }, k.text('Drop files here', 14, { color: t.faint }))),
+        k.labelled('Install', k.col({ height: '72px', padding: '12px', border: `1px solid ${t.line}`, borderRadius: '8px', backgroundColor: t.soft, alignSelf: 'stretch' },
+          k.text('npm install pmirror', 13, { fontFamily: 'Menlo, monospace' })))));
+  }),
+
+  // A settings page in view mode: a value in a grey box under each label (a
+  // time, an empty state, a region, a date, an address, a link), beside real
+  // fields with a placeholder or a typed name. A label alone doesn't make a field.
+  frame('values in boxes under their labels, beside real fields', 1200, 1000, light, (k) => {
+    const { t } = k;
+    const shown = (words: string, o: { icon?: string, fill?: string, ring?: boolean, color?: string, h?: number } = {}) => k.row({ height: `${o.h ?? 40}px`, gap: '8px', paddingInline: '12px', borderRadius: '8px', backgroundColor: o.fill ?? '#f9fafb', ...(o.ring === false ? {} : { border: `1px solid ${t.line}` }), alignSelf: 'stretch' },
+      o.icon ? k.icon(o.icon, 16, t.faint) : '', k.text(words, 14, { color: o.color ?? t.muted }));
+    const clock = '<circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" />';
+    return k.row({ padding: '48px', gap: '48px', alignItems: 'flex-start' },
+      k.col({ gap: '16px', width: '480px', flexShrink: 0 },
+        k.text('Workspace', 22, { fontWeight: 700 }),
+        k.labelled('Workspace name', k.is('field', k.input({ placeholder: 'Acme Inc.' }))),
+        k.labelled('Owner', k.is('field', k.input({ value: 'Ana Martins' }))),
+        k.labelled('Owner email', k.is('email', k.input({ placeholder: 'you@company.com' }))),
+        k.labelled('Recent activity', shown('No notifications yet', { icon: 'bell', h: 44, color: t.faint })),
+        k.labelled('Inbox', shown('Nothing here yet', { icon: 'info', fill: '#ffffff', color: t.faint })),
+        k.is('button', k.primary('Save changes', { w: '480px' }))),
+      k.col({ gap: '16px', width: '480px', flexShrink: 0 },
+        k.text('Details', 22, { fontWeight: 700 }),
+        k.labelled('Last change', shown('Updated 3 hours ago', { icon: clock })),
+        k.labelled('Sync', shown('Last saved 2 min ago', { icon: clock, fill: '#f3f4f6', ring: false })),
+        k.labelled('Region', shown('eu-central-1 (Frankfurt)', { icon: 'globe' })),
+        k.labelled('Created', shown('14 Oct 2026', { icon: 'calendar' })),
+        k.labelled('Billing email', shown('billing@northwind.co', { icon: 'mail' })),
+        k.labelled('Dashboard', shown('https://dashboard.example.com/acct_1Nf8…', { fill: '#f6f8fa', ring: false }))));
+  }),
+
+  // A tag's drawing (a corner with a hole) in a code field isn't a magnifier:
+  // the field is for a code, not a search. The search beside it has one.
+  frame('codes with a tag, and a search', 1200, 600, light, (k) => {
+    const { t } = k;
+    const tag = '<path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z" /><circle cx="7.5" cy="7.5" r=".5" />';
+    return k.col({ padding: '48px', gap: '16px', width: '440px' },
+      k.text('Checkout', 22, { fontWeight: 700 }),
+      k.labelled('Discount code', k.is('field', k.input({ lead: tag, placeholder: 'Enter code' }))),
+      k.labelled('Gift card', k.is('field', k.row({ height: '46px', gap: '8px', paddingInline: '12px', borderRadius: '8px', border: `1px solid ${t.line}`, backgroundColor: t.field, alignSelf: 'stretch' },
+        k.icon(tag, 16), k.text('Enter your code', 14, { color: t.faint }), k.box({ flexGrow: 1 }), k.text('Apply', 14, { color: t.primary, fontWeight: 600 })))),
+      k.is('search', k.input({ lead: 'search', placeholder: 'Find a product' })),
+      k.is('button', k.primary('Pay $48.00', { w: '440px' })));
+  }),
 ];

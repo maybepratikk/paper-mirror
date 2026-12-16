@@ -359,6 +359,27 @@ a { color: inherit; text-underline-offset: 3px; }
 .frame-button[aria-expanded="true"] { background: #ffffff1a; }
 .frame-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .frame-chevron { flex: none; opacity: 0.6; }
+/* A prototype on its way: the send button's working mark and words in place
+   of the name, all of them (the button flows to their width, see app.js).
+   Clipped like the send button, while it flows and the old parts lift away;
+   clip keeps its size as it was. Cancel as on the send button, where it can
+   cancel: it shares the words' cell, so pointing at it changes no width. */
+.frame-button { position: relative; overflow: clip; }
+.frame-button .send-ghost { position: absolute; display: block; margin: 0; pointer-events: none; }
+.frame-button .working-icon, .frame-button .send-words { display: none; }
+.frame-button[data-working] { gap: 6px; max-width: none; padding: 0 10px 0 8px; cursor: default; }
+.frame-button[data-working] .frame-name, .frame-button[data-working] .frame-chevron { display: none; }
+.frame-button[data-working] .working-icon { display: block; flex: none; }
+.frame-button[data-working] .send-words { display: grid; flex: none; white-space: nowrap; }
+.frame-button[data-working]:not([data-cancels]):active { scale: none; }
+@media (hover: hover) and (pointer: fine) { .frame-button[data-working]:not([data-cancels]):hover { background: transparent; } }
+.frame-button[data-cancels] { cursor: pointer; }
+.frame-button[data-cancels]:focus-visible .progress-label { opacity: 0; }
+.frame-button[data-cancels]:focus-visible .send-cancel { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .frame-button[data-cancels]:hover .progress-label { opacity: 0; }
+  .frame-button[data-cancels]:hover .send-cancel { opacity: 1; }
+}
 .frame-menu { display: grid; gap: 2px; width: min(240px, calc(100vw - 24px)); max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; }
 /* Screen width: four rows, each a width. */
 .width-menu { width: min(230px, calc(100vw - 24px)); }

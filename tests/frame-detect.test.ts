@@ -88,6 +88,92 @@ describe.skipIf(!hasBrowser)('which layers are text fields and buttons', () => {
     expect(browser.errors).toEqual([]);
   }, 60000);
 
+  it('keeps a control named switched off as drawn, though its name says button', async () => {
+    const f = frames().find((x) => x.title === 'switched off, named or not')!;
+    const off = Object.keys(f.names).filter((id) => /disabled/i.test(f.names[id]));
+    await browser.show(f.html, f.width);
+    const { found, skipped } = await browser.run(detectIn, f.names, off);
+    expect(off).toHaveLength(2);
+    expect(skipped).toContainEqual([off.find((id) => f.names[id] === 'Button/Disabled'), 'button', 'off']);
+    for (const id of off) {
+      expect(found.map(([at]) => at)).not.toContain(id);
+      // The field is also faded; the button is drawn like any other.
+      expect(skipped).toContainEqual([id, expect.any(String), expect.stringMatching(/^(off|faded)$/)]);
+    }
+  }, 60000);
+
+  it('finds a button with just an icon by where it is', async () => {
+    const f = frames().find((x) => x.title.startsWith('buttons with just an icon'))!;
+    await browser.show(f.html, f.width);
+    const { found, words } = await browser.run(detectIn, null, Object.keys(f.want));
+    const why = Object.fromEntries(found.filter(([, kind]) => kind === 'button').map(([id, , reason]) => [id, reason]));
+    const icons = Object.keys(f.want).filter((id) => f.want[id] === 'button' && words[id] === 'div'); // no words in it
+    expect(icons.map((id) => why[id]).sort()).toEqual(['after a field', 'back', 'beside a button', 'floating', 'floating', 'one of a toolbar', 'one of a toolbar', 'one of a toolbar']);
+  }, 60000);
+
+  it('types after the words before what’s typed ("$", "https://"), and under a floating label', async () => {
+    const f = frames().find((x) => x.title.startsWith('fields with words before'))!;
+    await browser.show(f.html, f.width);
+    const seen = await browser.run(() => new Promise<any>((done) => {
+      addEventListener('message', ({ data }) => {
+        if (!data?.mirrorDetected) return;
+        const { fields } = data.mirrorDetected;
+        postMessage({ mirrorComments: { on: false, pins: [], links: [], fields: fields.map((field: any) => ({ ...field, value: '' })) } }, '*');
+        setTimeout(() => {
+          const typing = fields.map(({ layer }: any) => {
+            const F = document.getElementById(layer)!, T = F.querySelector<HTMLElement>('[data-mirror-field]')!;
+            return { layer, typed: T.id, ph: T.dataset.ph, left: F.textContent };
+          });
+          const amount = document.querySelector<HTMLElement>('[data-ph="1,250.00"]')!;
+          amount.focus();
+          document.execCommand('insertText', false, '80');
+          done({ typing, amount: amount.closest('[data-mirror-box]')!.textContent });
+        }, 50);
+      });
+      postMessage({ mirrorDetect: { names: null } }, '*');
+    }));
+    const fields = Object.keys(f.want).filter((id) => f.want[id] === 'field');
+    expect(seen.typing.map((x: any) => x.layer).sort()).toEqual(fields.sort());
+    const said = Object.fromEntries(seen.typing.map((x: any) => [x.ph, x.left]));
+    expect(said).toEqual({ '1,250.00': '$USD', username: '@', 'acme.com': 'https://', '7700 900123': '🇬🇧 +44', pratik: 'acme.com/', '4242 4242 4242 4242': 'Card number' });
+    for (const x of seen.typing) expect(f.texts[x.typed]).toBe(x.ph); // the value's own text layer
+    expect(seen.amount).toBe('$80USD');
+    expect(browser.errors).toEqual([]);
+  }, 60000);
+
+  it('takes lines in a box to write a few lines in: Enter starts one, and long words wrap inside the box', async () => {
+    const f = frames().find((x) => x.title.startsWith('boxes to write a few lines in'))!;
+    await browser.show(f.html, f.width);
+    const fields = await browser.run(() => new Promise<any>((done) => {
+      addEventListener('message', ({ data }) => {
+        if (data?.mirrorField) (window as any).said = data.mirrorField;
+        if (!data?.mirrorDetected || (window as any).asked) return;
+        (window as any).asked = true;
+        const { fields } = data.mirrorDetected;
+        postMessage({ mirrorComments: { on: false, pins: [], links: [], fields: fields.map((field: any) => ({ ...field, value: '' })) } }, '*');
+        setTimeout(() => {
+          document.querySelector<HTMLElement>('[data-ph="Tell us what you need…"]')!.focus();
+          done(fields);
+        }, 50);
+      });
+      postMessage({ mirrorDetect: { names: null } }, '*');
+    }));
+    expect(fields.map((x: any) => x.input)).toEqual(['textarea', 'textarea', 'textarea']);
+    expect(fields.map((x: any) => x.layer).sort()).toEqual(Object.keys(f.want).filter((id) => f.want[id] === 'field').sort());
+    await browser.type('Hi,');
+    await browser.press('Enter');
+    await browser.type('could you deliver the order to the side door on Thursday, after five in the evening?');
+    const seen = await browser.run(() => new Promise<any>((done) => setTimeout(() => {
+      const T = document.activeElement as HTMLElement, F = T.closest('[data-mirror-box]')!, a = F.getBoundingClientRect(), b = T.getBoundingClientRect();
+      done({ value: (window as any).said?.value, text: T.textContent, lines: Math.round(b.height / parseFloat(getComputedStyle(T).lineHeight)), inside: b.left >= a.left && b.right <= a.right && b.bottom <= a.bottom, gone: location.hash });
+    }, 50)));
+    expect(seen.text).toBe('Hi,\ncould you deliver the order to the side door on Thursday, after five in the evening?');
+    expect(seen.value).toBe(seen.text);
+    expect(seen.lines).toBeGreaterThanOrEqual(3); // its first line, and the long one wrapped
+    expect(seen.inside).toBe(true);
+    expect(browser.errors).toEqual([]);
+  }, 60000);
+
   for (const [set, list] of sets) for (const withNames of [false, true]) {
     it(`never takes a tag, chip or anything else for one (${set} frames, ${withNames ? 'with' : 'without'} Paper's names)`, async () => {
       const s = await score(browser, list(), withNames);

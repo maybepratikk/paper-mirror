@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import { MAC_UNINSTALL, WINDOWS_UNINSTALL } from './commands.mjs';
 
 export const LABEL = 'app.papermirror.helper';
-const TASK_NAME = 'Paper Mirror';
+export const TASK_NAME = 'Paper Mirror';
 export const UPDATE_EXIT_CODE = 75;
 // The installed helper's answer to `bridge.mjs keep <package>` when that package
 // from npm isn't newer.

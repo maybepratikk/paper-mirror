@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sendStage } from '../web/src/send-stage.js';
+import { sendStage, withAutopilot } from '../web/src/send-stage.js';
 
 const sent = (deliveredAt: number | null = null) => ({ state: 'sent', deliveredAt });
 
@@ -13,9 +13,18 @@ describe('the Send button', () => {
     expect(sendStage({ comments: [sent(), sent(5)] })).toBe('working');
   });
 
-  it('counts Autopilot at work, or an agent waiting for them, as picked up', () => {
-    expect(sendStage({ comments: [sent()], autopilotRunning: true })).toBe('working');
+  it('counts an agent waiting for them as picked up', () => {
     expect(sendStage({ comments: [sent()], agentWaiting: true })).toBe('working');
+  });
+
+  it('says waiting while Autopilot works on another file’s comments: it will never take these', () => {
+    expect(sendStage({ comments: [sent()], autopilotRunning: true })).toBe('waiting');
+  });
+
+  it('knows which comments of this file Autopilot has, for its Cancel', () => {
+    const autopilot = { state: 'sent', deliveredAt: 5, deliveredTo: 'autopilot' };
+    expect(withAutopilot([sent(), autopilot])).toBe(true);
+    expect(withAutopilot([sent(), { ...autopilot, deliveredTo: 'agent-mine-1' }, { ...autopilot, state: 'resolved' }])).toBe(false);
   });
 
   it('goes away when nothing is out', () => {

@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { download, downloadNpmHelper, downloadSiteHelper, extractFromTar, isNewer } from '../bridge/update.mjs';
 
@@ -34,7 +36,9 @@ function npmPackage(code: string) {
   mkdirSync(join(dir, 'package'));
   writeFileSync(join(dir, 'package', 'package.json'), '{"name":"pmirror"}');
   writeFileSync(join(dir, 'package', 'bridge.mjs'), code);
-  execFileSync('tar', ['-czf', join(dir, 'pmirror.tgz'), '-C', dir, 'package']);
+  // Paths in its folder: some tars read one with a drive letter (C:\…) as
+  // another computer's.
+  execFileSync('tar', ['-czf', 'pmirror.tgz', 'package'], { cwd: dir });
   return readFileSync(join(dir, 'pmirror.tgz'));
 }
 
@@ -99,4 +103,65 @@ describe('downloading a new helper', () => {
     expect(isNewer('0.7.4', '0.7.4')).toBe(false);
     expect(isNewer('0.7.4', 'dev')).toBe(false);
   });
+});
+
+describe('a helper that can’t put its update in place', () => {
+  it('says so, keeps running as it is, and goes on checking', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pm-self-update-'));
+    mkdirSync(join(dir, 'home'));
+    // The helper, run from this file. Another program holds it, so it can't be
+    // replaced, and it listens where it can (not on the port of a helper
+    // that may be running on this computer).
+    const entry = join(dir, 'bridge.mjs');
+    writeFileSync(entry, [
+      "import fs from 'node:fs';",
+      "import net from 'node:net';",
+      "import { resolve } from 'node:path';",
+      "import { syncBuiltinESMExports } from 'node:module';",
+      'const me = resolve(process.argv[1]);',
+      'const rename = fs.renameSync;',
+      "fs.renameSync = function (from, to) { if (resolve(String(to)) === me) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); return rename.apply(this, arguments); };",
+      'syncBuiltinESMExports();',
+      'const listen = net.Server.prototype.listen;',
+      'net.Server.prototype.listen = function (port, ...rest) { return listen.call(this, port === 47831 ? 0 : port, ...rest); };',
+      `await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../bridge/cli.mjs')).href)});`,
+    ].join('\n'));
+    const before = readFileSync(entry, 'utf8');
+    // The site, with a newer helper.
+    let asked = 0;
+    const site = createServer((req, res) => {
+      if (req.url !== '/bridge.mjs') { res.writeHead(404).end(); return; }
+      asked++;
+      res.end(helper);
+    });
+    await new Promise<void>((done) => site.listen(0, '127.0.0.1', done));
+    const { port } = site.address() as { port: number };
+    const paper = join(dir, 'paper.mjs');
+    writeFileSync(paper, 'process.exit(1);\n');
+    const home = join(dir, 'home');
+    const child = spawn(process.execPath, [entry, '--background', '--no-open', '--site', `http://127.0.0.1:${port}`], {
+      env: { ...process.env, HOME: home, USERPROFILE: home, PAPER_MIRROR_HOME: home, PAPER_MIRROR_UPDATE_CHECK_MS: '300', PAPER_MIRROR_PAPER_CLI: paper },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let said = '';
+    child.stdout.on('data', (data) => { said += data; });
+    child.stderr.on('data', (data) => { said += data; });
+    try {
+      // A check, the download, then checks after it.
+      for (const end = Date.now() + 20_000; asked < 5 && child.exitCode === null && Date.now() < end;) await new Promise((done) => setTimeout(done, 100));
+      expect(said).toContain('Couldn’t put the new helper in place (EBUSY). Keeping this one.');
+      expect(said).not.toContain('Restarting to update.');
+      expect(child.exitCode).toBe(null);
+      expect(asked).toBeGreaterThanOrEqual(5);
+      expect(readFileSync(entry, 'utf8')).toBe(before);
+      expect(existsSync(entry + '.part')).toBe(false);
+      // Not tried again by itself for an hour: the toolbar offers it.
+      expect(said.match(/Couldn’t put the new helper in place/g)).toHaveLength(1);
+      expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).updateAttempt).toBeTruthy();
+    } finally {
+      if (child.exitCode === null) { child.kill('SIGTERM'); await once(child, 'exit'); }
+      site.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

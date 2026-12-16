@@ -48,12 +48,20 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 ## Good to know before you install
 
 - **You need Paper Desktop.** Paper in a browser tab doesn't work yet.
-- **It's a preview, not a prototype.** Buttons and inputs look right, but using them does nothing.
+- **Fields and buttons work, but it isn't your app.** You can type in a frame's text fields and press its buttons. A button only leads to another frame once your agent has linked them (**Make a prototype**), and nothing you type leaves the tab.
 - **Paper limits how often it can be read:** 100 calls a week on its free plan. Paper Mirror starts in **Saver**, which spends as few as it can. **Live**, which follows every change, is best on Paper Pro.
 - **Comments can send design content off your computer.** The preview never does. But when you send comments, your AI agent sends what it reads to its own provider, as it does whenever you use it.
-- **Comments and Autopilot are new.** They're tested with Claude Code on a Mac. Codex's own MCP client has been tested too: it lists, picks up, waits for and resolves comments. Cursor and agents on Windows can connect, but we haven't run them start to finish yet.
+- **Comments and Autopilot are new.** They're tested with Claude Code on a Mac. Codex's own MCP client has been tested too: it lists, picks up, waits for and resolves comments, and Autopilot has run Codex start to finish against a stand-in for Paper. Gemini CLI, Cursor and agents on Windows can connect, but we haven't run them start to finish yet.
 
 ## What's new
+
+**0.8.0 · 16 December 2026**
+
+- **Connect your agent once, and Send runs it with no app open.** Claude Code, Codex or Gemini CLI, in the background, on your own plan. Signed out, the same click opens its sign-in.
+- **Prototypes.** Select a flow's screens in Paper, choose **Make a prototype** in the frame menu, and click through them in the mirror. Your agent links them; your design doesn't change.
+- **Fields and buttons work in every frame,** with no agent: type in the fields, show a password, press the buttons.
+- **Autopilot works only on what you send it,** and Cancel is per Paper file.
+- **Frames with shaders load faster,** and saves on Windows are no longer lost.
 
 **0.7.7 · 15 December 2026**
 
@@ -67,15 +75,6 @@ You only do this once. The helper starts by itself whenever you log in and keeps
 - **Frames show again with the latest Paper.** Paper changed how it hands a frame over, and the mirror said it "can't read this frame yet". It now asks Paper in whatever words Paper accepts, so it keeps working as Paper updates itself.
 - **Connecting Codex no longer breaks its settings,** however Paper Mirror is already written in Codex's `config.toml`.
 
-**0.7.5 · 8 December 2026**
-
-- **See what your agent changed.** A done comment turns into a green pin. Click it to read the change, like "Title 32 → 40px", and press <kbd>⌘</kbd> <kbd>Z</kbd> to put it back.
-- **Waiting for agent, and Cancel.** Send says whether an agent has your comments yet, and you can take them back.
-- **Comment on the right layer.** The outline shows the layer's name from Paper, <kbd>↑</kbd> picks the layer around it, and <kbd>⇧</kbd>-click adds more layers to one comment.
-- **When your agent can't do a comment,** it comes back to you with the reason on it.
-- **The agent knows how you saw the frame,** like how wide your window was, so "this wraps badly" makes sense to it.
-- **Updates only go forward,** and a deleted layer's comments keep their pins.
-
 Installed helpers update themselves. [Everything in this version, and the ones before](CHANGELOG.md)
 
 ## Features
@@ -85,12 +84,12 @@ Installed helpers update themselves. [Everything in this version, and the ones b
 <td width="50%" valign="top">
 <img src="docs/images/features/comments.png" alt="A comment, Make this bigger, being written on a headline in the browser, next to the same frame in Paper">
 <h3>Comments for your agent</h3>
-<p>Press <kbd>C</kbd>, click a layer and write. <b>Send to agent</b> hands your comments to Claude Code, Codex, Cursor or any MCP agent, and it makes the changes in Paper. Each comment carries the exact Paper layer it's on.</p>
+<p>Press <kbd>C</kbd>, click a layer and write. <b>Send to agent</b> hands your comments to Claude Code, Codex, Gemini CLI, Cursor or any MCP agent, and it makes the changes in Paper. Each comment carries the exact Paper layer it's on.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/features/autopilot.png" alt="The Agents menu with Autopilot turned on, and a button that says Send 2 to Autopilot">
 <h3>Autopilot</h3>
-<p>Turn it on once, and Send runs your own Claude Code in the background, with no chat or terminal open. It's off until you turn it on, and uses your Claude plan only when you send.</p>
+<p>Connect your agent once, and Send runs it in the background: Claude Code, Codex or Gemini CLI, with no chat or terminal open. It's off until you connect one, and uses your own plan with that agent only when you send.</p>
 </td>
 </tr>
 <tr>
@@ -150,13 +149,13 @@ The toolbar floats in the corner of the mirror. Drag it anywhere.
 | Control | What it does |
 |---|---|
 | **Gear** | Settings: **Show what changed**, on unless you switch it off |
-| **Plug** | Your agents: who's connected, connecting one, and **Autopilot**. The green dot means an agent is connected or Autopilot is on. |
+| **Plug** | Your agents: who's connected, and connecting one, which Send then runs in the background (**Autopilot**). The green dot means an agent is connected or Autopilot is on. |
 | **Speech bubble** | Turns commenting on and off |
 | **Screen width** | Shows the preview at a **Phone**, **Tablet** or **Desktop** width, or fills the **Window**. Drag the edges of a narrowed preview to any width; double-click one to fill the window again. |
 | **Arrows** | Shows the frame at its design width, or fits it back to the window. Hidden when that's the same. |
 | **Leaf or bolt** | Switches between **Saver** (leaf) and **Live** (bolt), and refreshes |
 | **Pause / Resume** | Stops reading Paper and keeps the preview on screen |
-| **Frame menu** | Appears when several frames are selected in Paper, to switch between them |
+| **Frame menu** | Appears when several frames are selected in Paper, to switch between them, or to **Make a prototype** of them. Until it's made, it says **Waiting for agent**, then **Iterating**, in place of the frame's name. Click it while it waits to cancel. |
 | **ⓘ** | Appears when the frame, or part of it, won't adapt to the window, with a tip on how to fix it in Paper |
 | **Download icon** | Appears when an update is waiting. Click it to update; it fills up as the update downloads. |
 | **Send to agent** | Appears when you have draft comments: hands them all to your agent. Shows **Waiting for agent** until an agent picks them up, then **Iterating** until it resolves them. Click it while it waits, or while Autopilot works, to cancel: the comments come back as drafts. |
@@ -184,18 +183,24 @@ Comment on the preview, press Send, and your own agent makes the changes in Pape
 
 The agent isn't guessing from a screenshot. Each comment carries the exact Paper layers it's on, their names, HTML and text, and where you clicked.
 
-**Who does the work?** Click the plug in the toolbar and choose:
+**Who does the work?** Click the plug in the toolbar and **Connect** your agent:
 
-| | Autopilot | Your own agent |
+| | Autopilot | Your own agent, open |
 |---|---|---|
-| What happens on Send | Paper Mirror runs Claude Code in the background. No chat or terminal open. | The agent you have open picks the comments up |
-| Works with | Claude Code | Claude Code, Codex, Cursor, or any agent that supports MCP |
-| Set up | **Turn on** (needs Claude Code 2.0.31 or newer, signed in, and Paper Desktop open) | **Connect**, then restart the agent and ask it to wait for your comments. It also needs [Paper's MCP server](https://paper.design/docs/mcp). |
-| Can use | Paper and your comments. No commands, files or web of its own. ([exact limits](docs/security.md#what-autopilot-can-and-cant-do)) | Whatever you allow it |
+| What happens on Send | Paper Mirror runs the agent you connected in the background. No chat or terminal open. | The agent you have open picks the comments up |
+| Works with | Claude Code, Codex, Gemini CLI | Claude Code, Codex, Gemini CLI, Cursor, or any agent that supports MCP |
+| Set up | **Connect** it, with Paper Desktop open. Signed out of Claude Code or Codex, the same click opens its sign-in. Claude Code needs 2.0.31 or newer. | **Connect**, then restart the agent and ask it to wait for your comments. It also needs [Paper's MCP server](https://paper.design/docs/mcp). |
+| Can use | Paper and your comments, and as little else as each agent can be limited to. ([exact limits](docs/security.md#what-autopilot-can-and-cant-do)) | Whatever you allow it |
 
-If an agent is already waiting, it gets the comments. Otherwise Autopilot does, if it's on. Both use your own plan with that agent; Paper Mirror has no account of its own.
+One agent runs in the background at a time: connecting another switches to it, and **Disconnect** turns it off. Connect also adds Paper Mirror to that agent's settings, so it works when you have it open too. If an agent is already waiting, it gets the comments; otherwise the one you connected runs. Both use your own plan with that agent; Paper Mirror has no account of its own.
 
 Comments stay on your computer until you've read what the agent did, or you delete them. [More about comments](docs/getting-started.md#comments-for-your-agent).
+
+### Prototypes
+
+Select the screens of a flow in Paper (Shift-click), open the frame menu and choose **Make a prototype**. Your agent decides what each screen's main button, back arrow and text fields do, and links them. It doesn't change your design. Then click through it in the mirror: a button goes to the next screen, a sheet or menu opens over the one under it, and back goes back. [More about prototypes](docs/getting-started.md#prototypes).
+
+Frames work a little like web pages too, with no agent and no Paper call: the mirror finds their text fields and buttons by itself. Fields take typing, the eye in a password field shows it, and buttons react to your pointer and press in.
 
 **Saver or Live?**
 
@@ -254,7 +259,7 @@ Paper only shares designs with programs running on your own computer, and it blo
 - **The mirror keeps your designs on your computer.** Paper → helper → your browser tab. If you send comments to an AI agent, that agent reads the design through Paper and sends what it reads to its own provider, as it does whenever you use it.
 - **Paper is read only while you can see a mirror tab.** When it's closed, paused or behind another tab, nothing is read, even with the helper running.
 - **The helper only listens to your computer** (`127.0.0.1`) and refuses every other website.
-- **Autopilot is off until you turn it on.** It can change the open Paper file without asking first, and has no commands, files or web of its own. [Exactly what it can and can't do](docs/security.md#what-autopilot-can-and-cant-do).
+- **Autopilot is off until you connect an agent.** It can change the open Paper file without asking first, and gets as few of the agent's own tools as that agent allows. [Exactly what each can and can't do](docs/security.md#what-autopilot-can-and-cant-do).
 - **Comments are the one thing it keeps.** Each is saved in the helper's folder with the HTML and text of the layer it's on, until it's resolved or you delete it. Frames themselves are never stored.
 - **Paper's export is never run as code.** It's rebuilt from an allow-list of static HTML and SVG and shown in a sandboxed frame.
 - **No telemetry, tracking, cookies or accounts.** The preview only fetches web fonts from [Bunny Fonts](https://fonts.bunny.net) and images from Paper's own servers. [Everything it contacts](docs/privacy.md#services-it-contacts).
@@ -315,7 +320,8 @@ Paper Mirror is new. Here's what has been tested so far:
 | Chrome, Firefox and Safari | ✅ Tested (comments: Chrome only so far) |
 | Comments and Autopilot with Claude Code on macOS | ✅ Tested |
 | Comments with Codex's MCP client on macOS (connect, list, pick up, wait, resolve) | ✅ Tested |
-| Comments with Cursor, and anything with agents on Windows | Not tested yet. [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) |
+| Autopilot with Codex on macOS, against a stand-in for Paper | ✅ Tested |
+| Autopilot with Gemini CLI, comments with Cursor, and anything with agents on Windows | Not tested yet. [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) |
 
 Tried it on another setup? A [setup report](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml) helps.
 

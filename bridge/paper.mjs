@@ -30,7 +30,10 @@ class StdioTransport {
 
   start() {
     this.close();
-    const child = spawn(this.command, ['mcp'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+    // PAPER_MIRROR_PAPER_CLI may name a Node.js script (a stand-in for the
+    // relay): it's run with this Node.js, since Windows can't run it by itself.
+    const [command, args] = /\.[cm]?js$/i.test(this.command) ? [process.execPath, [this.command, 'mcp']] : [this.command, ['mcp']];
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     this.child = child;
     let buffer = '';
     child.stdout.setEncoding('utf8');
@@ -81,7 +84,7 @@ class StdioTransport {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(message.id);
-        reject(new Error('Paper API unavailable'));
+        reject(new PaperTimeout());
       }, TIMEOUT);
       timer.unref?.();
       this.pending.set(message.id, {
@@ -94,7 +97,7 @@ class StdioTransport {
 // Layers the preview can't draw are shown as Paper's pictures of them. Each costs
 // a counted call, so there's a cap per frame, and they're reused until that
 // layer's JSX changes. One Paper couldn't give isn't asked for again for a while.
-const MAX_LAYER_SHOTS = 4;
+export const MAX_LAYER_SHOTS = 4;
 const SHOT_CACHE = 64;
 const SHOT_RETRY = 5 * 60_000;
 
@@ -109,6 +112,14 @@ const FREE_TOOLS = new Set(['get_basic_info', 'finish_working_on_nodes']);
 export class LimitError extends Error {}
 // Paper is running but has no design file open.
 export class ClosedError extends Error {}
+// Paper didn't answer a request in time. To the mirror, Paper is unavailable,
+// as when the relay quits; `seconds` says how long it waited.
+export class PaperTimeout extends Error {
+  constructor() {
+    super('Paper API unavailable');
+    this.seconds = TIMEOUT / 1000;
+  }
+}
 // Paper answered with an error it explains (no edit access, file closed, ...).
 export class PaperError extends Error {}
 // Paper doesn't take the request in this form any more: an update changed the tool.

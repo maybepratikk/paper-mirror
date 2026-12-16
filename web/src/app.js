@@ -7,12 +7,12 @@ import { previewWidth, setPreviewWidth, shownWidth, startPreviewWidth } from './
 import { bindWidthHandles } from './width-handles.js';
 import { corners, fleshMorph } from './morph.js';
 import { gzipBase64, randomId } from './relay-codec.js';
-import { sendStage } from './send-stage.js';
+import { sendStage, withAutopilot } from './send-stage.js';
 import { frameName, tabTitle } from './tab-title.js';
 import { helperSeen, pickLead, rememberHelper, setupLead } from './helper-seen.js';
 import { changeToUndo } from './undo-pick.js';
 import { wordsRoom } from './box-room.js';
-import { hasShaders, shaderRuntime, withRuntime } from './frame-runtime.js';
+import { dropAsk, giveShaders, hasShaders, shaderCode, withRuntime } from './frame-runtime.js';
 import { MAC_UNINSTALL, NPM_UNINSTALL, WINDOWS_UNINSTALL, startCommand } from '../../bridge/commands.mjs';
 
 const PORT = 47831;
@@ -82,7 +82,6 @@ const FIRST = 1000; // …or this, with nothing on screen yet
 const STUCK = 6000; // as long as it gets to draw anything at all
 const ANSWER = 3000; // an edit shows within a second, or something's wrong
 let rules; // of the preview on screen
-let shading = false; // it has the shaders' script
 let loading = null; // the one that will take over: { view, page, node, heard, drawn, late, overflowing }
 let updateSeq = 0;
 let updateTimer;
@@ -97,9 +96,9 @@ function showFrame({ top = false, next = null } = {}) {
   stopLoading();
   // A prototype's next screen comes in a preview of its own, to move between them.
   if (next || rules !== rulesOf(html)) { loadFrame(next); return; }
-  const message = { seq: ++updateSeq, page: html, fit: fitted, scroll: toTop ? [0, 0] : null };
-  const send = (runtime) => { if (message.seq === updateSeq) frame.contentWindow?.postMessage({ mirrorUpdate: { ...message, runtime } }, '*'); };
-  if (hasShaders(html) && !shading) void shaderRuntime().then((loaded) => send(loaded?.code)); else send();
+  // The shaders' script, on its way before a preview without it asks.
+  if (hasShaders(html)) void shaderCode();
+  frame.contentWindow?.postMessage({ mirrorUpdate: { seq: ++updateSeq, page: html, fit: fitted, scroll: toTop ? [0, 0] : null } }, '*');
   updateTimer ??= setTimeout(loadFrame, ANSWER);
 }
 function answered(seq, worked) {
@@ -107,7 +106,6 @@ function answered(seq, worked) {
   updateTimer = seq === updateSeq ? undefined : setTimeout(loadFrame, ANSWER);
   if (seq !== updateSeq) return;
   if (!worked) { loadFrame(); return; }
-  shading ||= hasShaders(html);
   if (toTop) syncComments(); // another frame's pins
   toTop = false;
   if (shownFitted !== fitted) { shownFitted = fitted; renderFit(); }
@@ -122,13 +120,18 @@ function loadFrame(next = null) {
   for (const name of ['srcdoc', 'class', 'style']) view.removeAttribute(name);
   const page = html;
   loading = { view, page, id: frameId, heard: false, drawn: false, late: false, overflowing: false, next };
-  void withRuntime(framePage(page, next)).then((ready) => {
+  // A helper of another version's preview has the shaders' script in its page.
+  // It's shown without it if it isn't here soon, and loaded again once it is,
+  // unless there's another frame or an edit by then.
+  const id = frameId;
+  const current = () => frameId === id && html === page;
+  void withRuntime(framePage(page, next), () => loadFrame(next), current).then((ready) => {
     if (loading?.view !== view) return;
     view.srcdoc = ready;
     viewFrames.set(view, frameId);
     view.addEventListener('load', () => {
       syncComments(view);
-      if (detecting) view.contentWindow?.postMessage({ mirrorDetect: { names: layerNames?.frame === frameId ? layerNames.names : null } }, '*');
+      view.contentWindow?.postMessage({ mirrorDetect: { names: layerNames?.frame === frameId ? layerNames.names : null } }, '*');
       // Its messages can come in after this (Safari). None: it won't say when it's ready.
       setTimeout(() => { if (!loading?.heard) takeOver(view); }, 150);
     });
@@ -154,7 +157,6 @@ function takeOver(view) {
   // This page runs only the scripts it knows: with a helper of another version,
   // the preview is just the frame, says nothing, and can't take edits in.
   rules = heard ? rulesOf(page) : undefined;
-  shading = hasShaders(page);
   toTop = false;
   shownFitted = fitted;
   const focused = document.activeElement === frame;
@@ -685,9 +687,12 @@ const frameMenu = $('#frame-menu');
 const frameOptions = $('#frame-options');
 const CHECK = '<svg class="check-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 const frameLabel = (frame) => frameName(frame.name);
+let frameState = null; // 'waiting' or 'working' while a prototype is on its way
 
 function renderFrames(picked) {
-  const show = frames.length > 1;
+  // While a prototype is on its way it stays, saying how it's going, even if
+  // fewer frames are selected in Paper meanwhile (see renderFrameProgress).
+  const show = frames.length > 1 || Boolean(frameState);
   picker.hidden = !show;
   if (!show) { setFrameMenu(false); return; }
   // The frame on screen (or one just picked, there in a moment), as the tab
@@ -695,8 +700,8 @@ function renderFrames(picked) {
   // named as it is, with none of them checked.
   const on = picked ?? target?.nodeId;
   const current = frames.find((frame) => frame.nodeId === on) ?? shown ?? target ?? frames[0];
-  $('#frame-name').textContent = frameLabel(current);
-  frameButton.setAttribute('aria-label', `Frame: ${frameLabel(current)}. Choose another selected frame`);
+  $('#frame-name').textContent = current ? frameLabel(current) : '';
+  if (!frameState && current) frameButton.setAttribute('aria-label', `Frame: ${frameLabel(current)}. Choose another selected frame`);
   const key = JSON.stringify(frames);
   if (frameOptions.dataset.key !== key) {
     frameOptions.dataset.key = key;
@@ -714,7 +719,7 @@ function renderFrames(picked) {
       return option;
     }));
   }
-  for (const option of frameOptions.children) option.setAttribute('aria-checked', String(option.dataset.id === current.nodeId));
+  for (const option of frameOptions.children) option.setAttribute('aria-checked', String(option.dataset.id === current?.nodeId));
 }
 
 let framePopover;
@@ -723,7 +728,12 @@ function setFrameMenu(open, focus = false) {
   if (open) { setMenu(false); settingsPopover.hide(); widthPopover.hide(); framePopover.show(); } else framePopover.hide();
   if (open && focus) frameMenu.querySelector('[aria-checked="true"]')?.focus();
 }
-frameButton.addEventListener('click', (event) => setFrameMenu(!framePopover?.open, event.detail === 0));
+// While it says how a prototype is going, it doesn't open: it cancels, as
+// the send button would, where that's possible.
+frameButton.addEventListener('click', (event) => {
+  if (frameState) { if (frameButton.hasAttribute('data-cancels')) void cancelComments(); return; }
+  setFrameMenu(!framePopover?.open, event.detail === 0);
+});
 frameMenu.addEventListener('click', (event) => {
   const option = event.target.closest('.frame-option');
   if (!option) return;
@@ -967,7 +977,7 @@ function followed() {
   return { id: composing.follows, node, at, spot };
 }
 function syncComments(view = frame) {
-  const found = detecting ? detected.get(viewFrames.get(view) ?? here()) : null;
+  const found = detected.get(viewFrames.get(view) ?? here()) ?? null;
   const fieldList = (detectOnly ? [] : fieldsHere()).map((field) => ({ layer: field.layer, input: field.input, value: typed.get(field.layer) ?? '' }));
   for (const field of found?.fields ?? []) if (!fieldList.some((other) => other.layer === field.layer)) fieldList.push({ ...field, value: typed.get(field.layer) ?? '' });
   // The box stands in for its pin while open, except a card beside its pin.
@@ -1004,23 +1014,19 @@ function syncComments(view = frame) {
 // shows the frame they lead to, always as Paper has it now; back links go to
 // the frame you came from. The helper keeps the links, never the frames.
 let links = []; // the file's: { screen, layer, to: a frame's id, or 'back', as } or { screen, layer, input }
-// A test, on with ?detect in the address: the fields and buttons found in a
-// frame work without a prototype (typing, the eye, hover and press).
-// ?detect=only leaves out the prototype's own, to see just what was found.
-const detecting = new URLSearchParams(location.search).has('detect');
-// Prototypes get a launch of their own: until then only ?prototype in the
-// address offers Make a prototype and follows a prototype's links and fields.
-const prototyping = new URLSearchParams(location.search).has('prototype');
+// The fields and buttons found in a frame work without a prototype (typing,
+// the eye, hover and press). ?detect=only in the address leaves out the
+// prototype's own, to see just what was found.
 const detectOnly = new URLSearchParams(location.search).get('detect') === 'only';
-const detected = new Map(); // frame id → { buttons: [layer], fields: [{ layer, input }] }
+const detected = new Map(); // frame id → { buttons: [layer], fields: [{ layer, input: 'text', 'password' or 'textarea', text: the layer typed into, when not the first words }] }
 const viewFrames = new WeakMap(); // preview → the frame it shows
 function onDetected(view, found) {
   const id = viewFrames.get(view);
-  if (!detecting || !id || !found || typeof found !== 'object') return;
+  if (!id || !found || typeof found !== 'object') return;
   const ok = (layer) => typeof layer === 'string' && /^[\w:-]{1,80}$/.test(layer);
   detected.set(id, {
     buttons: (Array.isArray(found.buttons) ? found.buttons : []).filter(ok),
-    fields: (Array.isArray(found.fields) ? found.fields : []).filter((field) => ok(field?.layer)).map((field) => ({ layer: field.layer, input: field.input === 'password' ? 'password' : 'text' })),
+    fields: (Array.isArray(found.fields) ? found.fields : []).filter((field) => ok(field?.layer)).map((field) => ({ layer: field.layer, input: ['password', 'textarea'].includes(field.input) ? field.input : 'text', ...(ok(field.text) ? { text: field.text } : {}) })),
   });
   syncComments(view);
 }
@@ -1028,7 +1034,7 @@ let trail = []; // the frames you came from by clicking through: { id }
 const typed = new Map(); // what you've typed in the fields, by layer
 async function loadLinks(fileId) {
   links = [];
-  if (!fileId || !prototyping) return;
+  if (!fileId) return;
   try {
     const response = await fetch(`${bridge}/links?file=${encodeURIComponent(fileId)}`, { signal: AbortSignal.timeout(5000) });
     if (!response.ok || commentFile !== fileId) return;
@@ -1037,7 +1043,7 @@ async function loadLinks(fileId) {
   } catch { /* The helper is restarting; the links come with the next change. */ }
 }
 function receiveLinks({ fileId, links: list }) {
-  if (!prototyping || fileId !== commentFile || !Array.isArray(list)) return;
+  if (fileId !== commentFile || !Array.isArray(list)) return;
   links = list;
   syncComments();
 }
@@ -1132,7 +1138,6 @@ function dropOverlay() {
   rules = undefined;
 }
 const makePrototypeButton = $('#make-prototype');
-if (!prototyping) makePrototypeButton.closest('.info-actions').remove();
 const prototypeOut = () => comments.some((comment) => comment.kind === 'prototype' && comment.state === 'sent');
 async function makePrototype() {
   const fileId = commentFile;
@@ -1140,7 +1145,7 @@ async function makePrototype() {
   setFrameMenu(false);
   // Nobody to make it yet: show who could, and how to connect them.
   if (sendTarget() === 'none') { setAgentsMenu(true); return; }
-  sending = true;
+  sending = askingPrototype = true;
   renderSend();
   try {
     const response = await fetch(`${bridge}/prototype?file=${encodeURIComponent(fileId)}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
@@ -1152,7 +1157,7 @@ async function makePrototype() {
   } catch {
     activity.textContent = 'Couldn’t ask for the prototype. Try again.';
   } finally {
-    sending = false;
+    sending = askingPrototype = false;
     syncComments();
   }
 }
@@ -1164,9 +1169,26 @@ makePrototypeButton.addEventListener('click', () => void makePrototype());
 // Then the button says whether an agent has them yet, until it has resolved them.
 const FLUID = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const sendButton = $('#send-comments');
+// How it's going once sent: the send button says so for comments, and the
+// frame picker for a prototype (see renderFrameProgress).
+const progressWords = (stage) => (stage === 'waiting' ? 'Waiting for agent' : 'Iterating');
+const progressLabel = (stage, cancels) => (stage === 'waiting' ? 'Waiting for your agent. Cancel to take the comments back'
+  : cancels ? `${autopilot.name ?? 'Your agent'} is iterating. Cancel to stop it and get the comments back as drafts`
+  : 'Your agent is iterating on the comments');
+// The frame picker's copy of the send button's working mark and words.
+const frameWorking = sendButton.querySelector('.working-icon').cloneNode(true);
+const frameWords = sendButton.querySelector('.send-words').cloneNode(true);
+const frameProgress = frameWords.querySelector('#send-label');
+frameProgress.removeAttribute('id');
+frameProgress.className = 'progress-label';
+frameButton.prepend(frameWorking, frameWords);
+// Asking the helper for a prototype, or to cancel: neither is sending comments.
+let askingPrototype = false;
+let cancelling = false;
 let agentsInfo = null; // who can take the comments (see Agents below)
-// Where Send goes: a waiting agent first, then Autopilot, then any connected
-// agent (it picks them up when it next waits), else nobody yet.
+// Where Send goes: a waiting agent first, then the agent that runs in the
+// background, then any connected agent (it picks them up when it next waits),
+// else nobody yet.
 function sendTarget() {
   const live = agentsInfo ? [...agentsInfo.agents.flatMap((agent) => agent.live), ...agentsInfo.others] : [];
   if (agentsInfo?.waiting) return 'agent';
@@ -1175,21 +1197,30 @@ function sendTarget() {
   return 'none';
 }
 let autopilot = null; // the helper's Autopilot status (see below)
+// Send with nobody to take the comments opens the Agents menu: turn Autopilot
+// on there and they go, with no second Send. It's remembered (the file's)
+// while that menu is open, or while turning Autopilot on from it is under way.
+// Going to another tab or window closes the menu, so it's forgotten then.
+let sendOnceOn = null;
+let turningOn = false;
 let sending = false;
 let sendState = null; // 'send' or 'working', to morph between them
 function renderSend() {
-  const drafts = comments.filter((comment) => comment.state === 'draft').length;
-  const stage = sendStage({ comments, sending, autopilotRunning: Boolean(autopilot?.running), agentWaiting: Boolean(agentsInfo?.waiting) });
+  renderFrameProgress();
+  // A prototype on its way is the frame picker's to show, not this button's.
+  const own = comments.filter((comment) => comment.kind !== 'prototype');
+  const drafts = own.filter((comment) => comment.state === 'draft').length;
+  const stage = sendStage({ comments: own, sending: sending && !askingPrototype && !cancelling, agentWaiting: Boolean(agentsInfo?.waiting) });
   const working = stage === 'working' || stage === 'waiting';
-  // It can be taken back while no agent has it, or stopped while Autopilot does.
-  const cancels = stage === 'waiting' || (stage === 'working' && Boolean(autopilot?.running));
+  // It can be taken back while no agent has it, or stopped while Autopilot
+  // works on this file's.
+  const cancels = stage === 'waiting' || (stage === 'working' && Boolean(autopilot?.running) && withAutopilot(own));
   const next = drafts ? 'send' : working ? 'working' : null;
   const target = sendTarget();
   // While it's out, the words change once: when an agent picks the comments up.
-  const label = stage === 'waiting' ? 'Waiting for agent'
-    : working ? 'Iterating'
+  const label = working ? progressWords(stage)
     : target === 'none' ? 'Connect an agent'
-    : target === 'autopilot' ? `Send ${drafts} to Autopilot`
+    : target === 'autopilot' ? `Send ${drafts} to ${autopilot.name}`
     : drafts === 1 ? 'Send 1 to agent' : `Send ${drafts} to agent`;
   const shown = !sendButton.hidden;
   if (!next) {
@@ -1213,21 +1244,76 @@ function renderSend() {
   sendButton.setAttribute('aria-disabled', String(working && !cancels));
   $('#send-label').textContent = label;
   sendButton.title = !working && autopilot?.error ? autopilot.error : '';
-  sendButton.setAttribute('aria-label', stage === 'waiting' ? 'Waiting for your agent. Cancel to take the comments back' : cancels ? 'Autopilot is iterating. Cancel to stop it and get the comments back as drafts' : working ? 'Your agent is iterating on the comments' : target === 'none' ? 'Connect an agent to send your comments to' : `Send ${drafts} comment${drafts === 1 ? '' : 's'} to your agent (Shift+S)`);
+  sendButton.setAttribute('aria-label', working ? progressLabel(stage, cancels) : target === 'none' ? 'Connect an agent to send your comments to' : `Send ${drafts} comment${drafts === 1 ? '' : 's'} to your agent (Shift+S)`);
   // The pill flows to its new width, whatever changed it.
   if (before && resizes) resizeSend(before, shown ? 340 : 240);
   if (!changes && !relabels) return;
-  // Its glass changes colour (CSS); the old icon and words lift away,
-  // blurring, as the new ones rise in.
-  const up = working ? -1 : 1;
+  // Its glass changes colour (CSS) as its icon and words change.
+  const icon = sendButton.querySelector(working ? '.working-icon' : '.send-icon');
+  swap(ghosts, relabels ? [$('#send-label')] : [icon, $('#send-label')], working ? -1 : 1);
+}
+// The old icon and words (their ghosts) lift away, blurring, as the new ones
+// rise in: up (-1) on the way to working, down (1) on the way back.
+function swap(ghosts, parts, up) {
   for (const ghostPart of ghosts) {
     ghostPart.animate([{ opacity: 1, filter: 'blur(0)', translate: '0 0' }, { opacity: 0, filter: 'blur(4px)', translate: `0 ${up * 8}px` }], { duration: 200, easing: 'ease-in', fill: 'forwards' })
       .finished.then(() => ghostPart.remove(), () => ghostPart.remove());
   }
-  const icon = sendButton.querySelector(working ? '.working-icon' : '.send-icon');
-  for (const part of relabels ? [$('#send-label')] : [icon, $('#send-label')]) {
+  for (const part of parts) {
     part.animate([{ opacity: 0, filter: 'blur(4px)', translate: `0 ${-up * 8}px` }, { opacity: 1, filter: 'blur(0)', translate: '0 0' }], { duration: 300, delay: 80, easing: FLUID, fill: 'backwards' });
   }
+}
+// A prototype on its way: the frame picker says how it's going in place of
+// the frame's name, with the send button's working mark and words, all of
+// them: it flows to their width and back as the send button does. It doesn't
+// open meanwhile; it cancels where the send button would. Then the name
+// comes back.
+function renderFrameProgress() {
+  const requests = comments.filter((comment) => comment.kind === 'prototype');
+  const stage = sendStage({ comments: requests, sending: askingPrototype, agentWaiting: Boolean(agentsInfo?.waiting) });
+  const next = stage === 'waiting' || stage === 'working' ? stage : null;
+  if (!next && !frameState) return;
+  const animates = !reduced.matches && !picker.hidden;
+  const before = animates ? frameSize() : null;
+  const name = $('#frame-name');
+  const chevron = frameButton.querySelector('.frame-chevron');
+  if (!next) {
+    const ghosts = animates ? [ghost(frameWorking, frameButton), ghost(frameProgress, frameButton)] : [];
+    frameState = null;
+    for (const attribute of ['data-working', 'data-cancels', 'aria-disabled']) frameButton.removeAttribute(attribute);
+    frameButton.setAttribute('aria-haspopup', 'true');
+    renderFrames(); // its name and label again (and it goes if fewer than two frames are selected now)
+    if (picker.hidden) { frameMotion?.cancel(); for (const ghostPart of ghosts) ghostPart.remove(); return; }
+    if (before) resizeFrame(before);
+    if (ghosts.length) swap(ghosts, [name, chevron], 1);
+    return;
+  }
+  const cancels = stage === 'waiting' || (stage === 'working' && Boolean(autopilot?.running) && withAutopilot(requests));
+  const entering = !frameState;
+  const relabels = !entering && frameProgress.textContent !== progressWords(next);
+  const ghosts = !animates ? [] : entering ? [ghost(name, frameButton), ghost(chevron, frameButton)] : relabels ? [ghost(frameProgress, frameButton)] : [];
+  frameState = next;
+  frameButton.setAttribute('data-working', '');
+  frameButton.toggleAttribute('data-cancels', cancels);
+  frameButton.setAttribute('aria-disabled', String(!cancels));
+  frameButton.setAttribute('aria-haspopup', 'false');
+  frameProgress.textContent = progressWords(next);
+  frameButton.setAttribute('aria-label', progressLabel(next, cancels));
+  if (entering) { setFrameMenu(false); renderFrames(); }
+  if (before && (entering || relabels)) resizeFrame(before);
+  if (ghosts.length) swap(ghosts, entering ? [frameWorking, frameProgress] : [frameProgress], -1);
+}
+// The frame picker's size, and changing it from a size to its own, as the
+// send button's does (resizeSend), from wherever a change under way has got to.
+let frameMotion = null;
+function frameSize() {
+  const { width, paddingLeft, paddingRight } = getComputedStyle(frameButton);
+  return { width, paddingLeft, paddingRight };
+}
+function resizeFrame(size) {
+  frameMotion?.cancel();
+  const motion = frameMotion = frameButton.animate([size, frameSize()], { duration: 340, easing: FLUID });
+  motion.onfinish = () => { if (frameMotion === motion) frameMotion = null; };
 }
 // The send button's size, and changing it: from a size to its own, or to
 // nothing (then done). Picks up from wherever a change under way has got to.
@@ -1246,29 +1332,34 @@ function resizeSend(size, duration, done) {
   const motion = sendMotion = sendButton.animate(frames, { duration, easing: FLUID });
   motion.onfinish = () => { if (sendMotion === motion) { sendMotion = null; done?.(); } };
 }
-// Autopilot: the helper runs Claude Code itself when you send, so no chat
-// or terminal has to wait. It's switched in the Agents popover.
+// Autopilot: the helper runs the agent you connected itself when you send,
+// so no chat or terminal has to wait. Connect in the Agents popover turns it
+// on, for one agent at a time.
 function receiveAutopilot(status) {
   if (!status) return;
   autopilot = status;
   renderAgents();
   renderSend();
+  if (!sendOnceOn || !autopilot.enabled || !autopilot.available) return;
+  const fileId = sendOnceOn;
+  sendOnceOn = null;
+  if (fileId === commentFile) void sendComments();
 }
 // A copy of a part where it is now, to fade away while the real one changes.
-function ghost(part) {
+function ghost(part, holder = sendButton) {
   const copy = part.cloneNode(true);
   copy.removeAttribute('id');
   copy.classList.add('send-ghost');
   const box = part.getBoundingClientRect();
-  const button = sendButton.getBoundingClientRect();
-  const pressed = button.height / sendButton.offsetHeight || 1; // it's scaled down while pressed
+  const button = holder.getBoundingClientRect();
+  const pressed = button.height / holder.offsetHeight || 1; // it's scaled down while pressed
   Object.assign(copy.style, { left: (box.left - button.left) / pressed + 'px', top: (box.top - button.top) / pressed + 'px', width: box.width / pressed + 'px', display: 'block' });
-  sendButton.append(copy);
+  holder.append(copy);
   return copy;
 }
 async function sendComments() {
   // Nobody to take them yet: show who could, and how to connect them.
-  if (sendTarget() === 'none') { setAgentsMenu(true); return; }
+  if (sendTarget() === 'none') { sendOnceOn = commentFile; setAgentsMenu(true); return; }
   const fileId = commentFile;
   if (!fileId || sending || !comments.some((comment) => comment.state === 'draft')) return;
   if (composing) saveComment();
@@ -1294,7 +1385,7 @@ async function sendComments() {
 async function cancelComments() {
   const fileId = commentFile;
   if (!fileId || sending) return;
-  sending = true;
+  sending = cancelling = true;
   try {
     const response = await fetch(`${bridge}/comments/cancel?file=${encodeURIComponent(fileId)}`, { method: 'POST', signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error('Cancel failed');
@@ -1303,7 +1394,7 @@ async function cancelComments() {
   } catch {
     activity.textContent = 'Couldn’t cancel. Try again.';
   } finally {
-    sending = false;
+    sending = cancelling = false;
     syncComments();
   }
 }
@@ -1722,7 +1813,13 @@ $('#comment-toggle').addEventListener('click', () => setCommenting(!commenting))
 
 const agentsMenu = $('#agents-menu');
 const agentsButton = $('#agents-button');
-const agentsPopover = createPopover(agentsMenu, agentsButton);
+const agentsPopover = createPopover(agentsMenu, agentsButton, { onToggle: agentsMenuToggled });
+// Closed, it forgets the Send that opened it, unless an agent is being
+// connected. Open, the helper asks each agent whether it's signed in.
+function agentsMenuToggled(open) {
+  if (open) void fetch(`${bridge}/agents?check=1`, { signal: AbortSignal.timeout(5000) }).then((response) => (response.ok ? response.json() : null)).then(receiveAgents, () => {});
+  if (!open && !turningOn) sendOnceOn = null;
+}
 function setAgentsMenu(open) {
   if (open) { setMenu(false); settingsPopover.hide(); widthPopover.hide(); agentsPopover.show(); } else agentsPopover.hide();
 }
@@ -1752,11 +1849,20 @@ function agentRow({ state, name, status, action, onAction }) {
   } else row.append(document.createElement('span'));
   return row;
 }
-async function connectAgent(key, connect = true) {
+// Connect, Disconnect or Sign in. Connected from the menu a Send opened, an
+// agent that runs in the background sends (see receiveAutopilot), though the
+// menu closed before the helper answered. The helper asks the agent whether
+// it's signed in first.
+async function connectAgent(key, connect = true, path = connect ? 'connect' : 'disconnect') {
+  turningOn = path === 'connect';
   try {
-    const response = await fetch(`${bridge}/agents/${connect ? 'connect' : 'disconnect'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), signal: AbortSignal.timeout(5000) });
-    if (response.ok) receiveAgents(await response.json());
-  } catch {}
+    const response = await fetch(`${bridge}/agents/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), signal: AbortSignal.timeout(20000) });
+    if (response.ok) {
+      const info = await response.json();
+      receiveAgents(info);
+      receiveAutopilot(info.autopilot);
+    }
+  } catch {} finally { turningOn = false; if (!agentsPopover.open) sendOnceOn = null; }
 }
 
 // ---------- Settings ----------
@@ -1790,28 +1896,33 @@ showChangesSwitch.addEventListener('click', () => {
   void setShowChanges(!was).then((value) => receiveSettings(value ?? { showChanges: was }));
 });
 
-const setAutopilot = (enabled) => fetch(`${bridge}/autopilot`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }), signal: AbortSignal.timeout(5000) })
-  .then((response) => (response.ok ? response.json() : null)).then((status) => status && receiveAutopilot(status), () => {});
+// Whose plan each agent uses.
+const PLANS = { claude: 'Claude plan', codex: 'ChatGPT plan', gemini: 'Google account', cursor: 'Cursor plan' };
 function renderAgents() {
   if (!agentsInfo) return;
   const rows = [];
-  if (autopilot?.available) {
-    rows.push(agentRow({
-      state: autopilot.enabled ? 'ready' : 'off',
-      name: 'Autopilot',
-      status: autopilot.running ? `${autopilot.step ?? 'Working'}: Claude Code is making your changes in Paper.`
-        : autopilot.enabled ? 'On. Send runs Claude Code for you, in the background. Uses your Claude plan, only when you send.'
-        : 'Claude Code makes the changes in Paper when you send. No chat or terminal. Uses your Claude plan, only when you send.',
-      action: autopilot.enabled ? 'Turn off' : 'Turn on',
-      onAction: () => setAutopilot(!autopilot.enabled),
-    }));
-  }
   for (const agent of agentsInfo.agents) {
     const waiting = agent.live.some((session) => session.waiting);
-    const disconnect = agent.configured ? { action: 'Disconnect', onAction: () => connectAgent(agent.key, false) } : {};
-    if (agent.live.length) {
-      rows.push(agentRow({ state: waiting ? 'ready' : 'idle', name: agent.name, ...disconnect,
-        status: !agent.configured ? `Disconnected. ${agent.name} keeps it until you restart it.` : waiting ? 'Waiting for your comments' : 'Connected. Ask it to wait for your Paper Mirror comments.' }));
+    // The one that runs in the background on Send. One that's open and
+    // waiting gets the comments first.
+    const on = agent.background && agent.runs && autopilot?.agent === agent.key;
+    const busy = on && autopilot.running;
+    const disconnect = agent.configured || on ? { action: 'Disconnect', onAction: () => connectAgent(agent.key, false) } : {};
+    const background = busy ? `${autopilot.step ?? 'Working'}: ${agent.name} is making your changes in Paper.`
+      : `On. Send runs ${agent.name} for you, in the background. Uses your ${PLANS[agent.key] ?? 'own plan'}, only when you send.`;
+    if (agent.runs && agent.signingIn && !busy) {
+      rows.push(agentRow({ state: 'off', name: agent.name, status: 'Finish signing in in your browser' }));
+    } else if (agent.runs && agent.signedIn === false && !busy && (on || agent.signsInInTerminal)) {
+      // Signed out. One that isn't on and signs in in the browser shows
+      // Connect below instead: it starts the sign-in too, in one click.
+      rows.push(agentRow({ state: 'off', name: agent.name, status: `Sign in to ${agent.name} first`, action: 'Sign in', onAction: () => connectAgent(agent.key, true, 'sign-in') }));
+    } else if (agent.live.length) {
+      rows.push(agentRow({ state: waiting || on ? 'ready' : 'idle', name: agent.name, ...disconnect,
+        status: !agent.configured && !on ? `Disconnected. ${agent.name} keeps it until you restart it.` : waiting ? 'Waiting for your comments' : on ? background : 'Connected. Ask it to wait for your Paper Mirror comments.' }));
+    } else if (on) {
+      rows.push(agentRow({ state: 'ready', name: agent.name, status: background, ...disconnect }));
+    } else if (agent.runs) {
+      rows.push(agentRow({ state: 'off', name: agent.name, status: 'Installed, not connected', action: 'Connect', onAction: () => connectAgent(agent.key) }));
     } else if (agent.configured) {
       rows.push(agentRow({ state: 'off', name: agent.name, status: `Set up. Open ${agent.name} (restart it if it's open) to connect.`, ...disconnect }));
     } else if (agent.installed) {
@@ -1821,7 +1932,7 @@ function renderAgents() {
   for (const session of agentsInfo.others) {
     rows.push(agentRow({ state: session.waiting ? 'ready' : 'idle', name: session.name, status: session.waiting ? 'Waiting for your comments' : 'Connected' }));
   }
-  if (!rows.length) rows.push(agentRow({ state: 'off', name: 'No agents found', status: 'Install Claude Code, Codex or Cursor, or add the MCP server below to your agent.' }));
+  if (!rows.length) rows.push(agentRow({ state: 'off', name: 'No agents found', status: 'Install Claude Code, Codex, Gemini CLI or Cursor, or add the MCP server below to your agent.' }));
   $('#agents-list').replaceChildren(...rows);
   // The dot and tip on the plug.
   const live = [...agentsInfo.agents.flatMap((agent) => agent.live.map((session) => ({ ...session, name: agent.name }))), ...agentsInfo.others];
@@ -1830,7 +1941,7 @@ function renderAgents() {
   // One short line each: who will take the comments.
   const names = [...new Set(live.map((session) => session.name))];
   $('#agents-label').textContent = agentsInfo.waiting ? `${live.find((session) => session.waiting)?.name ?? 'Your agent'} is waiting`
-    : autopilot?.enabled && autopilot.available ? 'Autopilot is on'
+    : autopilot?.enabled && autopilot.available ? `${autopilot.name} is on`
     : names.length > 1 ? `${names.length} agents connected`
     : names.length ? `${names[0]} connected` : 'Connect an agent';
 }
@@ -1949,6 +2060,8 @@ addEventListener('message', (event) => {
     if (event.data?.mirrorDetected) { onDetected(loading.view, event.data.mirrorDetected); return; }
     if (Array.isArray(event.data?.mirrorGone)) { goneIn.set(loading.view, goneIds(event.data.mirrorGone)); return; }
     loading.heard = true;
+    if (event.data === 'mirror-need-shaders') { giveShaders(event.source); return; }
+    if (event.data === 'mirror-no-shaders') { dropAsk(event.source); return; }
     if (typeof event.data?.mirrorOverflow === 'boolean') loading.overflowing = event.data.mirrorOverflow;
     if (event.data === 'mirror-drawn') loading.drawn = true;
     if (event.data === 'mirror-ready' || (loading.drawn && loading.late)) takeOver(loading.view);
@@ -1959,6 +2072,8 @@ addEventListener('message', (event) => {
   if (Array.isArray(event.data?.mirrorGone)) { goneIn.set(frame, goneIds(event.data.mirrorGone)); return; }
   if (event.data?.mirrorUpdated) { answered(event.data.mirrorUpdated, true); return; }
   if (event.data?.mirrorFailed) { answered(event.data.mirrorFailed, false); return; }
+  if (event.data === 'mirror-need-shaders') { giveShaders(event.source); return; }
+  if (event.data === 'mirror-no-shaders') { dropAsk(event.source); return; }
   if (typeof event.data?.mirrorOverflow === 'boolean') { overflowing = event.data.mirrorOverflow; renderFit(); return; }
   const position = event.data?.mirrorScroll;
   if (Array.isArray(position) && position.length === 2 && position.every(Number.isFinite)) { scrolled = position; return; }

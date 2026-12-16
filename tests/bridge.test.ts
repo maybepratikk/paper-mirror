@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { createBridge } from '../bridge/service.mjs';
+import { shaderRuntimeFile } from '../bridge/assets.mjs';
 
 const site = 'https://mirror.example.com';
 let bridge;
@@ -76,6 +78,7 @@ describe('bridge', () => {
     await read(1);
     await fetch(`${base}/comments?file=file`, { method: 'PUT', headers, body: JSON.stringify({ comment: { id: 'c1', frame: 'frame', frameName: 'Home', node: 'n', at: [0, 0], n: 1, text: 'Red', state: 'draft', html: '', label: '' } }) });
     await fetch(`${base}/comments/send?file=file`, { method: 'POST', headers });
+    await fetch(`${base}/agent/comments`); // an agent picks it up
     const resolved = await fetch(`${base}/agent/resolve`, { method: 'POST', body: JSON.stringify({ ids: ['c1'] }) });
     expect(await resolved.json()).toEqual({ resolved: 1, returned: 0 });
     await read(2);
@@ -142,6 +145,47 @@ describe('bridge', () => {
     expect((await send('GET', '/events', { 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'image', 'Sec-Fetch-Site': 'same-site' })).status).toBe(403);
     expect((await send('POST', '/control/pause', { 'Sec-Fetch-Site': 'cross-site', Origin: 'https://evil.example' })).status).toBe(403);
     expect(paper.calls).toEqual([]);
+  });
+
+  it('serves the shaders’ script at an address named after it, kept for a year: public, like the page’s other files', async () => {
+    const code = Buffer.from('window.mirrorShaders = true;');
+    const assets = new Map([['/shader-runtime.js', { mime: 'text/javascript; charset=utf-8', bytes: code }]]);
+    bridge = createBridge({ sites: [site], assets, paperFactory: (canRead) => fakePaper(canRead) });
+    const port = await bridge.listen(0);
+    const send = (path: string, headers: Record<string, string> = {}, method = 'GET') => new Promise<{ status?: number, headers: any, body: string }>((resolve) => {
+      const req = request({ host: '127.0.0.1', port, method, path, headers: { Host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(chunk)).on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+      });
+      req.end();
+    });
+    const digest = createHash('sha256').update(code).digest();
+    const { path, integrity } = shaderRuntimeFile(code);
+    expect(path).toBe(`/shader-runtime/${digest.toString('base64url').slice(0, 16)}.js`);
+    expect(integrity).toBe(`sha256-${digest.toString('base64')}`);
+    // Another version of the script is at another address.
+    expect(shaderRuntimeFile(Buffer.from('window.mirrorShaders = 2;')).path).not.toBe(path);
+
+    // The page fetches it (same origin: no Origin, or its own). It's the same
+    // file npm and the site publish, so the answer doesn't depend on who asks,
+    // and no other site can read it (no CORS).
+    const others = { Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' };
+    for (const headers of [{}, { Origin: `http://127.0.0.1:${port}` }, { Origin: site }, others]) {
+      const served = await send(path, headers);
+      expect([served.status, served.body]).toEqual([200, code.toString()]);
+      expect(served.headers['content-type']).toBe('text/javascript; charset=utf-8');
+      expect(served.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+      expect(served.headers['access-control-allow-origin']).toBeUndefined();
+    }
+    const head = await send(path, {}, 'HEAD');
+    expect([head.status, head.body, head.headers['content-length']]).toEqual([200, '', String(code.length)]);
+    // Not at another address, not on another Host, not to be written.
+    expect((await send('/shader-runtime/AAAAAAAAAAAAAAAA.js')).status).toBe(404);
+    expect((await send(path, { Host: `attacker.example:${port}` })).status).toBe(400);
+    expect((await send(path, {}, 'POST')).status).toBe(405);
+    // The old address still works for pages from before, and isn't kept.
+    const old = await send('/shader-runtime.js');
+    expect([old.status, old.headers['cache-control'], old.headers['access-control-allow-origin']]).toEqual([200, 'no-store', undefined]);
   });
 
   it('answers malformed paths with an error instead of stopping', async () => {

@@ -44,7 +44,7 @@ Useful environment variables for the scripts and helper:
 | `PAPER_MIRROR_IDLE_PAUSE_MS` | Pause after this long without activity instead of 5 minutes (for testing) |
 | `PAPER_MIRROR_UPDATE_CHECK_MS` | Check for helper updates this often instead of every 2 minutes (and 30 seconds after start) |
 | `PAPER_MIRROR_UPDATE_OFFER_MS` | Show the download icon this long after an update is found instead of an hour (for testing) |
-| `PAPER_MIRROR_PAPER_CLI` | Use this `paper` command instead of the one Paper Desktop installs |
+| `PAPER_MIRROR_PAPER_CLI` | Use this `paper` command instead of the one Paper Desktop installs. A `.js`, `.mjs` or `.cjs` file is run with Node.js (the tests' stand-ins do this, so they run on Windows too) |
 | `PAPER_MIRROR_MEMORY_STORE=1` | Use the in-memory relay store (set automatically by `npm run dev`) |
 | `PAPER_MIRROR_PHONE_PREVIEW=1` | Turn the phone relay on. Without it `/api/relay` answers 404, because phone preview is off in the page for now. |
 
@@ -77,12 +77,14 @@ bridge/                 the helper (bundled into web/dist/bridge.mjs)
   mcp.mjs               pmirror mcp: the MCP server agents start, over stdio, written without an SDK
   agents.mjs            which agents are connected and installed; connecting and disconnecting one
   toml.mjs              enough of TOML to find Paper Mirror in Codex's config.toml however it's written, and change only that
-  autopilot.mjs         runs Claude Code in the background when comments are sent
+  autopilot.mjs         runs the connected agent in the background when comments are sent (Autopilot)
+  runners.mjs           how each agent runs in the background: its command line, how it's locked down, reading its output, signed in or not
+  agent-cli.mjs         finding each agent's command, asking it short questions, running its sign-in in the background (or in a Terminal window, for Gemini CLI)
   doctor.mjs            npx pmirror doctor: checks everything and says what to fix
   render.mjs            JSX → sanitized static HTML, how frames adapt, and the preview's own script
   frame-narrow.mjs      the part of that script that fits a frame into a window narrower than its design
   frame-update.mjs      the part of that script that puts an edit into the preview on screen
-  frame-detect.mjs      which layers are text fields and buttons; off for now; open the preview with `?detect` to add what it finds, or `?detect=only` to see only that
+  frame-detect.mjs      which layers are text fields and buttons, so they work in any frame; open the preview with `?detect=only` to see only what it finds, without a prototype's own
   fonts.mjs             installed fonts: reads font folders, picks faces, serves them to the preview
   update.mjs            downloads a new helper from the site or npm, with progress
   install.mjs           LaunchAgent / scheduled task / Startup shortcut, launchers, uninstallers
@@ -104,17 +106,21 @@ web/                    the site's pages
   src/box-room.js       how tall a comment's words may grow so its box stays on screen, on its point
   src/tab-title.js      the tab's title: the frame on screen, like "Overview · Paper Mirror"
   src/helper-seen.js    whether this browser reached a helper before: then setup leads with the line that starts it again
-  src/frame-runtime.js  inlines the shader runtime into the sandboxed preview
+  src/frame-runtime.js  downloads the shader runtime once and gives it to each sandboxed preview
   src/shader-props.js   turns shader settings into props, including images for image shaders
-  src/shader-runtime.js Paper's shader package, bundled on its own as /shader-runtime.js
+  src/shader-runtime.js Paper's shader package, bundled on its own as /shader-runtime/<hash>.js
   src/phone.js          phone page logic: poll the relay
   src/relay-codec.js    gzip/base64 and random ids
 npm/README.md           README of the npm package
 scripts/
   build.mjs             builds web/dist (esbuild), injects CSP, bundles bridge.mjs, writes the npm package
   dev.mjs               local Vercel stand-in
+  check-paper.mjs       npm run check:paper: every request the mirror makes, against the real Paper
+  check-render.mjs      npm run check:render: the mirror's drawing of your frames against Paper's screenshots
+  render-diff.mjs       how far two pictures of a frame differ, and whether that's drift
+  chrome.mjs            a Chrome without a window, for check:render
 tests/                  Vitest tests
-.github/workflows/      ci.yml (tests and build), publish.yml (npm releases)
+.github/workflows/      ci.yml (tests and build, on macOS and Windows), publish.yml (npm releases)
 CHANGELOG.md            what each version changes; the first line of a release shows in the update tip
 vercel.json             build settings, rewrites, headers
 ```
@@ -123,7 +129,7 @@ vercel.json             build settings, rewrites, headers
 
 `npm run build` (also what Vercel runs):
 
-1. Bundles `web/src/app.js` and `web/src/phone.js` for the browser, and `web/src/shader-runtime.js` (Paper's shader package) on its own.
+1. Bundles `web/src/shader-runtime.js` (Paper's shader package) on its own, with a copy at `/shader-runtime/<hash>.js`, then `web/src/app.js` and `web/src/phone.js` for the browser, which are told that address and the hash.
 2. Copies the CSS and the Inter font.
 3. Writes `index.html` and `phone.html` with a `Content-Security-Policy` meta tag. The policy includes the hashes of the scripts rendered frames are allowed to run.
 4. Bundles `bridge/cli.mjs` and its dependencies (Babel parser, React's server renderer) into one file, `web/dist/bridge.mjs`, with the local page embedded. The first line must stay `#!/usr/bin/env node`: the launchers check for it before replacing the helper.
@@ -165,14 +171,15 @@ npm run test:watch
 
 | File | Covers |
 |---|---|
-| `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell |
+| `tests/frame-render.test.ts` | JSX sanitizing, tokens, layout modes, responsive shell; the hosts of the pictures it leaves out (not Paper's own or inline ones) |
 | `tests/frame-fit.test.ts` | Which frames adapt to the window, and what the ⓘ flags |
 | `tests/frame-narrow.test.ts` | Windows narrower than the design, in a real Chrome: no broken words, no text over other text, no scrolling sideways, apps opening with their main panel, fixed widths adapting, frames placed by hand drawn as wide as the window, nothing changed at the design width, the same after an edit as when opened; Shift-clicking more layers for a comment without taking focus, and their outlines; pins of deleted layers staying where they were clicked; how the frame looked where a comment was made; scrolling back at once to make room for a comment box; prototype links only out of comment mode, and their flash when a click misses; typing in fields; sheets, modals and menus over a screen; hover and press, the eye, a blinking caret, spinners, Enter and Tab in a prototype |
 | `tests/frame-tall.test.ts` | Windows taller than the design, in a real Chrome: panels down to the bottom, the middle in the middle, footers at the bottom, what's placed by hand, and what stays as it is |
 | `tests/vectors.test.ts` | Arrowheads, filters and other vector parts, what's left out of them, elements that only add meaning |
-| `tests/frame-detect.test.ts` | Which layers are text fields and buttons, in a real Chrome: never a tag, chip, tab, toast, tooltip, chat bubble or read-only box. Scored on our own frames (`detect-frames.ts`) and on sets written by someone who hadn't seen the rules (`detect-blind-*.ts`), with and without Paper's layer names. `DETECT_SETS=own,blind-1` runs only those; `DETECT_REPORT=<file>` writes what was found and missed |
+| `tests/frame-detect.test.ts` | Which layers are text fields and buttons, in a real Chrome: never a tag, chip, tab, toast, tooltip, chat bubble, read-only box, an app's top bar or a bar that says what was searched for, an info box, location pill or link to copy with grey words in it, a dashed "Add card" row or a card under its column's title, nor a control drawn switched off or under a dimmed layer behind a modal, named a button or not. A button with just an icon counts where one is (a back arrow, a toolbar, after a field, beside a button, floating by the side), never a quick action's circle over its words, a tinted or grey tile, a pin on a map or an avatar. A field with words before what's typed ("$", "@", "https://", "+44") counts, and typing goes after them; a terminal's "$" line, a balance in big numbers or a price on a button doesn't. A box to write a few lines in counts under a label or with grey words that ask, takes Enter as a new line and wraps what's typed inside it; a quote, a tinted note, a card with a shadow, a place to drop files or a command doesn't. A label above a box needs one more sign that it's typed in: a value shown under its label in view mode (a time, an empty state, a region, a date, an address, in other languages too: "vor 3 Stunden", "暂无数据", "Jamais", "—") stays as drawn, and a tag's icon in a code field isn't a search's. Typed-looking words in a box (dark words, or grey ones that could be a saved value) count only in a box a Save, Continue or Send button sends, never for a box nearby that asks for something. Never on a page with an Edit button or one that says it's done ("Order confirmed", a "Paid" tag by its title), nor a box shaded darker than what's around it, nor a value with its own action inside or after it ("Change", "Update", "Switch", a plain or outlined "→", a pencil or copy button, "Remove", a meter, a copy button beside it), a lock after its value or "Can't be changed" under it, "Change URL" right under it, with "Change" or "Edit" at the far end of its row or of the heading above it ("Contact … Edit") or right after the words of its part's heading ("Address  Change"), a saved secret, hidden in full or in part ("sk_live_••••9c71"), with "Share password", "Copy" or "Forget this network" under it or a reveal eye and a copy button inside it, with a tag inside it ("Verified"), or among boxes that mostly have one (a checkout's review step), unless its own Save is right under it (the one row open for editing). Grey words alone don't count under a label that says when ("Created", "Last edited") or on a line of boxes that show values ("TBD" by "∅"). A box Paper names "Input" or "Field" still shows a value on such a page, with its own action, or shaded unlike the form's other boxes. A filled box with no border, lighter or darker than its card where the form's bordered boxes are the other way, shows a value; so do numbers under grey captions in a card of their own with no button ("Sessions 128"), which a Save elsewhere doesn't send. A value's own action or tag ("Production" and a menu after masked dots) beats every other sign, so a list of saved secrets isn't a form of passwords. A solid "→" right after a box sends it, so the box counts and so does the arrow. A button from 32 px that says what it does counts beside a button even when only outlined ("重置" by "查询"); alone it looks like a chip. Lower than 32 px, a solid one counts only beside a button: its words alone don't ("New post" by a FAB). A countdown ("Skip ad in 5") isn't one yet. Buttons side by side that each say what they do and end with a solid one ("Filter", "Share", "New task") are a toolbar's, not a set of chips; tabs drawn as buttons with the chosen one solid aren't. A raised label right over, under or beside an icon button ("Mute microphone") is its tooltip, never a button; so is a label in a colour of its own placed by hand by an icon, an avatar, or over or under a worded button, disabled or not, centred or clamped to an edge ("Upgrade to export" under Export). Solid pills down a column, each a colour of its own and as wide as its words, most saying how it went ("Deploy failed", "Build passing"), are a status, not buttons; an icon button much fainter than its twins is switched off. A rounded solid button wider than 720 px inside the page's margins counts only when Paper names it a button (a desktop form's full-width "Pay"; a "Complete" upload bar isn't one). Round solid icon buttons side by side count only with a worded button on their line (a call's bar by "Stop recording"); alone they're logos or steps done. A paperclip's loop in a chat box isn't a menu's ⌄, and a toolbar's divider between two groups of icons isn't a caret. Never a magnifier box in a row of stats. Scored on our own frames (`detect-frames.ts`) and on sets written by someone who hadn't seen the rules (`detect-blind-*.ts`), with and without Paper's layer names. `DETECT_SETS=own,blind-1` runs only those; `DETECT_REPORT=<file>` writes what was found and missed |
 | `tests/frame-update.test.ts` | An edit changes only the layers that are different, waits for fonts but not long, and every preview has the same rules |
 | `tests/shaders-fallback.test.ts` | Shaders in the preview, image shaders, the screenshot fallback, Paper-only image hosts |
+| `tests/shader-cache.test.ts` | In a real Chrome, as it is by default: the page downloads the shaders' script once, previews never do, and it's kept when the page opens again. While the download fails or is stuck, edits and switches show at once (skipped without Chrome) |
 | `tests/fonts.test.ts` | Web fonts from Bunny and the frame's font policy |
 | `tests/local-fonts.test.ts` | Reading installed fonts, picking faces, and the font route |
 | `tests/watcher.test.ts` | Counted calls per action in Saver and Live, pausing after 5 idle minutes, every way of coming back to it and what that costs, edit settling, reading nothing while you can't see the mirror, the weekly limit, which frame stays selected, when the robot and dots in Paper stay and go, layer names for comments |
@@ -182,22 +189,30 @@ npm run test:watch
 | `tests/paper-tools.test.ts` | Every request fits what Paper accepts, noticing that Paper changed, asking for pictures sparingly, reading layer names from Paper's outline |
 | `tests/bridge.test.ts` | Origin, `Sec-Fetch-Site` and Host checks, the page opening from links, CORS, private-network preflight, event stream, reads stop when the tab closes |
 | `tests/store.test.ts` | The helper's data folder never keeps a design |
+| `tests/store-busy.test.ts` | Saving a file another program has open (as on Windows): only the first try of a file waits, nothing is lost when the helper stops or restarts (also what Autopilot gives back as it stops), a save cut short loses only its own change, a helper waiting for the port leaves the folder alone, the start drops old or broken waiting files and says so (not by a file stamped ahead of the clock), keeps one it can't read yet and reads it again, deleting the last comments empties the file before what waits beside it goes, the stop says when a change was only in memory, the last save comes before the port is free, and a prototype request stays until its links are saved |
+| `tests/helper-start.test.ts` | The helper as it runs: one started while another runs (at login, or a second terminal) leaves the data folder alone, and closing the terminal window stops it as Ctrl+C does, with its last save |
 | `tests/comments.test.ts` | Comments from draft to resolved, their routes and origin checks, open tabs hearing when an agent picks them up, Cancel, done comments with the agent's note, undo, comments about several layers, how the mirror showed the frame, prototype requests and their links, Settings, the MCP server, Autopilot runs, finding and connecting agents |
 | `tests/send-stage.test.ts` | What the Send button says before and after an agent picks the comments up |
 | `tests/undo-pick.test.ts` | Which change ⌘Z undoes |
 | `tests/box-room.test.ts` | How tall a comment's words may grow near the window's edges |
-| `tests/docs-and-names.test.ts` | The docs only mention prototypes with `?prototype`, and every toolbar button has a name |
+| `tests/docs-and-names.test.ts` | The docs no longer say prototypes or the fields and buttons need something in the address, and every toolbar button has a name |
 | `tests/doctor.test.ts` | What `npx pmirror doctor` says about each problem |
+| `tests/agents-background.test.ts` | Each agent's background run: its exact command line and lockdown, finding Codex, sign-in in the background, a model the account can't use, one agent at a time, a waiting agent first, a failed run handing the comments back, Connect, Disconnect and Sign in, and the dev build's pmirror mcp |
+| `tests/agents-menu.test.ts` | The Agents menu's rows: Connect, on in the background, signed out, signing in, waiting |
+| `tests/prototype-progress.test.ts` | Make a prototype in the real page in Chrome, against a helper of its own: the frame menu's button says how it's going, exactly as wide as its words (with a short and a long frame name), never cut, no width change on hover, Cancel, no Send button, and the frame's name again at exactly its width |
 | `tests/codex-config.test.ts` | Connect and Disconnect in Codex's config.toml, whichever way Paper Mirror's server is written there (a table, keys with dots, an inline table), change only that server, and leave a file that isn't TOML alone |
 | `tests/changelog.test.ts` | The current version has a changelog entry, and the update tip's line comes from it |
-| `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes, and which version counts as newer |
+| `tests/update.test.ts` | Downloading a new helper: progress, refusing anything that isn't one, npm integrity hashes, and which version counts as newer. A helper that can't put its update in place says so, keeps running and goes on checking |
 | `tests/relay.test.ts` | Store/fetch/304/410, ownership, size limits, the 45-second "stopped" rule, CORS |
-| `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode |
-| `tests/install.test.ts` | LaunchAgent files (`plutil -lint`), quoting, Windows scripts, fake `launchctl`, the Mac launcher with a stand-in for npm, and bringing older launchers up to date |
+| `tests/start-scripts.test.ts` | Site injection and host validation, `sh -n` syntax checks, install mode. On Windows: every PowerShell script the helper writes parses, and the start and install scripts run with `-File` against a site on the computer (install mode with its own Node.js copy), failing when the site has no helper |
+| `tests/render-diff.test.ts` | What `npm run check:render` counts as drift: JPEG noise, a pixel's shift and text a fraction of a pixel over pass; a layer moved, letters of another shape, a small thing gone and a soft shadow gone fail; the 1x tolerance; each frame's own tolerance; the list of frames and the command line; folder names; what the report's folder may hold (a `.DS_Store` doesn't count, a folder called `index.html` is refused) and its list written in place of a link; the calls and notes it prints, the hosts of images left out among them; and the example having only made-up frames, and keeping the 1x allowance |
+| `tests/check-render.test.ts` | `npm run check:render` against a stand-in Paper, in a real Chrome: a frame that matches passes; other letter-spacing, and Arial for Helvetica on a phone screen, fail, with both scores; a quarter of a pixel over passes; the report's folder (it refuses one it didn't make, replaces only its own, and writes in place of links, never through them); Paper's limit, `--max-calls` (also before a frame's layer pictures), another file open, Paper closed or not answering (also as a frame is let go), Chrome dying, `SIGTERM`, `SIGHUP` and `SIGQUIT` each stop it, with a report and nothing left running; Paper not answering as the only frame is let go is said; Ctrl-C ending Paper's relay first still says "Stopped."; Chrome looks up only the hosts a preview loads from; a frame it can't draw (only its `get_jsx` is spent), layers shown as Paper's pictures, an image from another host named on its frame's line and in the report, a screenshot at another scale, and a shader without the build, which stops it. Also the Chrome it drives: a request it doesn't answer fails in time, every waiting one fails when it dies, its profile goes, and it reaches no host on the internet but those it's given |
+| `tests/browser.test.ts` | The Chrome the layout tests drive (`tests/browser.ts`): when it dies, what's waiting fails at once; when it stops answering, a request fails in time and `close()` ends it by force in a few seconds; when its tab crashes, what's waiting fails at once; one that quits as it starts, or never gets ready, fails the test instead of hanging. A file that doesn't close it has it closed after the file, and a worker killed outright takes it down (its profile goes with the next one opened). Profiles of Chromes that are gone are taken away, and only those. None leaves Chrome running or its profile |
+| `tests/install.test.ts` | LaunchAgent files (`plutil -lint`), quoting, Windows scripts, fake `launchctl`, the Mac launcher with a stand-in for npm (on Windows, the PowerShell launcher), and bringing older launchers up to date. On GitHub's Windows machines only, installing at sign-in and uninstalling for real |
 
 The tests never talk to real Paper, never register login items, and never touch real Redis. Their fake Paper (`tests/fake-paper.ts`) refuses what the real one refuses, from a copy of its tools in `tests/fixtures/paper-tools.json`.
 
-Layout needs a real browser, so `tests/frame-narrow.test.ts` and `tests/frame-tall.test.ts` start Chrome without a window (`tests/browser.ts`). They're skipped when Chrome isn't installed. Set `CHROME_PATH` if it's somewhere else.
+Layout needs a real browser, so `tests/frame-narrow.test.ts` and `tests/frame-tall.test.ts` start Chrome without a window (`tests/browser.ts`). Nothing there waits for ever: Chrome has 30 s to start, a request or a page 120 s, and when it quits or its tab crashes everything waiting fails at once. It's driven over a pipe, with no port open, so it quits when its test worker goes, however that ends. One a test file didn't close is closed after the file (`tests/close-browsers.ts`), and the profile of one whose worker was ended is taken away the next time one is opened. They're skipped when Chrome isn't installed. Set `CHROME_PATH` if it's somewhere else.
 
 ### Checking against the real Paper
 
@@ -209,12 +224,83 @@ npm run check:paper
 
 It makes every request the mirror makes, through the same client (3 counted calls, nothing in the design changes), and fails if Paper refuses one. If it says Paper's tools differ from the tests' copy, run `npm run check:paper -- --record` and then the tests.
 
+### Comparing the mirror with Paper's screenshots
+
+`check:paper` makes sure Paper still answers. `check:render` makes sure the mirror still draws your frames the way Paper does: for each frame in a list, it takes Paper's own screenshot, draws the frame with the mirror in a Chrome without a window, at the same size and scale, and compares the two pictures. It fails when fonts, spacing, shadows or other effects drifted.
+
+The first time, copy the example and put your frames in it:
+
+```bash
+cp render-check.example.json render-check.json
+```
+
+`render-check.json` is git-ignored, so the list of real frames stays on your Mac:
+
+```json
+{
+  "file": "the file's id in Paper (optional)",
+  "scale": 2,
+  "frames": [
+    "Home",
+    { "frame": "Checkout with a shader", "tolerance": { "spot": 20 } },
+    { "frame": "Settings", "page": "the page's id in Paper", "scale": 1 }
+  ]
+}
+```
+
+- `frames`: a frame's name or id, or an object with `frame` and any of `page`, `scale` and `tolerance` for that frame alone. Without a `page`, the frame is looked for on the page you're viewing in Paper.
+- `file`: when it's set, the check stops at the first frame if another file is open in Paper, before any counted call. Each run prints the id of the file that's open, once it got that far.
+- `scale`: 2 (the default) or 1. Both pictures are made at this scale. A frame fails, and says why, when Paper's screenshot is at the other scale or isn't the frame's size.
+- `tolerance`: what a frame may drift. `changed` is the % of the frame that differs, `spot` the % of its worst 24 px square, and `size` how many px its size may be off, each a number from 0 to 100. The defaults are 1, 10 and 1, and a `spot` of 15 at 1x. A top-level one applies to every frame, at 1x too, in place of that allowance; a frame's own goes over it.
+
+Then open that file in Paper and run:
+
+```bash
+npm run build
+```
+
+```bash
+npm run check:render
+```
+
+Build first: shaders are drawn by the script in `web/dist`. Without it, the check says so before it starts, and stops at the first frame with a shader ("run npm run build first"), having spent only that frame's `get_jsx`, before any of its layer pictures. `--config <file>` reads another list, `--out <folder>` writes somewhere else, and `--max-calls <number>` caps the counted calls. It needs Google Chrome (or `CHROME_PATH`) and Node.js 22 or newer.
+
+Before it starts, it prints how many counted calls it plans: 2 a frame, and 1 more for each layer the mirror shows as Paper's picture. With `--max-calls`, it never goes over. It stops before a frame when that frame's 2 would go over, and says after how many frames that is at most. A frame's `get_jsx` says how many layer pictures it needs: when those and its screenshot would go over, it stops there, before any of them, so only that `get_jsx` is spent.
+
+For each frame, it prints ✓ or ✗ with both scores, why it failed, and how many layers are shown as Paper's own pictures, with their share of the frame: there, Paper is compared with itself. Paper gives 4 pictures a frame, so it also says how many more had none and are drawn as the mirror can. It names the hosts of images it leaves out (an `<img>`, a vector's `<image>` or a style's `url()` that isn't inline or Paper's own): the mirror leaves them out on screen too, so Paper's picture differs there, and the score counts it as it did before. It exits with 1 when any frame drifted or the run stopped, so it can stop a release script.
+
+In `render-check/` (also git-ignored) it leaves `index.html`, a report to open in a browser, and a folder for each frame, with Paper's screenshot, the mirror's (`ours.png`), what differs in red over a faded copy of Paper's (`diff.png`) and the two overlaid at half strength (`overlay.png`). Its `.render-check` file lists what the check made there. Each run replaces only that, and leaves anything else in the folder alone. It won't use a file, a folder it didn't make that has something in it (a `.DS_Store` doesn't count), or one with a folder called `index.html`: it says so before asking Paper anything. A link in its folder under a name it uses is replaced, never written through. What it can't stop: another program of yours that swaps one of the frame folders for a link while the check writes into it could have pictures written where the link points.
+
+It stops, closes Chrome and Paper's relay, and removes Chrome's profile when Paper's counted calls are used up, Paper Desktop is closed or doesn't answer a call in 15 s (when that's `finish_working_on_nodes`, after its frame), Chrome quits or crashes, `--max-calls` is reached, or on Ctrl-C (exit 130), `SIGTERM` (exit 143), closing the terminal (`SIGHUP`, exit 129) or Ctrl-\ (`SIGQUIT`, exit 131); a second one ends it at once. Those reach Paper's relay too, which can quit first: it still says "Stopped.", not that Paper stopped answering. An error nothing caught, a bug in the check itself, stops it the same way, with the error in the report (exit 1). When Paper doesn't answer as the last frame is let go, it says the mirror's marks may stay on that frame until Paper drops them. It still writes the report for the frames it compared, and the calls it used. A call Paper didn't answer is noted on its own, since Paper may have counted it.
+
+What it can't stop: killed outright (`SIGKILL`), or with Node.js itself crashing (out of memory, say), it gets no time for a report or to tidy up. Chrome still quits with it, as it talks to Chrome over a pipe that closes then, and Paper's relay does too, but Chrome's profile (`pmirror-check-…`) stays in the temporary folder. A bug that calls `process.exit` takes Chrome and its profile away, but writes no report either.
+
+Its Chrome is offline but for what the mirror's pages load: Bunny Fonts and Paper's image hosts (`PREVIEW_HOSTS` in `bridge/render.mjs`), and the check's own pages on `127.0.0.1`. Any other name isn't found (`--host-resolver-rules`), and Chrome's own services are turned off, so it doesn't talk to Google (sign-in, Safe Browsing, component updates) and leaves no `com.google.Chrome.*` folders in the temporary folder.
+
+It only reads Paper, and changes nothing in it, not even which layer is selected: per page, `get_basic_info` (free); per frame, `get_jsx` and `get_screenshot` (2 counted calls), a counted picture for each layer the mirror can't draw itself (up to 4), and `finish_working_on_nodes` (free). A frame the mirror can't draw at all takes only its `get_jsx`. It prints how many counted calls it used. Nothing it makes is kept by the helper or the mirror.
+
+How it compares: two pixels differ when their colours are further apart than JPEG noise, after both pictures are softened by a pixel, and neither has a matching pixel a pixel away, since Paper smooths edges a little differently from Chrome. Then each 12 px square with pixels that differ, unless most of it does, is tried again with the mirror's picture moved by up to a pixel, in quarter-pixel steps. When a move matches better, the square is judged at that move. So text a fraction of a pixel over passes, and letters of another shape don't. Changes too faint for all that, like a soft shadow that's gone, are looked for in brightness only, in smooth areas. `spot` is there so one small thing gone wrong, like a missing icon, still fails in a big frame.
+
+How the defaults were chosen: frames of 390 × 640, 390 × 844 and 1440 × 2400 were drawn with the mirror in Chrome, once as they are and once changed, and compared with a JPEG of the first (Paper's screenshots are JPEGs) at quality 0.8 and 0.5. At 2x:
+
+- JPEG noise alone scored at most 0.14% changed and a 4.8% spot.
+- Arial for Helvetica scored a spot of 14 to 18%, text made black 17 to 19%, one wrong letter 22.5%, a letter added 15%, an underline gone 14.2%, opacity 0.9 11 to 12%, button corners of 24 px for 8 22%, and 0.01em more letter-spacing 18.7%. So a frame fails above 1% changed or a 10% spot.
+- 0.25 px more padding passes. 0.5 px fails (a 23% spot): Chrome puts text on whole pixels, so half a pixel moves it by one.
+- Some sit right on the 10% line, so they pass or fail with the frame and the JPEG: a grey a shade lighter (#555 for #333, 9.7 to 10.1%), opacity 0.9 at quality 0.5 (10.9%), and 0.005em more letter-spacing on short labels (10.4%).
+- It doesn't catch a "…" gone (8.3%), or corners of 8 px for 12 on a white card on white (0.2%).
+- At 1x, JPEG noise alone scored up to a 9.6% spot, so 1x allows 15%. Then a swapped font (Arial for Helvetica scored 3 to 6%), one wrong letter (9.6%), something moved by 1 px (under 1%), text a shade darker (#000 for #333, 12.3%) and a layer at 90% opacity (3.1%) all pass. It warns when a frame is at 1x. Compare at 2x when you can: it catches those.
+
+These numbers are the mirror against itself. They still need checking against Paper's own screenshots: Paper may draw text a little differently from Chrome. Before trusting a pass, run the check on a frame you know matches, and on one you changed, and look at their scores and `diff.png`.
+
+When a frame fails, open its `diff.png` and `overlay.png` to see what moved before changing anything. If a frame keeps failing for something that isn't drift, like a shader that doesn't hold still, give that frame a higher `spot` in the list instead of raising everyone's.
+
 ## Manual test checklist
 
 Run this before a release, on real Paper frames, and check the published version again afterwards. Note which of these you could check.
 
 **Paper**
 - [ ] `npm run check:paper` passes with a frame selected
+- [ ] `npm run check:render` passes on your frames in `render-check.json` (after `npm run build`), and nothing in its report looks off
 - [ ] In Live, the robot next to your avatar in Paper stays while you work and switch frames, without blinking, and the dots are only on the frame you're on
 - [ ] It goes within 2 seconds of pausing the mirror, switching to another browser tab, closing the last mirror tab or stopping the helper, and doesn't blink when you reload the tab
 - [ ] The dots by the frame's name go with it, also when Paper's window was covered or on another desktop at that moment
@@ -233,7 +319,7 @@ Run this before a release, on real Paper frames, and check the published version
 - [ ] Make the window taller than the design and lower again: an app's panels and sidebar reach the bottom, what's in them stays in place, and a login card stays in the middle.
 - [ ] Responsive mode: **Screen width** → Phone shows the preview 390 wide and centred, the frame reflows to it, <kbd>F</kbd>'s tip says 390, and a frame at its design width fits again. Drag either handle: both edges follow, it snaps to 390, 768 and 1280 with the width at the top, and a double-click fills the window. A comment being written is kept when the width changes, and comments open on their spot. Desktop in a smaller window fills the window with no handles. A reload keeps the width, a new tab fills the window
 - [ ] Comments: place, edit, delete, send; the pins follow the layout, turn green when resolved and open like any pin (green to dark glass), show the agent's note, and go once read (or at once with Show what changed off); ⌘Z (Ctrl+Z) sends the newest done one, or the open one, back to be undone, and does nothing while you type; the outline shows the layer's Paper name, ↑ and ↓ move it to the layer around it and back, and a click comments on the outlined layer; ⇧-click adds a layer to the comment you're writing (outlined while it's open, and again when you reopen it) and takes it off again
-- [ ] Prototype (with `?prototype` in the address, until it launches): select screens and a smaller frame, **Make a prototype**, click through and back; type in a field, leave and come back; show the password with its eye; press Enter in a field; open a sheet, modal or menu and close it by clicking outside; while commenting, a click comments; Cancel while it waits or works leaves no links
+- [ ] Prototype: select screens and a smaller frame, **Make a prototype**, click through and back; type in a field, leave and come back; show the password with its eye; press Enter in a field; open a sheet, modal or menu and close it by clicking outside; while commenting, a click comments; meanwhile the frame menu's button says Waiting for agent, then Iterating, in full, with no Send button, and is the name's width again after; Cancel while it waits or works leaves no links
 - [ ] Autopilot, and each agent you can: connect, wait, send, resolve, disconnect
 - [ ] Pause and Resume (button and <kbd>Space</kbd>, including with focus inside the preview)
 - [ ] Closing the tab stops Paper reads (check `bridge.log`)
@@ -261,20 +347,21 @@ Run this before a release, on real Paper frames, and check the published version
 | `GET /comments?file=ID`, `PUT` `{ comment }`, `DELETE …&id=ID` | `{ comments }`: the file's list. One comment at a time, so tabs never overwrite each other. |
 | `POST /comments/send?file=ID` | Sends the file's drafts: `{ comments, sent }` |
 | `GET /settings`, `POST /settings` | The page's settings: `{ showChanges }`. Turning it off deletes done comments |
-| `POST /comments/cancel?file=ID` | Takes back the file's sent comments no agent has yet, and stops Autopilot: `{ comments, cancelled }` |
+| `POST /comments/cancel?file=ID` | Takes back the file's sent comments no agent has yet, Autopilot's, and those a run of Autopilot the helper lost had. It stops Autopilot only if its Claude Code had listed some of them, or has nothing else (a new run goes on with other files'): `{ comments, cancelled }` |
 | `POST /comments/undo?file=ID&id=ID` | Sends one done comment back to the agent to be undone (⌘Z): `{ comments, sent }` |
 | `GET /layer-names?frame=ID` | The names of the frame's layers, for the outline while you comment: `{ frame, names }`. `names` is `null` while the mirror can't read Paper. `&again=1` asks Paper again when they're over 30 s old. |
 | `GET /links?file=ID` | The file's prototype links: `{ links }`, each `{ screen, layer, to, as }` (`to` is a frame's id, or `back`; `as` is `sheet`, `modal` or `menu` for one that opens over it, and none when it takes its place), or a field, `{ screen, layer, input }` (`text` or `password`) |
 | `POST /prototype?file=ID` | Asks the agent for a prototype of the frames selected in Paper, by itself, like a sent comment with `kind: 'prototype'`: `{ comments }`. 409 unless two or more frames of that file are selected. One at a time. |
-| `GET /autopilot`, `POST` `{ enabled }` | `{ enabled, available, running, step, error }` |
-| `GET /agents`, `POST /agents/connect` or `/agents/disconnect` `{ key }` | `{ agents, others, waiting }`. `key` is `claude`, `codex` or `cursor`. |
-| `POST /agent/hello`, `GET /agent/wait`, `/agent/next-send`, `/agent/comments`, `POST /agent/resolve` `{ ids, notes, reasons }`, `POST /agent/links` `{ id, links }` | For `pmirror mcp`. The two waits are long polls (`timeout` in seconds, `agent` the session). `wait` picks the comments up; `next-send` only says there are some. A prototype request comes with `outlines`, `{ id: outline }` of its screens, when the helper could read them. |
+| `GET /autopilot`, `POST` `{ enabled }` | `{ enabled, agent, name, available, running, step, error }`. `agent` is the one Autopilot runs (`claude`, `codex`, `gemini` or null); `enabled: true` turns it on with that one, or Claude Code. |
+| `GET /agents` (`?check=1` asks each agent again whether it's signed in), `POST /agents/connect`, `/agents/disconnect` or `/agents/sign-in` `{ key }` | `{ agents, others, waiting, autopilot }`. Each agent says `installed`, `configured`, `runs` (its command is found), `signedIn` (true, false or null when unknown), `signingIn` (its sign-in is under way), `signsInInTerminal` (Gemini CLI: Sign in opens a terminal) and `background` (Autopilot runs it). `key` is `claude`, `codex`, `gemini` or `cursor`; Sign in takes only one that runs. Connect on a signed-out agent that signs in in the background (Claude Code, Codex) starts its sign-in too. |
+| `POST /agent/hello`, `GET /agent/wait`, `/agent/next-send`, `/agent/comments`, `POST /agent/resolve` `{ ids, notes, reasons, agent, helper, sends }`, `POST /agent/links` `{ id, links, agent, helper, sends }` | For `pmirror mcp`. The two waits are long polls (`timeout` in seconds, `agent` the session). Autopilot's run (`agent=autopilot`) also sends `helper`, the start of the helper that ran it (`PMIRROR_HELPER_ID`, the id `GET /agent/helper` gives): a run of an earlier start gets nothing. Resolve and links change only comments that agent picked up and still has, and only the send of each it read: `sends` is `{ id: sentAt }` of what it listed, so its answer for your old words never lands on a comment you changed and sent again, whoever has it now, also after the helper restarted. Autopilot's run: those this start of the helper handed it, as the run listed them (it notes each comment's `sentAt` and `deliveredAt` then), so one the user changed and sent again during the run is the next run's. A run of an earlier start, which the helper lost in a crash, may still finish what that start handed it, if this start hasn't handed it on, it was picked up before this start began, and it's the send the run read. One the user took back, or changed and sent again, isn't the agent's any more, and stays as it is. A `pmirror mcp` from before 0.8 sends no `agent` or `sends`: it may change any picked-up comment except Autopilot's, and what it lists is picked up by no one, so only it frees that, by resolving it. Agents that were open when the helper updated to 0.8 should be restarted. `wait` picks the comments up; `next-send` only says there are some. A prototype request comes with `outlines`, `{ id: outline }` of its screens, when the helper could read them. |
 | `GET /fonts/<key>/<id>` | An installed font a preview uses (see [Fonts](#fonts)) |
+| `GET /shader-runtime/<hash>.js` | Paper's shader package, for the local page, which gives it to its previews. Public, like the page's files: `GET` and `HEAD`, the same answer whoever asks, no CORS. Kept by the browser for a year (`immutable`): another version has another address. |
 | `GET /` and the page's files | The local mirror page. Public, so it opens from links too. |
 
 ### Shaders and screenshot fallback
 
-- **Shaders.** Paper exports shader layers as components from `@paper-design/shaders-react` (Apache-2.0, pinned to the version Paper uses). The renderer turns each into a `div[data-mirror-shader]` with its props as JSON and adds `<script src="/shader-runtime.js" data-mirror-runtime>`. The page (`web/src/frame-runtime.js`) fetches the runtime once and inlines it, because Chrome won't let the sandboxed, origin-less preview frame load scripts from `localhost`. The frame CSP and both page CSPs allow the runtime by its SHA-256 hash. The page also adds the hash of the runtime it inlines to the frame's CSP, so shaders keep working while an installed helper is still on an older deploy. Until it starts, or without WebGL, each shader shows its base colour. With reduced motion, shaders show their still frame.
+- **Shaders.** Paper exports shader layers as components from `@paper-design/shaders-react` (Apache-2.0, pinned to the version Paper uses). The renderer turns each into a `div[data-mirror-shader]` with its props as JSON and adds `<script src="/shader-runtime.js" data-mirror-runtime>`. The page (`web/src/frame-runtime.js`) puts `<template data-mirror-runtime>` in its place, so a preview is about 100 KB instead of 590 KB. It downloads the script itself, once, from its own site's copy at `/shader-runtime/<hash>.js` (the helper, for its local page), checked by `integrity`. A preview with a shader asks the page for it (`mirror-need-shaders`), gets its text (`{ mirrorShaders }`) and runs it as an inline script, which the frame CSP allows by its SHA-256 hash. The preview never downloads it: it has no origin, and Chrome keeps nothing a page without one loads (its cache is split by site), so each preview would download it again. A preview loading out of sight says it's ready (`mirror-ready`) once its shaders run, or after a second without them. The page also adds the hash to the frame's CSP, so shaders keep working while an installed helper is still on an older deploy. A helper of another version has a preview script this page doesn't allow, which can't ask: its previews get the script in their page, as before 0.8. `/shader-runtime.js` is still served, without caching, for pages opened before an update. Until it starts, without WebGL, or while the page can't get the script, each shader shows its base colour. Only the edit that asks for the script waits for it, for a second at most, and only until the page says it hasn't got it yet. That second is the first ask's, and only until a try has failed: while a download is stuck or slow, a preview that asks after it is told at once that the page hasn't got it, and gets it when it comes, and once a try has failed every ask is told at once, the first of a new try too. A preview from a helper of another version is shown without it after a second (at once after a try that failed), and loaded again once it's there, if it's still the frame on screen with no edit since. The page gives up a download after 30 seconds (it stalled), then after 60 and 120 seconds following ones that failed, for a slow network. A 404, a reset or an `integrity` that doesn't match fail at once. It tries again with the next edit, at most every 5 seconds, by itself while a preview waits for it (5 seconds on, then 10, up to a minute apart), and when the network comes back (`online`), at once but no sooner than 5 seconds after the last failed try. So after a long failure, shaders can take a minute or more to appear once it's fixed, and two or three minutes after a long stall. A preview that asked is told when a try fails, a second after the first ask during the try on its way, or at once after a try has failed (`{ mirrorShaders: null }`), so it stops waiting, and gets the script whenever it comes. Its ask ends when it shows a frame without shaders (`mirror-no-shaders`) or another page takes its place, and nothing is tried for it after that. A tab still open after the helper went back to an older version shows base colours until it's reloaded. With reduced motion, shaders show their still frame.
 - **Image shaders** (Liquid Metal, Gem Smoke, Heatmap, Image Dithering, Paper Texture, Fluted Glass, Water, Halftone, Lens Distortion) need two things in the preview. Their images load with CORS: Paper's shader code decides that by comparing with `location.origin`, which is `"null"` in the sandboxed frame, so `web/src/shader-props.js` passes it an `<img crossorigin="anonymous">` instead of the URL. And `img-src` allows `blob:`, because Liquid Metal, Gem Smoke and Heatmap prepare their image into a blob URL first.
 - **After changing the helper**, restart an installed one so it downloads the new `bridge.mjs` (`launchctl kickstart -k gui/$(id -u)/app.papermirror.helper` on a Mac). Otherwise it keeps running the old build for up to 2 minutes, and longer while a preview tab stays open and in front.
 - **Vectors** are drawn from a list of SVG elements in `render.mjs`, with everything that only draws: markers, filters, masks, patterns, text on a path. Nothing else ever goes inside an `<svg>`: an HTML element there makes the browser close the drawing at that point.
@@ -321,7 +408,7 @@ Every edit arrives as a whole new preview. Loading it into the iframe again woul
 - Layers are matched by their Paper id, anything else by its place. What a shader draws is left to the shader (`web/src/shader-runtime.js`), which takes over new settings.
 - New pictures and fonts are loaded first, for at most a second. A font that the frame on screen uses too isn't waited for. A newer edit takes the place of one that's still waiting, without starting that second again.
 - Only the sheets marked `data-mirror-style` and `data-mirror-fonts` are replaced. Paper's shaders add a sheet of their own, and draw at the wrong scale without it.
-- The page sends the shaders' script along with a frame's first shader.
+- With a frame's first shader, the preview asks the page for the shaders' script (`mirror-need-shaders`), and waits for it as long as for a picture (a second) before it patches in the layers, or until the page says it hasn't got it yet. Later edits don't wait for it. Without it, the shaders show their base colour until the page gives it, and they run then: the preview isn't loaded anew. A frame without shaders ends the ask (`mirror-no-shaders`), and the next shader asks again.
 - The script is a string in the source, because the pages allow it by its hash: the same text has to come out of the build and the helper. `mirrorupdate` tells the rest of the preview's script (Fit, comment pins, the ⓘ) that something changed.
 
 **A preview's CSP and scripts can't change once it's loaded,** so `render.mjs` gives every frame the same ones, whatever it uses. Keep it that way, or switching between frames loads a new preview each time. That happens only for the first frame and after a helper update: the new one loads out of sight (`loadFrame`), and takes over when it's drawn and its fonts are there, or after 1.5 seconds. It's also what the page does when the preview doesn't answer within 3 seconds, and for a helper whose script the page doesn't know (a Vercel site that's newer than the installed helper).

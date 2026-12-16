@@ -38,7 +38,7 @@ A web page you visit could try to talk to `127.0.0.1:47831`. The helper blocks t
 - **No-Origin requests from other sites:** some requests (like an `<img>` tag) carry no `Origin`. The helper checks the browser's `Sec-Fetch-Site` header and refuses those requests to the live connection and the controls when they come from another site. Without this, a hostile page could keep a connection open and make the helper read Paper in the background, even though it couldn't see the result.
 - **Its own page opens from anywhere:** the files of the `localhost:47831` page are public (the same ones on npm and your site), so the helper serves them however you get there: typed, from the terminal, or from a link in a chat, a README or the setup page. A site that links to it can't show it inside its own page or reach into the tab it opens.
 - **DNS rebinding:** an attacker's domain could be made to point at `127.0.0.1`. The helper rejects any request whose `Host` isn't `127.0.0.1:47831` or `localhost:47831`.
-- **CORS:** the helper only sends `Access-Control-Allow-Origin` for your site, so no other page can read its responses.
+- **CORS:** the helper only sends `Access-Control-Allow-Origin` for your site, so no other page can read its responses. The installed fonts also go to the preview, which has no origin. Any other site gets `404` for them. Paper's shader package is public, like the page's own files (it's on npm): anyone gets the same answer, without `Access-Control-Allow-Origin`.
 
 The one exception is `GET /status`, which any page can call. It only says that a Paper Mirror helper exists and whether the calling site is allowed. That lets your setup page tell "not running" apart from "running for another site". It doesn't reveal your site's address, your designs, or anything about Paper. It does include the helper's version, so a website can tell that a visitor has Paper Mirror running.
 
@@ -50,7 +50,7 @@ The helper reads Paper only while a mirror tab from your site holds an open conn
 
 Paper's export is never executed. The helper parses it and rebuilds the page from an allow-list of static HTML and SVG ([details](how-it-works.md#from-jsx-to-a-safe-web-page)):
 
-- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are one small script of Paper Mirror's own (shortcuts, scroll position, comment pins, a prototype's links and fields with `?prototype`, and showing edits) and, for frames with shaders, Paper's shader package. Each is allowed by its exact hash
+- no scripts from the design, event handlers, iframes, embeds, forms that submit, or expressions. The only scripts a frame may run are one small script of Paper Mirror's own (shortcuts, scroll position, comment pins, the fields and buttons it finds and a prototype's links, and showing edits) and, for frames with shaders, Paper's shader package. Each is allowed by its exact hash
 - shader settings are plain data (numbers, colours, text), never code
 - images only from Paper's own storage, Paper's screenshots, or inline data
 - a strict Content Security Policy on every frame
@@ -62,29 +62,66 @@ The mirror page carries a Content Security Policy that only allows its own scrip
 
 ### Comments, agents and Autopilot
 
-- **Only your mirror page can write comments,** connect an agent or turn on Autopilot. These requests go through the same origin checks as the live connection.
-- **Connect changes one entry in one file,** only when you click it: `~/.claude.json`, `~/.codex/config.toml` or `~/.cursor/mcp.json`. The old file is kept next to it, ending in `.bak-pmirror`. **Disconnect** removes the entry. A file that isn't valid JSON (or TOML, for Codex) is left as it is.
-- **Autopilot is off until you turn it on,** and only runs when you send comments or ask for a prototype (only with `?prototype` in the mirror's address, until it launches). Its limits are [below](#what-autopilot-can-and-cant-do).
-- **`pmirror mcp` can't read your designs.** It only lists, waits for and resolves comments, and saves the links of a prototype (with `?prototype`). What it hands the agent is what the helper gave it: each comment with its layer, and for a prototype, the outline of the frames you selected.
+- **Only your mirror page can write comments,** connect an agent or open an agent's sign-in. These requests go through the same origin checks as the live connection.
+- **Connect changes one entry in one file,** only when you click it: `~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/settings.json` or `~/.cursor/mcp.json`. The old file is kept next to it, ending in `.bak-pmirror`. **Disconnect** removes the entry. A file that isn't valid JSON (or TOML, for Codex) is left as it is.
+- **Autopilot is off until you connect an agent** that can run in the background (Claude Code, Codex or Gemini CLI), and only runs when you send comments or ask for a prototype. One agent at a time: connecting another switches to it, and **Disconnect** turns it off. Its limits are [below](#what-autopilot-can-and-cant-do).
+- **Paper Mirror never handles your sign-in.** It asks the agent whether you're signed in (`claude auth status`, `codex login status`, and for Gemini CLI, whether its settings name a sign-in, and for a Google sign-in, whether its credentials file is there, without reading it). **Sign in** runs the agent's own sign-in in the background (`claude auth login` or `codex login`), which opens its provider's page in your browser: you approve there, and the agent saves its sign-in itself. Gemini CLI can only sign in in a terminal, so for it, **Sign in** opens `gemini` in a Terminal window.
+- **`pmirror mcp` can't read your designs.** It only lists, waits for and resolves comments, and saves the links of a prototype. What it hands the agent is what the helper gave it: each comment with its layer, and for a prototype, the outline of the frames you selected.
 
 ### What Autopilot can and can't do
 
-Autopilot runs your own Claude Code in the background (`claude -p`), without asking you anything. It gets Paper's tools and Paper Mirror's, and none of Claude Code's own.
+Autopilot runs the agent you connected in the background, without asking you anything: Claude Code (`claude -p`), Codex (`codex exec`) or Gemini CLI (`gemini -p`). Each run starts in a new, empty folder that's deleted after it, gets two MCP servers, Paper's and Paper Mirror's, and as few of the agent's own tools as that agent can be limited to. Each agent can be limited differently, so each is below.
 
-**It can**
+**With any of them, it can**
 
 - read and change the Paper file that's open, with all of Paper's tools, without asking first. Those tools can also save exports to your Downloads folder, and place an image from your computer in a design.
-- list and resolve the comments you've sent, and link the frames of a prototype you asked for (with `?prototype`)
+- list and resolve the comments you've sent, and link the frames of a prototype you asked for
 
-**It can't**
+**With any of them, it can't**
+
+- use your other MCP servers
+- run for more than 15 minutes (you can stop it sooner with Cancel)
+
+#### Claude Code
+
+It gets none of Claude Code's own tools, so it can't:
 
 - run commands
 - open, search, create or edit files on your computer, other than through Paper as above
 - fetch or search the web
-- use your other MCP servers
-- run for more than 15 minutes (you can stop it sooner with Cancel)
 
 Hooks you've set up in Claude Code still run, as in any of its sessions. Claude Code also keeps its own record of each run ([Privacy](privacy.md#on-your-computer)).
+
+#### Codex
+
+It runs without your own Codex settings (`--ignore-user-config`) or rules (`--ignore-rules`), in Codex's read-only sandbox, never asking for approval, so anything that would need it is refused. Its shell, web search, browsers, computer use, images, apps, plugins, memories, hooks and helper agents are turned off, and it reads no `AGENTS.md`. It saves no session (`--ephemeral`).
+
+We checked this with a real run of Codex 0.153 against a stand-in for Paper: it made the change it was asked for with Paper's tools. Asked to try, it had no tool to run a command, read a file or fetch a web page, and its sandbox refused to write a file. So it can't:
+
+- run commands
+- open, search, create or edit files on your computer, other than through Paper as above
+- fetch or search the web
+
+What Codex still has, because it can't be turned off for one run:
+
+- **Its code host.** Codex's models call every tool, Paper's too, from code they run in Codex's own JavaScript host. That host has no files or network of its own (in our run, it had no `fetch`).
+- **Its file editing tool,** `apply_patch`. The read-only sandbox refuses every change it tries.
+- **Tools to start helper agents,** still offered with that feature off. We haven't seen it use them, or tested what a helper could do.
+- **Your Codex skills.** It still loads the skills you've installed (in `~/.codex/skills` and `~/.agents/skills`), and can follow them only with the tools above.
+
+Codex reads its sign-in from `~/.codex` and keeps its own logs there, as on any run.
+
+#### Gemini CLI
+
+Its run gets a settings file of its own, in its empty folder, which comes before yours: none of Gemini CLI's own tools (`tools.core` is empty, and its shell, file, web and memory tools are excluded too), no skills, no hooks, none of its built-in helper agents, and no `GEMINI.md`. It loads no extensions (`-e none`) and only Paper's and Paper Mirror's servers (`--allowed-mcp-server-names`). It runs in its default approval mode: anything that would ask you is refused, since nobody is there to answer.
+
+So it can't run commands, open or edit files other than through Paper, or fetch or search the web. We haven't checked this with a real run yet.
+
+Your own Gemini CLI settings still apply where its own file doesn't change them, such as the model it uses.
+
+#### Cursor
+
+Cursor doesn't run in the background. Its command line (`cursor-agent`) can't be limited to Paper for one run: its shell can't be turned off, and your own MCP servers, hooks and plugins load with it. **Connect** still adds Paper Mirror to Cursor's settings, for when you have it open.
 
 **Up to version 0.7.2,** Autopilot could also read files in your computer's temporary folder, and others if your Claude Code settings allowed it.
 

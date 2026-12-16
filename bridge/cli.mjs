@@ -2,13 +2,13 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createBridge, PORT } from './service.mjs';
 import { loadAssets } from './assets.mjs';
-import { createStore, defaultDataDir } from './store.mjs';
+import { createStore, defaultDataDir, replaceFile } from './store.mjs';
 import { install, KEEP_EXIT_CODE, refreshNpmLauncher, UPDATE_EXIT_CODE } from './install.mjs';
 import { downloadNpmHelper, downloadSiteHelper, isNewer } from './update.mjs';
 import { checking, diagnose, report } from './doctor.mjs';
@@ -68,7 +68,8 @@ function openBrowser(url) {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
     : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]]
     : ['xdg-open', [url]];
-  execFile(cmd, args, { windowsHide: true }, () => {});
+  // cmd reads its line as it is: Node's quoting would turn "" into \"\".
+  execFile(cmd, args, { windowsHide: true, windowsVerbatimArguments: true }, () => {});
 }
 
 // Brings the launcher of an older npm install up to date. The running launcher
@@ -168,7 +169,9 @@ if (values.install || command === 'install') {
 
 if (values.background && local) await updateNpmLauncher();
 
-const store = createStore(defaultDataDir());
+// The data folder is this helper's once it has the port (bridge.listen opens
+// it): one waiting for another helper to close leaves it alone.
+const store = createStore(defaultDataDir(), { log: say, open: false });
 let bridge;
 try {
   bridge = createBridge({ sites, store, assets: await loadAssets(), version, log: say, onUpdate: () => installUpdate(), onViewer: () => onViewer() });
@@ -206,6 +209,10 @@ for (let waiting = false; ; waiting = true) {
     process.exit(1);
   }
 }
+// However it ends, what couldn't be saved yet gets a last try (once).
+process.on('exit', () => store.flush());
+// Ctrl+C, a quit, closing the terminal window (SIGHUP; on Windows SIGBREAK too).
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP', ...(process.platform === 'win32' ? ['SIGBREAK'] : [])];
 
 // Helpers pick up new versions (a newer release on npm, or a newer bridge.mjs
 // on the site) by downloading them and restarting:
@@ -256,6 +263,7 @@ function failedRecently(update) {
 // terminal has no launcher: it starts the new version itself, in the same
 // terminal, and stays as its parent so Ctrl+C and closing the window still stop it.
 let downloading = false;
+let handedOver = false; // a new helper started from this terminal runs now
 async function installUpdate() {
   const update = pendingUpdate;
   if (downloading || !update) return;
@@ -282,11 +290,20 @@ async function installUpdate() {
     bridge.setUpdate({ version: shown.version, note: shown.note, canInstall: true, failed: true });
     return;
   }
-  say('Restarting to update.');
   if (values.background) {
     // Put it in place for the launcher, which starts it when this one exits.
-    await writeFile(process.argv[1] + '.part', code);
-    await rename(process.argv[1] + '.part', process.argv[1]);
+    // When it can't be, the helper in place stays whole, and keeps running.
+    try {
+      await writeFile(process.argv[1] + '.part', code);
+      replaceFile(process.argv[1] + '.part', process.argv[1]);
+      say('Restarting to update.');
+    } catch (error) {
+      say(`Couldn’t put the new helper in place (${error.code ?? error.message}). Keeping this one.`);
+      await rm(process.argv[1] + '.part', { force: true }).catch(() => {});
+      downloading = false;
+      bridge.setUpdate({ version: shown.version, note: shown.note, canInstall: true, failed: true });
+      return;
+    }
     await bridge.close();
     // A changed launcher has to start again to use its new text. On a Mac,
     // launchd does that when it ends with an error.
@@ -294,10 +311,12 @@ async function installUpdate() {
   }
   const file = join(await mkdtemp(join(tmpdir(), 'paper-mirror-')), 'bridge.mjs');
   await writeFile(file, code);
+  say('Restarting to update.');
+  handedOver = true;
   const args = [file, ...process.argv.slice(2)];
   if (local && !args.includes('--no-open')) args.push('--no-open'); // the page is already open
   await bridge.close();
-  for (const signal of ['SIGINT', 'SIGTERM']) process.removeAllListeners(signal).on(signal, () => {}); // the new helper stops itself
+  for (const signal of STOP_SIGNALS) process.removeAllListeners(signal).on(signal, () => {}); // the new helper stops itself
   const child = spawn(process.execPath, args, { stdio: 'inherit' });
   child.on('exit', (code) => process.exit(code ?? 0));
   child.on('error', () => process.exit(1));
@@ -322,13 +341,15 @@ function scheduleUpdateCheck(delay = UPDATE_CHECK_MS) {
       else {
         if (pendingUpdate?.id !== found.id) pendingUpdate = { ...found, foundAt: Date.now() };
         const failed = failedRecently(found);
-        if (!failed && !bridge.watching) { await installUpdate(); return; }
+        // An install that works ends this helper. One that doesn't is offered
+        // in the toolbar, and checking goes on.
+        if (!failed && !bridge.watching) await installUpdate();
         // Someone is watching (or it can't install itself): offer it after an
         // hour, or now if an install didn't work.
-        if (failed || Date.now() - pendingUpdate.foundAt >= OFFER_AFTER_MS) offerUpdate();
+        else if (failed || Date.now() - pendingUpdate.foundAt >= OFFER_AFTER_MS) offerUpdate();
       }
     } catch { /* Offline or the site is down. Try again later. */ }
-    scheduleUpdateCheck();
+    if (!handedOver) scheduleUpdateCheck();
   }, delay);
 }
 
@@ -350,7 +371,7 @@ if (values.background) {
   say('');
 }
 
-for (const signal of ['SIGINT', 'SIGTERM']) {
+for (const signal of STOP_SIGNALS) {
   process.once(signal, async () => {
     say(values.background ? 'Stopping.' : '\nStopping Paper Mirror…');
     await bridge.close();

@@ -1,6 +1,6 @@
 {
   "name": "paper-mirror",
-  "version": "0.7.7",
+  "version": "0.8.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,8 @@
     "bridge": "node bridge/cli.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:paper": "node scripts/check-paper.mjs"
+    "check:paper": "node scripts/check-paper.mjs",
+    "check:render": "node scripts/check-render.mjs"
   },
   "dependencies": {
     "@babel/parser": "7.29.15",

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -21,10 +21,12 @@ describe('the mirror page', () => {
 });
 
 describe('the docs', () => {
-  it('say a prototype needs ?prototype in the address until it launches', () => {
-    for (const doc of ['docs/privacy.md', 'docs/security.md']) {
-      const unsaid = read(doc).split('\n').filter((line) => /prototype/i.test(line) && !line.includes('?prototype'));
-      expect(unsaid, doc).toEqual([]);
+  // Prototypes and the fields and buttons in any frame are on for everyone
+  // since 0.8.0: nothing says they need something in the address. (?detect=only
+  // stays, to see only what the detector finds.)
+  it('don’t say prototypes or the fields and buttons need ?prototype or ?detect', () => {
+    for (const doc of ['README.md', ...readdirSync(new URL('../docs/', import.meta.url)).filter((file) => file.endsWith('.md')).map((file) => `docs/${file}`)]) {
+      expect(read(doc), doc).not.toMatch(/\?prototype|\?detect(?!=only)/);
     }
   });
 });

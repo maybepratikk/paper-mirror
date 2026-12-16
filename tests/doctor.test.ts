@@ -52,6 +52,8 @@ function setup({
   }
   if (saved !== undefined) writeFileSync(join(dataDir, 'settings.json'), typeof saved === 'string' ? saved : JSON.stringify(saved));
   for (const [key, state] of Object.entries(agents)) {
+    // Cursor is its app, on a Mac: its folder alone could be left behind.
+    if (state === 'installed' && key === 'cursor') mkdirSync(join(home, 'Applications', 'Cursor.app'), { recursive: true });
     if (state === 'installed') mkdirSync(agentFiles(home)[key].dir, { recursive: true });
     else if (typeof state === 'object') setUpAgent(home, key, state.command, state.args(home));
     else if (state !== 'disconnected') setUpAgent(home, key, state === 'gone' ? join(home, 'old-node', 'bin', 'node') : process.execPath);
@@ -345,8 +347,8 @@ describe('pmirror doctor: agents', () => {
     const installed = await run({ claude: null, agents: { codex: 'installed', cursor: 'installed' } });
     expect(installed.texts).toContain('warn No agent is connected to Paper Mirror');
     expect(fixFor(installed.results, 'No agent')).toBe('Connect Codex or Cursor in the mirror’s Agents menu.');
-    expect(fixFor((await run({ agents: { codex: 'installed' } })).results, 'No agent')).toBe('Connect Claude Code or Codex in the mirror’s Agents menu, or turn on Autopilot.');
-    expect(fixFor((await run({ claude: null, agents: {} })).results, 'No agent')).toBe('Install Claude Code, Codex or Cursor, or add Paper Mirror’s MCP server to your agent.');
+    expect(fixFor((await run({ agents: { codex: 'installed' } })).results, 'No agent')).toBe('Connect Claude Code or Codex in the mirror’s Agents menu.');
+    expect(fixFor((await run({ claude: null, agents: {} })).results, 'No agent')).toBe('Install Claude Code, Codex, Gemini CLI or Cursor, or add Paper Mirror’s MCP server to your agent.');
     expect((await run({ autopilot: true, agents: {} })).texts.some((t) => t.includes('No agent'))).toBe(false);
   });
 
@@ -415,7 +417,7 @@ describe('pmirror doctor: agents', () => {
       expect(texts, name).toContain(`warn Couldn’t read Cursor’s settings in ${join('~', '.cursor', 'mcp.json')}`);
       expect(fixFor(results, 'Couldn’t read Cursor'), name).toBe(fix);
       // Connect won't fix it, so it isn't suggested for that one.
-      expect(fixFor(results, 'No agent'), name).toBe('Connect Claude Code or Codex in the mirror’s Agents menu, or turn on Autopilot.');
+      expect(fixFor(results, 'No agent'), name).toBe('Connect Claude Code or Codex in the mirror’s Agents menu.');
       if (name === 'locked') chmodSync(agentFiles(home).cursor.config, 0o644);
     }
   });
@@ -436,7 +438,7 @@ describe('pmirror doctor: agents', () => {
       const texts = results.map((r) => `${r.status} ${r.text}`);
       expect(texts, key).toContain(`warn Couldn’t read ${KNOWN.find((agent) => agent.key === key).name}’s settings in ${join('~', where)}`);
       expect(texts, key).toContain('warn No agent is connected to Paper Mirror');
-      expect(results.some((r) => r.fix?.includes('Install Claude Code, Codex or Cursor')), key).toBe(false);
+      expect(results.some((r) => r.fix?.includes('Install Claude Code, Codex, Gemini CLI or Cursor')), key).toBe(false);
       expect(fixFor(results, 'No agent'), key).toBeUndefined();
     }
   });
@@ -635,7 +637,7 @@ describe('the helper tells the doctor which Claude Code it runs', () => {
     const bridge = createBridge({ sites: [site], store: createStore(), paperFactory: () => ({ async connect() {}, async basicInfo() { throw new Error('closed'); }, async selection() { return { selectedNodes: [] }; }, async close() {} }), autopilotOptions: { claude: () => '/opt/claude' } });
     try {
       const base = `http://127.0.0.1:${await bridge.listen(0)}`;
-      expect(await (await fetch(`${base}/autopilot`)).json()).toMatchObject({ available: true, claude: '/opt/claude' });
+      expect(await (await fetch(`${base}/autopilot`)).json()).toMatchObject({ claude: '/opt/claude' });
       expect(await (await fetch(`${base}/autopilot`, { headers: { Origin: site } })).json()).not.toHaveProperty('claude');
     } finally {
       await bridge.close();

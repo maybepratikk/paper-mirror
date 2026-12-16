@@ -3,11 +3,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, statSync, existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { install, KEEP_EXIT_CODE, LABEL, macFiles, refreshNpmLauncher, windowsFiles, UPDATE_EXIT_CODE } from '../bridge/install.mjs';
+import { install, KEEP_EXIT_CODE, LABEL, macFiles, refreshNpmLauncher, TASK_NAME, windowsFiles, UPDATE_EXIT_CODE } from '../bridge/install.mjs';
 import { MAC_UNINSTALL, startCommand } from '../bridge/commands.mjs';
+import { powershell } from './powershell';
 
 const site = 'https://example-mirror.vercel.app';
 const temp = () => mkdtempSync(join(tmpdir(), "pm it's-"));
+const WINDOWS = process.platform === 'win32';
 
 describe('install at login', () => {
   it('registers a macOS LaunchAgent without touching the real system (fake launchctl)', async () => {
@@ -20,8 +22,10 @@ describe('install at login', () => {
     const plist = join(home, 'Library/LaunchAgents', `${LABEL}.plist`);
     expect(calls.map((c) => c.slice(0, 2))).toEqual([['launchctl', 'bootout'], ['launchctl', 'bootstrap']]);
     expect(calls[1][3]).toBe(plist);
-    execFileSync('plutil', ['-lint', plist]);
+    if (process.platform === 'darwin') execFileSync('plutil', ['-lint', plist]);
     expect(readFileSync(plist, 'utf8')).toContain('<key>RunAtLoad</key><true/>');
+    // Windows has no executable bit, or sh, to check them with.
+    if (WINDOWS) return;
     const launcher = join(dir, 'Paper Mirror Helper');
     expect(statSync(launcher).mode & 0o111).not.toBe(0);
     execFileSync('sh', ['-n', launcher]);
@@ -76,7 +80,8 @@ describe('install at login', () => {
     expect(win).not.toContain("--site");
   });
 
-  it("only takes a newer helper from npm (or one for a helper too broken to ask)", () => {
+  // The macOS launcher is a shell script; the next test runs Windows' own.
+  it.skipIf(WINDOWS)("only takes a newer helper from npm (or one for a helper too broken to ask)", () => {
     // Runs the real launcher with a stand-in for npm and for both helpers.
     const started = (keep: string) => {
       const dir = temp();
@@ -95,6 +100,52 @@ describe('install at login', () => {
     expect(started("process.exit(0)")).toBe("from npm --background");
     expect(started("throw new Error('broken')")).toBe("from npm --background");
   });
+
+  it.runIf(WINDOWS)("only takes a newer helper from npm on Windows too (or one for a helper too broken to ask)", async () => {
+    // Runs the real launcher in PowerShell, with a stand-in for npm and for both helpers.
+    const started = async (keep: string) => {
+      const dir = temp();
+      const bridge = (name: string, answer: string) => `#!/usr/bin/env node\nif (process.argv[2] === 'keep') { ${answer} }\nconsole.log('${name}', ...process.argv.slice(2));\n`;
+      mkdirSync(join(dir, "npm/package"), { recursive: true });
+      writeFileSync(join(dir, "npm/package/bridge.mjs"), bridge("from npm", ""));
+      // The launcher runs it in its folder. A path with a drive letter would
+      // be read as another computer's by some tars.
+      writeFileSync(join(dir, "npm-cli.cjs"), `const { relative } = require('path');\nrequire('child_process').execFileSync('tar', ['-czf', relative(process.cwd(), process.argv.at(-1)) + '/pmirror-1.2.3.tgz', '-C', 'npm', 'package/bridge.mjs']);`);
+      writeFileSync(join(dir, "bridge.mjs"), bridge("installed", keep));
+      const { launcher, launcherScript } = windowsFiles({ site: null, dir, node: process.execPath, npmCli: join(dir, "npm-cli.cjs") });
+      writeFileSync(launcher, launcherScript);
+      const { status, output } = await powershell(launcher);
+      expect(status, output).toBe(0);
+      expect(existsSync(join(dir, ".update"))).toBe(false);
+      return readFileSync(join(dir, "bridge.log"), "utf8").replace(/^\uFEFF/, "").trim();
+    };
+    // Windows' launcher names the download without its folder.
+    expect(await started(`process.exit(process.argv[3] === 'pmirror-1.2.3.tgz' ? ${KEEP_EXIT_CODE} : 0)`)).toBe("installed --background");
+    expect(await started("process.exit(0)")).toBe("from npm --background");
+    expect(await started("throw new Error('broken')")).toBe("from npm --background");
+  }, 120_000);
+
+  // For real: this changes what starts at sign-in, so only on a CI machine,
+  // never on a PC that may have the helper installed.
+  it.runIf(WINDOWS && process.env.GITHUB_ACTIONS === 'true')('installs at sign-in on Windows, and uninstalls, for real', async () => {
+    const dir = temp();
+    // A helper that stays running, as the real one does. Nothing answers at
+    // the site, so the launcher keeps it.
+    writeFileSync(join(dir, 'bridge.mjs'), "setInterval(() => {}, 1000);\n");
+    const { method } = await install({ site: 'http://127.0.0.1:9', dir, node: process.execPath, platform: 'win32' });
+    expect(['task', 'startup']).toContain(method);
+    const { status, output } = await powershell(join(dir, 'uninstall.ps1'));
+    expect(status, output).toBe(0);
+    expect(output).toContain('Paper Mirror helper removed.');
+    expect(existsSync(dir)).toBe(false);
+    // Nothing is left to start at sign-in.
+    const check = join(mkdtempSync(join(tmpdir(), 'pm-left-')), 'left.ps1');
+    writeFileSync(check, `$task = Get-ScheduledTask -TaskName '${TASK_NAME}' -ErrorAction SilentlyContinue
+$link = Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) '${TASK_NAME}.lnk')
+Write-Output "$([bool]$task) $link"
+`);
+    expect((await powershell(check)).output.trim()).toBe('False False');
+  }, 120_000);
 
   it("answers the launcher: keep the current helper unless npm's is newer", () => {
     const answer = (file: string) => spawnSync(process.execPath, ["--import", "data:text/javascript,globalThis.PAPER_MIRROR_VERSION='0.7.9'", "bridge/cli.mjs", "keep", file]).status;

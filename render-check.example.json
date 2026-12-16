@@ -1,0 +1,8 @@
+{
+  "scale": 2,
+  "frames": [
+    "Example frame",
+    { "frame": "Example frame with a shader", "tolerance": { "spot": 20 } },
+    { "frame": "Example frame on another page", "page": "the page's id in Paper" }
+  ]
+}

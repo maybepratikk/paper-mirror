@@ -22,7 +22,8 @@ Find what you're seeing below. Most problems come down to one of three things: t
 - [The Send button says "Connect an agent"](#the-send-button-says-connect-an-agent)
 - [The button stays on "Waiting for agent"](#the-button-stays-on-waiting-for-agent)
 - [The button stays on "Iterating"](#the-button-stays-on-iterating)
-- [Autopilot isn't in the Agents menu](#autopilot-isnt-in-the-agents-menu)
+- [Your agent isn't in the Agents menu](#your-agent-isnt-in-the-agents-menu)
+- [An agent says "Sign in first"](#an-agent-says-sign-in-first)
 - [Autopilot stopped, or couldn't do a comment](#autopilot-stopped-or-couldnt-do-a-comment)
 - [An agent says "Set up", but not "Connected"](#an-agent-says-set-up-but-not-connected)
 - [Codex stops waiting after a minute](#codex-stops-waiting-after-a-minute)
@@ -46,7 +47,7 @@ Find what you're seeing below. Most problems come down to one of three things: t
 npx pmirror doctor
 ```
 
-It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design file, the helper and its port, Autopilot and your Claude Code's version, the agents connected to Paper Mirror, the login item, updates) and says what to do about each problem. It only reads: it never changes an agent's settings or turns Autopilot on or off, and it costs no Paper calls. It works for Vercel installs too.
+It checks everything Paper Mirror needs (Node.js, Paper Desktop with a design file, the helper and its port, Autopilot and the agent it runs, your Claude Code's version, the agents connected to Paper Mirror, the login item, updates) and says what to do about each problem. It only reads: it never changes an agent's settings or turns Autopilot on or off, and it costs no Paper calls. It works for Vercel installs too.
 
 ## Two quick checks
 
@@ -170,7 +171,7 @@ While the mirror is on, Paper shows a robot next to your avatar, and moving dots
 
 ### The Send button says "Connect an agent"
 
-Nothing can take your comments yet. Click it, then turn on **Autopilot** or connect an agent. Your comments stay as drafts until then.
+Nothing can take your comments yet. Click it, then **Connect** an agent. Your comments stay as drafts until then. Connect Claude Code, Codex or Gemini CLI in the menu that click opens and they go at once, with no second Send.
 
 ### The button stays on "Waiting for agent"
 
@@ -178,25 +179,38 @@ The comments were sent, and no agent has picked them up yet. Connected isn't the
 
 To take them all back, click the button (it reads **Cancel**): they're drafts again. To change one, click its pin and edit or delete it.
 
+Connecting an agent doesn't take comments that are already waiting: Autopilot only takes what you send while it's on. To give them to it, click **Cancel**, then Send again.
+
 ### The button stays on "Iterating"
 
 An agent picked the comments up and hasn't resolved them yet.
 
 - **Using your own agent?** Look at its chat: it may be asking you something, or it stopped before calling `resolve_comments`. Ask it to resolve the ones it has done. The mirror can't stop an agent that has the comments: stop it in its chat. If you quit the agent, about 15 seconds later its comments say **Waiting for agent** again, with Cancel, and the next agent (or Autopilot) gets them.
-- **Using Autopilot?** Open the Agents menu (the plug) to see what it's doing. To stop it, click the button (it reads **Cancel**). It also stops by itself after 15 minutes, or when the helper stops. Either way, what it didn't finish comes back as drafts, or to an agent once the helper is back.
+- **Using Autopilot?** Open the Agents menu (the plug) to see what it's doing. To stop it, click the button (it reads **Cancel**): this file's comments come back as drafts, and it goes on with any other file's. It also stops by itself after 15 minutes, or when the helper stops. Either way, what it didn't finish comes back as drafts. If the helper stopped, it's picked up again about 15 seconds after the helper is back: by an agent that's waiting, or else by Autopilot if it's on. Otherwise it says **Waiting for agent**, with Cancel.
 - To change a comment, click its pin and edit it. It becomes a draft, and the agent's resolve leaves it alone.
 
-### Autopilot isn't in the Agents menu
+### Your agent isn't in the Agents menu
 
-It's listed when the helper finds Claude Code's `claude` command (`claude.exe` on Windows). Having only the Claude desktop app isn't enough. Install [Claude Code](https://claude.com/claude-code), run `claude` once to sign in, then reload the mirror.
+An agent is listed when the helper finds its command:
 
-The helper looks in your `PATH` and in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`.
+- **Claude Code:** `claude` (`claude.exe` on Windows). Having only the Claude desktop app isn't enough.
+- **Codex:** `codex`, the Codex plugin's own copy (`~/.codex/plugins/.plugin-appserver/codex`), or the one inside the ChatGPT app on a Mac.
+- **Gemini CLI:** `gemini`.
+- **Cursor:** the Cursor app.
+
+The helper looks in your `PATH` and in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` (and `~/.claude/local` for Claude Code). Install the agent, then reload the mirror.
+
+### An agent says "Sign in first"
+
+You're not signed in to that agent, or its sign-in ran out. Click **Sign in** (for Claude Code and Codex, **Connect** does this too): the agent's own sign-in page opens in your browser, and the row says **Finish signing in in your browser** until you've approved there. For Gemini CLI, a Terminal window opens instead: choose **Login with Google**. The row changes by itself once you're in. Paper Mirror never sees your password.
+
+If the row goes back to **Sign in** without your browser opening, sign in from a terminal instead (`claude auth login` or `codex login`), then reopen the Agents menu. Codex signs in on port 1455, so a sign-in already open in another window stops this one.
 
 ### Autopilot stopped, or couldn't do a comment
 
-Hover the Send button for the reason. If it says **Update Claude Code**, yours is older than 2.0.31: run `claude update`.
+Hover the Send button for the reason. If it says **Update Claude Code**, yours is older than 2.0.31: run `claude update`. If it says **Sign in to** your agent, see [above](#an-agent-says-sign-in-first). If it says **Codex can't use any of its models with your account**, Codex refused its own default model and each model it lists for your account: check your plan in Codex.
 
-Otherwise, check that Paper Desktop is open on the file, and that `claude` works in a terminal (you're signed in, and your plan's limit isn't used up). Then press Send again.
+Otherwise, check that Paper Desktop is open on the file, and that your agent works in a terminal (you're signed in, and your plan's limit isn't used up). Then press Send again.
 
 ### An agent says "Set up", but not "Connected"
 
@@ -279,7 +293,7 @@ That's how `npx pmirror` works: it runs while its terminal is open. Run `npx pmi
 - how you run it (installed from npm, `npx pmirror` in a terminal, or a Vercel site)
 - what `npx pmirror doctor` prints
 - the Paper Mirror version, from http://127.0.0.1:47831/status
-- the last 50 lines of `bridge.log` (it has no designs in it. If Autopilot failed, it has Claude Code's error message, so read it before you share it)
+- the last 50 lines of `bridge.log` (it has no designs in it. If Autopilot failed, it has your agent's error message, so read it before you share it)
 - what the mirror page says
 
 ---

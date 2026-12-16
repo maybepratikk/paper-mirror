@@ -3,8 +3,8 @@
 import { build } from 'esbuild';
 import { appendFile, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { LOCAL_FILES } from '../bridge/assets.mjs';
-import { pageCsp, scriptHash } from '../bridge/render.mjs';
+import { LOCAL_FILES, shaderRuntimeFile } from '../bridge/assets.mjs';
+import { frameKeyHash, pageCsp, scriptHash } from '../bridge/render.mjs';
 import { PORT } from '../bridge/service.mjs';
 
 const root = new URL('../', import.meta.url);
@@ -58,17 +58,26 @@ export async function buildAll({ quiet = false } = {}) {
   await rm(at('web/dist'), { recursive: true, force: true });
   await mkdir(at('web/dist'), { recursive: true });
 
-  const pages = await build({
-    entryPoints: { app: at('web/src/app.js'), phone: at('web/src/phone.js') },
-    outdir: at('web/dist'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
-    minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info', metafile: true,
-  });
   // Shader frames load this separately, so frames stay small (it's ~150 KB gzipped).
   const shaderRuntime = await build({
     entryPoints: { 'shader-runtime': at('web/src/shader-runtime.js') },
     outdir: at('web/dist'), bundle: true, format: 'iife', platform: 'browser', target: 'es2022',
     minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info', metafile: true,
     define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  // The pages fetch it from an address named after it, which the site keeps for
+  // a year (vercel.json) and the helper serves too, and hand it to previews. They
+  // are told where it is, its hash, and the hash of the previews' own script,
+  // which asks for it. /shader-runtime.js stays for pages opened before a deploy.
+  const runtimeBytes = await readFile(at('web/dist/shader-runtime.js'));
+  const runtimeFile = shaderRuntimeFile(runtimeBytes);
+  await mkdir(at('web/dist/shader-runtime'), { recursive: true });
+  await writeFile(at('web/dist' + runtimeFile.path), runtimeBytes);
+  const pages = await build({
+    entryPoints: { app: at('web/src/app.js'), phone: at('web/src/phone.js') },
+    outdir: at('web/dist'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
+    minify: true, legalComments: 'none', logLevel: quiet ? 'warning' : 'info', metafile: true,
+    define: { PAPER_MIRROR_SHADERS: JSON.stringify({ ...runtimeFile, frames: frameKeyHash }) },
   });
   await mkdir(at('web/dist/icons'), { recursive: true });
   // Icons: favicon.svg follows the system's light or dark theme, favicon.ico is
@@ -80,7 +89,7 @@ export async function buildAll({ quiet = false } = {}) {
   }
   // Vercel pages carry their CSP in a meta tag. The bridge's local copy gets
   // its CSP from a header instead, because it must allow the relay site.
-  const runtimeHash = scriptHash(await readFile(at('web/dist/shader-runtime.js'), 'utf8'));
+  const runtimeHash = scriptHash(runtimeBytes.toString('utf8'));
   const templates = {};
   for (const page of ['index.html', 'phone.html']) {
     const template = await readFile(at('web/' + page), 'utf8');

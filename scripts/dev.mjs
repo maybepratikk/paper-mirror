@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { loadAssets } from '../bridge/assets.mjs';
 import { createBridge, PORT } from '../bridge/service.mjs';
 import { buildAll } from './build.mjs';
+import { devBridgeOptions } from './dev-bridge.mjs';
 
 process.env.PAPER_MIRROR_MEMORY_STORE = '1';
 const SITE_PORT = 3000;
@@ -19,6 +20,10 @@ const routes = {
 };
 const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 const rewrites = { '/': '/index.html', ...Object.fromEntries(vercel.rewrites.map(({ source, destination }) => [source, destination])) };
+// The headers vercel.json gives a path (its sources here are a path, or a folder with (.*)).
+const headersFor = (path) => Object.fromEntries(vercel.headers
+  .filter(({ source }) => (source.endsWith('(.*)') ? path.startsWith(source.slice(0, -4)) : path === source))
+  .flatMap(({ headers }) => headers.map(({ key, value }) => [key, value])));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 
 await buildAll({ quiet: true });
@@ -51,7 +56,7 @@ const server = createServer(async (req, res) => {
     const file = fileURLToPath(new URL('../web/dist' + url.pathname, import.meta.url));
     if (!file.startsWith(fileURLToPath(new URL('../web/dist/', import.meta.url)))) throw new Error('Outside dist');
     const bytes = await readFile(file);
-    res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }).end(bytes);
+    res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store', ...headersFor(url.pathname) }).end(bytes);
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Not found');
   }
@@ -60,7 +65,7 @@ await new Promise((resolve) => server.listen(SITE_PORT, '127.0.0.1', resolve));
 console.log(`Site: ${site}`);
 
 if (!process.argv.includes('--site-only')) {
-  const bridge = createBridge({ sites: [site], assets: await loadAssets(), log: console.log });
+  const bridge = createBridge(devBridgeOptions({ sites: [site], assets: await loadAssets(), log: console.log }));
   await bridge.listen(PORT);
   console.log(`Bridge: http://localhost:${PORT} (for ${site})`);
 } else {

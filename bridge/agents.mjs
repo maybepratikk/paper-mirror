@@ -12,6 +12,7 @@ import { readToml } from './toml.mjs';
 export const KNOWN = [
   { key: 'claude', name: 'Claude Code' },
   { key: 'codex', name: 'Codex' },
+  { key: 'gemini', name: 'Gemini CLI' },
   { key: 'cursor', name: 'Cursor' },
 ];
 
@@ -20,6 +21,7 @@ export function agentKey(clientName = '') {
   const name = clientName.toLowerCase();
   if (name.includes('claude')) return 'claude';
   if (name.includes('codex')) return 'codex';
+  if (name.includes('gemini')) return 'gemini';
   if (name.includes('cursor')) return 'cursor';
   return 'other';
 }
@@ -34,13 +36,18 @@ export function agentFiles(home = homedir()) {
   return {
     claude: { dir: join(home, '.claude'), config: join(home, '.claude.json') },
     codex: { dir: join(home, '.codex'), config: join(home, '.codex', 'config.toml') },
+    gemini: { dir: join(home, '.gemini'), config: join(home, '.gemini', 'settings.json') },
     cursor: { dir: join(home, '.cursor'), config: join(home, '.cursor', 'mcp.json') },
   };
 }
 
-// Installed (its folder exists, or its command for Claude Code) and whether
-// Paper Mirror is in its config.
-export function scanAgents({ home = homedir(), claudeBin = () => null } = {}) {
+// Whether each agent is installed, whether Paper Mirror is in its config, and
+// whether it runs in the background when the user sends (its command line is
+// here: bins, key -> where it is or null). Claude Code and Codex are installed
+// when their folder or config is there too, Gemini CLI only with its command,
+// and Cursor with its command or, on a Mac, its app: a ~/.cursor left behind
+// by an old install isn't Cursor.
+export function scanAgents({ home = homedir(), claudeBin = () => null, bins = {}, apps = process.platform === 'darwin' ? [join(home, 'Applications'), '/Applications'] : null } = {}) {
   const files = agentFiles(home);
   const result = {};
   for (const { key } of KNOWN) {
@@ -48,8 +55,10 @@ export function scanAgents({ home = homedir(), claudeBin = () => null } = {}) {
     let configured = false;
     if (key === 'codex') configured = Boolean(codexServer(read(config) ?? ''));
     else configured = Boolean(json(config)?.mcpServers?.pmirror);
-    const installed = existsSync(dir) || existsSync(config) || (key === 'claude' && Boolean(claudeBin()));
-    result[key] = { installed, configured };
+    const runs = Boolean((key === 'claude' ? bins.claude ?? claudeBin : bins[key])?.());
+    const installed = runs || (key === 'cursor' && apps ? apps.some((folder) => existsSync(join(folder, 'Cursor.app')))
+      : key !== 'gemini' && (existsSync(dir) || existsSync(config)));
+    result[key] = { installed, configured, runs };
   }
   return result;
 }
@@ -180,7 +189,8 @@ export function connectAgent(key, { command, args, home = homedir() }) {
   }
   if (before !== null) copyFileSync(config, `${config}.bak-pmirror`);
   const data = before === null || !before.trim() ? {} : JSON.parse(before);
-  data.mcpServers = { ...(data.mcpServers ?? {}), pmirror: { type: 'stdio', command, args, env: {} } };
+  // Gemini CLI's servers have no type: it tells them by command or url.
+  data.mcpServers = { ...(data.mcpServers ?? {}), pmirror: key === 'gemini' ? { command, args } : { type: 'stdio', command, args, env: {} } };
   writeFileSync(config, JSON.stringify(data, null, 2));
 }
 
@@ -265,8 +275,8 @@ export function createAgentRegistry({ onChange = () => {}, onGone = () => {}, no
       };
     },
     has: (id) => sessions.has(id),
-    // Autopilot's own pmirror mcp isn't one of the user's agents.
+    // Autopilot's own pmirror mcp isn't one of the user's agents, waiting or not.
     list: () => [...sessions.values()].filter(({ id }) => id !== AUTOPILOT_AGENT).map(({ id, key, name, version, waiting }) => ({ id, key, name, version, waiting: waiting > 0 })),
-    waiting: () => [...sessions.values()].some((session) => session.waiting > 0),
+    waiting: () => [...sessions.values()].some((session) => session.id !== AUTOPILOT_AGENT && session.waiting > 0),
   };
 }

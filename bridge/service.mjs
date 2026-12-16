@@ -5,9 +5,12 @@ import { pageCsp, scriptHash } from './render.mjs';
 import { createStore } from './store.mjs';
 import { createFontIndex } from './fonts.mjs';
 import { createReadStream } from 'node:fs';
+import { shaderRuntimeFile } from './assets.mjs';
 import { Watcher } from './watcher.mjs';
 import { createComments, MAX_COMMENT_BYTES } from './comments.mjs';
-import { AUTOPILOT_AGENT, createAutopilot, findClaude } from './autopilot.mjs';
+import { AUTOPILOT_AGENT, createAutopilot } from './autopilot.mjs';
+import { createSignIns, openInTerminal as nodeOpenInTerminal, runInBackground, runShort } from './agent-cli.mjs';
+import { RUNNERS } from './runners.mjs';
 import { AGENT_GRACE, KNOWN, connectAgent, createAgentRegistry, disconnectAgent, scanAgents } from './agents.mjs';
 
 export const PORT = 47831;
@@ -22,15 +25,20 @@ function normalizeSite(site) {
 
 // The bridge is the only process that talks to Paper. Browsers reach it on
 // 127.0.0.1 only, and only from the site(s) it was started for.
-export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, onViewer = null, onCommentsSent = null, autopilotOptions = {}, agentsHome = undefined, mcpCommand = { command: process.execPath, args: [process.argv[1], 'mcp'] }, fontIndex = createFontIndex(), agentGrace = AGENT_GRACE } = {}) {
+// mcpScript is the file an agent runs as `node <file> mcp`, for Paper Mirror's
+// MCP server: what Connect writes into its settings, and what Autopilot's runs
+// start. The helper's own file has an mcp mode; one that doesn't (the dev
+// script) passes one that does.
+export function createBridge({ sites = [], paperFactory, store = createStore(), assets = new Map(), version = 'dev', log = () => {}, onUpdate = null, onViewer = null, onCommentsSent = null, autopilotOptions = {}, agentsHome = undefined, openInTerminal = nodeOpenInTerminal, runLogin = runInBackground, mcpScript = process.argv[1], mcpCommand = { command: process.execPath, args: [mcpScript, 'mcp'] }, fontIndex = createFontIndex(), agentGrace = AGENT_GRACE } = {}) {
   const comments = createComments({
     store,
-    onSent: (batch) => { onCommentsSent?.(batch); autopilot.sent(); },
+    // Autopilot, if it's on and no agent is waiting, is handed this batch.
+    onSent: (batch) => { onCommentsSent?.(batch); autopilot.sent(batch.comments); },
     // The agent resolved some: every open tab shows them done (or without
     // them, if the user turned that off), and the design they changed.
     onChange: ({ fileId, comments: list }) => { broadcast('comments', { fileId, comments: list }); watcher.edited(fileId); },
     keepResolved: () => settingsNow().showChanges,
-    isHeld: (taker) => holds(taker),
+    isHeld: (taker, comment) => holds(taker, comment),
   });
   // The page's settings, with their defaults.
   const settingsNow = () => ({ showChanges: store.settings().showChanges !== false });
@@ -40,53 +48,124 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     // When an agent goes, the comments it had wait for an agent again.
     onGone: () => freeGone(),
   });
-  // Every agent that could pick up comments: live, installed, set up or not.
+  // Every agent that could pick up comments: live, installed, set up or not,
+  // whether it runs in the background (its command is here), whether it's
+  // signed in (null while that isn't known), and the one that's on.
   function agentsStatus() {
-    const scan = scanAgents({ home: agentsHome, claudeBin: autopilotOptions.claude ?? findClaude });
+    const scan = scanAgents({ home: agentsHome, bins: Object.fromEntries(KNOWN.map(({ key }) => [key, () => autopilot.find(key)])) });
     const live = agents.list();
+    const on = autopilot.agent();
     return {
-      agents: KNOWN.map(({ key, name }) => ({ key, name, ...scan[key], live: live.filter((session) => session.key === key) })),
+      agents: KNOWN.map(({ key, name }) => ({ key, name, ...scan[key], signedIn: scan[key].runs ? signIns.get(key) : null, signingIn: logins.has(key), signsInInTerminal: Boolean(RUNNERS[key]?.loginNeedsTerminal), background: on === key, live: live.filter((session) => session.key === key) })),
       others: live.filter((session) => session.key === 'other'),
       waiting: agents.waiting(),
     };
   }
+  // Each agent's own answer to whether it's signed in. A run that fails to
+  // sign in says so too (see autopilot.mjs).
+  const signIns = createSignIns({
+    check: autopilotOptions.signedIn ?? ((key) => { const bin = autopilot.find(key); return bin ? RUNNERS[key].signedIn(bin, runShort) : null; }),
+    onChange: () => { broadcast('agents', agentsStatus()); broadcast('autopilot', autopilot.status()); },
+  });
+  // Sign in runs the agent's own sign-in in the background, which opens its
+  // page in the browser (logins: the ones under way). When it ends, the agent
+  // is asked again. One that can only sign in in a terminal (Gemini CLI)
+  // opens in one, and is asked again every few seconds, until it's signed in
+  // or a few minutes have gone.
+  const logins = new Map();
+  function signIn(key, bin) {
+    if (RUNNERS[key].loginNeedsTerminal) {
+      openInTerminal(RUNNERS[key].login(bin));
+      watchSignIn(key);
+      return;
+    }
+    if (logins.has(key)) return;
+    const login = runLogin(RUNNERS[key].login(bin), {
+      onExit: (result) => {
+        logins.delete(key);
+        if (result !== 0 && !closed) log(`sign in ${key}: ${result instanceof Error ? result.message : `ended (${result})`}`);
+        if (closed) return;
+        void signIns.refresh(key).then(() => { broadcast('agents', agentsStatus()); broadcast('autopilot', autopilot.status()); });
+      },
+    });
+    if (login) logins.set(key, login);
+  }
+  const signingIn = new Map();
+  function watchSignIn(key) {
+    clearInterval(signingIn.get(key));
+    const until = Date.now() + 5 * 60_000;
+    const timer = setInterval(() => {
+      if (closed || Date.now() > until) { clearInterval(timer); signingIn.delete(key); return; }
+      void signIns.refresh(key).then((value) => { if (value === true && signingIn.get(key) === timer) { clearInterval(timer); signingIn.delete(key); } });
+    }, 3000);
+    timer.unref?.();
+    signingIn.set(key, timer);
+  }
   // This start of the helper: Autopilot's run checks it's still working for it.
   const helperId = randomUUID();
+  const startedAt = Date.now();
   const autopilot = createAutopilot({
-    comments, store, log, helperId, ...autopilotOptions, agentWaiting: () => agents.waiting(),
+    comments, store, log, helperId, script: mcpScript, ...autopilotOptions, signIns, agentWaiting: () => agents.waiting(),
     notify: (status) => broadcast('autopilot', status),
     onRevert: (fileId) => { broadcast('comments', { fileId, comments: comments.list(fileId) }); watcher.edited(fileId); },
     onClaim: (fileId) => broadcast('comments', { fileId, comments: comments.list(fileId) }),
   });
-  // Whether a taker still has the comments it picked up: a live session, or
-  // Autopilot while it runs (a run the helper lost, when it crashed, stops by
-  // itself). Right after the helper starts, every taker has them for as long
-  // as an agent has to come back: one still at work is back as soon as its
-  // pmirror mcp finds the helper again, and its comments mustn't go to a
-  // second agent, or to Autopilot, meanwhile.
+  // Whether a taker still has a comment it picked up: a live session, or
+  // Autopilot while it runs, if this start of the helper handed it the comment
+  // (a run the helper lost, when it crashed, stops by itself). Right after the
+  // helper starts, every taker has them for as long as an agent has to come
+  // back: one still at work is back as soon as its pmirror mcp finds the
+  // helper again, and its comments mustn't go to a second agent, or to
+  // Autopilot, meanwhile.
   let justStarted = true;
-  function holds(taker) {
+  function holds(taker, comment) {
     if (justStarted) return true;
-    return taker === AUTOPILOT_AGENT ? autopilot.running : agents.has(taker);
+    return taker === AUTOPILOT_AGENT ? autopilot.running && autopilot.has(comment) : agents.has(taker);
   }
   // The comments of a taker that's gone wait for an agent again: open tabs
   // hear so, waiting agents get them (comments.release wakes them), and
-  // Autopilot takes them if it's on and no agent is waiting. Once the helper
-  // has started, so does anything sent that no agent has.
-  let closed = false;
-  function freeGone(started = false) {
-    if (closed) return;
-    const freed = comments.release();
-    for (const file of freed) broadcast('comments', file);
-    if ((freed.length || started) && comments.unclaimed()) autopilot.sent();
+  // Autopilot is handed them if it's on and no agent is waiting. Once the
+  // helper has started, so are those of a taker that didn't come back (its
+  // own run the helper lost too). What was waiting for an agent already
+  // waits on.
+  let closed = false, listening = false;
+  function freeGone() {
+    if (closed || !listening) return;
+    const { files, freed } = comments.release();
+    for (const file of files) broadcast('comments', file);
+    if (freed.length) autopilot.sent(freed);
   }
-  const starting = setTimeout(() => { justStarted = false; freeGone(true); }, agentGrace);
+  // The grace starts when this is the helper (it may wait for another one to close first).
+  const grace = () => setTimeout(() => { justStarted = false; freeGone(); }, agentGrace);
+  let starting = grace();
   starting.unref?.();
   // Whether another agent has this comment: then it's never handed to agent too.
   const heldByOther = (comment, agent) => {
     const by = comment.deliveredAt ? comment.deliveredTo : null;
-    return Boolean(by) && by !== agent && holds(by);
+    return Boolean(by) && by !== agent && holds(by, comment);
   };
+  // Whether this agent may resolve this comment, or give it back: one that was
+  // picked up, and that no other agent has. Sent again, a comment is no agent's
+  // until one picks it up. A pmirror mcp of 0.8 or later says which send of
+  // each comment it read (sends, id -> sentAt): only that one is its to finish,
+  // not one you changed and sent again since. Autopilot's run only the send of
+  // a comment it read, of those this start of the helper handed it (see
+  // autopilot.mjs). A run the helper lost (it crashed), finishing in the moment
+  // before it stops, only what an earlier start handed it, if nothing happened
+  // to it since: this start hasn't handed it anyone, and it wasn't taken back
+  // or sent again. A pmirror mcp from before 0.8 doesn't say who it is, or what
+  // it read: it may resolve what it could then, except what Autopilot has.
+  function mayResolve(comment, agent, helper, sends) {
+    if (!comment.deliveredAt) return false;
+    if (sends !== undefined && !(sends && typeof sends === 'object' && Object.hasOwn(sends, comment.id) && sends[comment.id] === (comment.sentAt ?? null))) return false;
+    if (agent === AUTOPILOT_AGENT) {
+      if (comment.deliveredTo !== AUTOPILOT_AGENT || typeof helper !== 'string' || !helper) return false;
+      if (helper === helperId) return autopilot.mayResolve(comment);
+      return !autopilot.has(comment) && comment.deliveredAt < startedAt;
+    }
+    const as = typeof agent === 'string' ? agent : comment.deliveredTo === AUTOPILOT_AGENT ? null : comment.deliveredTo;
+    return !heldByOther(comment, as);
+  }
   const siteOrigins = sites.map(normalizeSite);
   const localOrigins = [`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`];
   const allowedOrigins = new Set([...siteOrigins, ...localOrigins]);
@@ -104,9 +183,11 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
   // the watcher only does while you can see it), or to take its marks away after.
   const canRead = () => Boolean(watcher?.active || watcher?.unmarking);
   const onCall = () => store.recordCall();
-  // Frames with shaders allow the inlined /shader-runtime.js by this hash.
+  // Frames with shaders allow the shaders' script by this hash, and load it from
+  // the address named after it.
   const runtimeAsset = assets.get('/shader-runtime.js');
   const runtimeHash = runtimeAsset ? scriptHash(runtimeAsset.bytes.toString('utf8')) : null;
+  const runtimeFile = runtimeAsset ? shaderRuntimeFile(runtimeAsset.bytes) : null;
   // Installed fonts a preview uses are served at /fonts/<key>/<id>. The key is
   // new at every start, so other websites can't probe which fonts are installed.
   const fontKey = randomUUID().replaceAll('-', '');
@@ -275,6 +356,17 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return;
     }
 
+    // The shaders' script, for the local page, which hands it to its previews.
+    // It's public, like the page's other files (the same bytes are on npm and
+    // the site), and what's at this address never changes, so the browser keeps
+    // it and the page fetches it once.
+    if (runtimeFile && url.pathname === runtimeFile.path) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }).end(); return; }
+      res.writeHead(200, { 'Content-Type': runtimeAsset.mime, 'Content-Length': runtimeAsset.bytes.length, 'Cache-Control': 'public, max-age=31536000, immutable' });
+      res.end(req.method === 'HEAD' ? undefined : runtimeAsset.bytes);
+      return;
+    }
+
     if (req.method === 'OPTIONS') {
       const preflightOk = url.pathname === '/status' || (origin && allowedOrigins.has(origin));
       res.writeHead(preflightOk ? 204 : 403, {
@@ -304,7 +396,7 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
     // allowed site(s) and the helper's own page. Requests without an Origin
     // header must not come from another site either: an <img> pointing at
     // /events would otherwise keep a stream open and make the helper read Paper.
-    const live = url.pathname === '/events' || url.pathname.startsWith('/control/') || url.pathname === '/comments' || url.pathname === '/comments/send' || url.pathname === '/comments/cancel' || url.pathname === '/comments/undo' || url.pathname === '/layer-names' || url.pathname === '/links' || url.pathname === '/prototype' || url.pathname === '/autopilot' || url.pathname === '/settings' || url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect' || url.pathname.startsWith('/agent/');
+    const live = url.pathname === '/events' || url.pathname.startsWith('/control/') || url.pathname === '/comments' || url.pathname === '/comments/send' || url.pathname === '/comments/cancel' || url.pathname === '/comments/undo' || url.pathname === '/layer-names' || url.pathname === '/links' || url.pathname === '/prototype' || url.pathname === '/autopilot' || url.pathname === '/settings' || url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect' || url.pathname === '/agents/sign-in' || url.pathname.startsWith('/agent/');
     const fetchSite = req.headers['sec-fetch-site'];
     if (live && (origin ? !allowedOrigins.has(origin) : fetchSite === 'cross-site' || fetchSite === 'same-site')) {
       res.writeHead(403, cors).end();
@@ -317,28 +409,64 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       return;
     }
 
-    // Agents: GET who's connected and installed; POST /agents/connect { key }
-    // adds Paper Mirror to that agent's config (the user clicked Connect).
-    if (url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect') {
-      const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify(agentsStatus()));
-      if (url.pathname === '/agents' && req.method === 'GET') { reply(); return; }
+    // Agents: GET who's connected and installed (?check=1, the menu opened:
+    // each agent that runs in the background is asked whether it's signed in,
+    // and open tabs hear the answer). POST /agents/connect { key } (the user
+    // clicked Connect) adds Paper Mirror to that agent's config, and makes an
+    // agent whose command is here the one that runs in the background on Send:
+    // only one at a time. One that's signed out and signs in in the background
+    // (Claude Code, Codex) starts its sign-in then, so Connect is one click.
+    // /agents/disconnect takes it out of the config and turns it off.
+    // /agents/sign-in runs the agent's own sign-in (see signIn): it asks for
+    // what it needs in the browser or a terminal, never here.
+    if (url.pathname === '/agents' || url.pathname === '/agents/connect' || url.pathname === '/agents/disconnect' || url.pathname === '/agents/sign-in') {
+      const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' }).end(JSON.stringify({ ...agentsStatus(), autopilot: autopilot.status() }));
+      if (url.pathname === '/agents' && req.method === 'GET') {
+        if (url.searchParams.get('check') === '1') for (const { key } of KNOWN) if (autopilot.find(key)) void signIns.refresh(key);
+        reply();
+        return;
+      }
       if (url.pathname === '/agents' || req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
-      const connect = url.pathname === '/agents/connect';
-      readJson(req, 1000).then((body) => {
-        if (!KNOWN.some((agent) => agent.key === body?.key)) { res.writeHead(400, cors).end(); return; }
-        try { if (connect) connectAgent(body.key, { ...mcpCommand, home: agentsHome }); else disconnectAgent(body.key, { home: agentsHome }); } catch (error) { log(`connect ${body.key}: ${error.message}`); res.writeHead(500, cors).end(); return; }
+      readJson(req, 1000).then(async (body) => {
+        const key = body?.key;
+        if (!KNOWN.some((agent) => agent.key === key)) { res.writeHead(400, cors).end(); return; }
+        const bin = autopilot.find(key);
+        if (url.pathname === '/agents/sign-in') {
+          if (!bin) { res.writeHead(400, cors).end(); return; }
+          try { signIn(key, bin); } catch (error) { log(`sign in ${key}: ${error.message}`); res.writeHead(500, cors).end(); return; }
+          broadcast('agents', agentsStatus());
+          reply();
+          return;
+        }
+        const connect = url.pathname === '/agents/connect';
+        // Its config, so opening the agent itself works too. One whose
+        // settings can't be read is left as it is, and still runs in the
+        // background: that doesn't use them.
+        try { if (connect) connectAgent(key, { ...mcpCommand, home: agentsHome }); else disconnectAgent(key, { home: agentsHome }); } catch (error) {
+          log(`${connect ? 'connect' : 'disconnect'} ${key}: ${error.message}`);
+          if (!bin) { res.writeHead(500, cors).end(); return; }
+        }
+        if (connect && bin) {
+          if (await signIns.refresh(key) === false && !RUNNERS[key].loginNeedsTerminal) {
+            try { signIn(key, bin); } catch (error) { log(`sign in ${key}: ${error.message}`); }
+          }
+          autopilot.setAgent(key);
+        } else if (!connect && autopilot.agent() === key) autopilot.setAgent(null);
         broadcast('agents', agentsStatus());
         reply();
       }, () => res.writeHead(400, cors).end());
       return;
     }
 
-    // Autopilot: GET its status, POST { enabled } to switch it. Asked without
-    // an Origin (pmirror doctor, or this helper's own page), it also says which
-    // Claude Code it runs, so the doctor checks that one.
+    // Autopilot: GET its status, POST { enabled } to switch it (on is Claude
+    // Code: Connect in the Agents menu chooses another). Asked without an
+    // Origin (pmirror doctor, or this helper's own page), it also says which
+    // Claude Code it finds, so the doctor checks that one, where the command
+    // of the agent that's on is (bin), and whether it's signed in.
     if (url.pathname === '/autopilot') {
+      const on = autopilot.agent();
       const reply = () => res.writeHead(200, { ...cors, 'Content-Type': 'application/json' })
-        .end(JSON.stringify(origin ? autopilot.status() : { ...autopilot.status(), claude: autopilot.claudePath() }));
+        .end(JSON.stringify(origin ? autopilot.status() : { ...autopilot.status(), claude: autopilot.claudePath(), bin: on ? autopilot.find(on) : null, signedIn: on ? signIns.get(on) : null }));
       if (req.method === 'GET') { reply(); return; }
       if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
       readJson(req, 1000).then((body) => { autopilot.setEnabled(body?.enabled === true); reply(); }, () => res.writeHead(400, cors).end());
@@ -424,13 +552,14 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
         reply(result);
         return;
       }
-      // Cancel: sent comments no agent has yet come back as drafts, and
-      // Autopilot stops (what it hadn't resolved comes back when it has).
-      // Another agent that has them works on in its own chat.
+      // Cancel: the file's sent comments no agent has yet come back as drafts,
+      // and so do those Autopilot has (see autopilot.mjs), and those a run of
+      // it the helper lost had, during the start-up grace: that run is being
+      // stopped anyway. Another agent that has them works on in its own chat.
       if (url.pathname === '/comments/cancel') {
         if (req.method !== 'POST') { res.writeHead(405, cors).end(); return; }
-        autopilot.cancel();
-        const result = comments.cancel(fileId);
+        autopilot.cancel(fileId);
+        const result = comments.cancel(fileId, (comment) => comment.deliveredTo === AUTOPILOT_AGENT && !autopilot.has(comment));
         broadcast('comments', { fileId, comments: result.comments });
         reply(result);
         return;
@@ -458,6 +587,16 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       const pickedUp = (batch) => {
         for (const fileId of new Set(batch.map((comment) => comment.file))) broadcast('comments', { fileId, comments: comments.list(fileId) });
       };
+      // Autopilot's Claude Code picks nothing up: it gets only what Autopilot
+      // was handed, at once, for list_comments and wait_for_comments alike.
+      // A run of an earlier start of the helper (it crashed) gets nothing.
+      if ((url.pathname === '/agent/comments' || url.pathname === '/agent/wait') && req.method === 'GET' && url.searchParams.get('agent') === AUTOPILOT_AGENT) {
+        const own = url.searchParams.get('helper') === helperId ? autopilot.own() : [];
+        if (own.length) pickedUpAt = Date.now();
+        autopilot.listed(own);
+        withOutlines(own).then((list) => reply({ comments: list }));
+        return;
+      }
       // Listing counts as picking up, so wait_for_comments won't hand them over again.
       if (url.pathname === '/agent/comments' && req.method === 'GET') {
         const agent = url.searchParams.get('agent');
@@ -503,7 +642,8 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       if (url.pathname === '/agent/links' && req.method === 'POST') {
         readJson(req, 200_000).then(
           (body) => {
-            const result = typeof body?.id === 'string' ? comments.link(body.id, body.links) : null;
+            const mine = (comment) => mayResolve(comment, body?.agent, body?.helper, body?.sends);
+            const result = typeof body?.id === 'string' ? comments.link(body.id, body.links, mine) : null;
             if (!result) { reply({ linked: null }); return; }
             outlines.delete(body.id);
             broadcast('comments', { fileId: result.fileId, comments: result.comments });
@@ -517,7 +657,12 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
       if (url.pathname === '/agent/resolve' && req.method === 'POST') {
         readJson(req, 100_000).then(
           // The ones it couldn't do go back first: never resolved as done too.
-          (body) => { const returned = comments.giveBack(body?.reasons); reply({ resolved: comments.resolve(body?.ids, body?.notes), returned }); },
+          // Only the caller's own (see mayResolve).
+          (body) => {
+            const mine = (comment) => mayResolve(comment, body?.agent, body?.helper, body?.sends);
+            const returned = comments.giveBack(body?.reasons, mine);
+            reply({ resolved: comments.resolve(body?.ids, body?.notes, mine), returned });
+          },
           () => { if (!res.headersSent) res.writeHead(400, cors).end(); },
         );
         return;
@@ -563,20 +708,40 @@ export function createBridge({ sites = [], paperFactory, store = createStore(), 
         server.listen(listenPort, '127.0.0.1', () => { server.removeListener('error', reject); resolve(); });
       });
       port = server.address().port;
+      // It's the helper now: the data folder is its own, and agents have
+      // their grace from now to come back.
+      listening = true;
+      store.open?.();
+      clearTimeout(starting);
+      justStarted = true;
+      starting = grace();
+      starting.unref?.();
       return port;
     },
     async close() {
       closed = true;
       clearTimeout(starting);
+      for (const timer of signingIn.values()) clearInterval(timer);
+      for (const login of logins.values()) login.stop();
+      // What Autopilot has is the user's again now, and it starts nothing more.
       autopilot.stop();
       for (const id of [...viewers.keys()]) watcher.removeViewer(id);
-      store.flush();
-      await watcher.close();
-      for (const res of viewers.values()) res.end();
-      viewers.clear();
-      if (!server) return;
-      server.closeAllConnections();
-      await new Promise((resolve) => server.close(resolve));
+      try {
+        await watcher.close();
+        for (const res of viewers.values()) res.end();
+        viewers.clear();
+        if (!server) return;
+        // In one go, so no request comes in between: what's waiting gets its
+        // last try once nothing can change anything any more, and before the
+        // port is free, so a helper that takes it next can't open the folder
+        // while this one still saves.
+        server.closeAllConnections();
+        store.flush();
+        await new Promise((resolve) => server.close(resolve));
+      } finally {
+        // Not listening, or closing failed: it still gets its try (once).
+        store.flush();
+      }
     },
   };
 }

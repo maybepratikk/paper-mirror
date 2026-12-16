@@ -188,36 +188,244 @@ describe('shader settings in the browser', () => {
   });
 });
 
-describe('inlining the shader runtime', () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
-  const runtimeCode = 'console.log("shaders")';
-  const page = (hash: string) => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-keys=' ${hash}; img-src data:"><body><script src="/shader-runtime.js" data-mirror-runtime defer></script></body>`;
-  async function runtimeHash() {
-    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(runtimeCode));
-    return `'sha256-${Buffer.from(digest).toString('base64')}'`;
+describe('the shader runtime in a preview', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.resetModules(); });
+  // What the build tells the page: where its copy of the runtime is, its hash,
+  // and the hash of the previews' own script, which this page allows.
+  const runtime = { path: '/shader-runtime/AbC-12_xyzAbC-12.js', integrity: 'sha256-new=', frames: "'sha256-keys='" };
+  const tag = '<script src="/shader-runtime.js" data-mirror-runtime defer></script>';
+  const page = (hash: string, keys = "'sha256-keys='") => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${keys} ${hash}; img-src data:"><body>${tag}</body>`;
+  const asks = '<template data-mirror-runtime></template>';
+  const code = 'window.mirrorShaders = "$&"';
+  async function load({ built = true, answer = async () => new Response(code) } = {}) {
+    if (built) vi.stubGlobal('PAPER_MIRROR_SHADERS', runtime);
+    vi.stubGlobal('fetch', vi.fn(answer));
+    return import('../web/src/frame-runtime.js');
   }
+  const previewOf = () => { const said: any[] = []; return { said, postMessage: (message: any) => said.push(message) }; };
 
-  it('allows the runtime it inlines even when the helper is from an older deploy', async () => {
-    vi.stubGlobal('fetch', async () => new Response(runtimeCode));
-    const { withRuntime } = await import('../web/src/frame-runtime.js');
-    const html = await withRuntime(page("'sha256-older='"));
-    expect(html).toContain(`<script>${runtimeCode}</script>`);
-    expect(html).toContain(`script-src ${await runtimeHash()} 'sha256-keys=' 'sha256-older='`);
-  });
-
-  it('adds nothing when the helper already allows this runtime, or the frame has no shaders', async () => {
-    vi.stubGlobal('fetch', async () => new Response(runtimeCode));
-    const { withRuntime } = await import('../web/src/frame-runtime.js');
-    const hash = await runtimeHash();
-    const html = await withRuntime(page(hash));
-    expect(html.split(hash)).toHaveLength(2);
+  it('keeps the preview small: the preview asks the page, which fetches it once, by its hash', async () => {
+    const { withRuntime, giveShaders } = await load();
+    expect(await withRuntime(page("'sha256-older='"))).toBe(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-new=' 'sha256-keys=' 'sha256-older='; img-src data:"><body>${asks}</body>`);
+    expect(await withRuntime(page("'sha256-new='"))).toBe(page("'sha256-new='").replace(tag, asks));
     expect(await withRuntime('<body><p>No shaders</p></body>')).toBe('<body><p>No shaders</p></body>');
+    // Two previews ask, one while it's still on its way.
+    const [one, two] = [previewOf(), previewOf()];
+    giveShaders(one);
+    giveShaders(two);
+    await vi.waitFor(() => expect([...one.said, ...two.said]).toEqual([{ mirrorShaders: code }, { mirrorShaders: code }]));
+    giveShaders(one);
+    await vi.waitFor(() => expect(one.said).toHaveLength(2));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('/shader-runtime/AbC-12_xyzAbC-12.js', { integrity: 'sha256-new=', signal: expect.any(AbortSignal) });
   });
 
-  it('keeps the script tag if the runtime cannot be fetched', async () => {
-    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
-    const { withRuntime } = await import('../web/src/frame-runtime.js');
-    const html = page("'sha256-older='");
-    expect(await withRuntime(html)).toBe(html);
+  it('puts it in the page of a preview from a helper of another version, whose script can’t ask', async () => {
+    const { withRuntime } = await load();
+    expect(await withRuntime(page("'sha256-older='", "'sha256-other-keys='")))
+      .toBe(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-new=' 'sha256-other-keys=' 'sha256-older='; img-src data:"><body><script>${code}</script></body>`);
+  });
+
+  // Answers as fetch gives them: the script, or a 404.
+  const works = async () => ({ ok: true, text: async () => code });
+  const missing = async () => ({ ok: false });
+
+  const notYet = { mirrorShaders: null };
+  const given = { mirrorShaders: code };
+
+  it('tells a preview when a try fails, so it doesn’t wait, and gives it the script when a later try, by itself, works', async () => {
+    vi.useFakeTimers();
+    const { giveShaders, shaderCode } = await load({ answer: missing as any });
+    const preview = previewOf();
+    giveShaders(preview);
+    await vi.advanceTimersByTimeAsync(0);
+    // It's told, once: it shows its edits at once, with its shaders' base colours.
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(preview.said).toEqual([notYet]);
+    // An edit right after doesn't try again.
+    expect(await shaderCode()).toBe(null);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // By itself: 5 s on, then 10 s after that, and the preview isn't told again.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(preview.said).toEqual([notYet]);
+    // Another asks, within 5 s of that try: it's told at once, and both get it
+    // when the next try works, 20 s on.
+    vi.mocked(fetch).mockImplementation(works as any);
+    const another = previewOf();
+    giveShaders(another);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([preview.said, another.said, vi.mocked(fetch).mock.calls.length]).toEqual([[notYet], [notYet], 3]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect([preview.said, another.said]).toEqual([[notYet, given], [notYet, given]]);
+    expect(fetch).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('tries again when the network comes back, at once, but no sooner than 5 s after the last try, however often it comes and goes', async () => {
+    vi.useFakeTimers();
+    const heard: Record<string, () => void> = {};
+    vi.stubGlobal('addEventListener', (type: string, listener: () => void) => { heard[type] = listener; });
+    const { giveShaders } = await load({ answer: missing as any });
+    const preview = previewOf();
+    giveShaders(preview);
+    await vi.advanceTimersByTimeAsync(0);
+    // It comes and goes 20 times in the next 2 s: one try, 5 s after the last.
+    for (let n = 0; n < 20; n++) { heard.online(); await vi.advanceTimersByTimeAsync(100); }
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    // Back 6 s after that try (its next is 10 s after it): at once.
+    vi.mocked(fetch).mockImplementation(works as any);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    heard.online();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([preview.said, vi.mocked(fetch).mock.calls.length]).toEqual([[notYet, given], 3]);
+  });
+
+  it('keeps one ask per preview, and stops trying for one that no longer needs it', async () => {
+    vi.useFakeTimers();
+    const { giveShaders, dropAsk } = await load({ answer: missing as any });
+    const preview = previewOf();
+    giveShaders(preview);
+    await vi.advanceTimersByTimeAsync(0);
+    // It asks again (the script didn't run there): its latest ask stands for both.
+    giveShaders(preview);
+    vi.mocked(fetch).mockImplementation(works as any);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(preview.said).toEqual([notYet, notYet, given]);
+    // A preview that shows a frame without shaders ('mirror-no-shaders'), or is
+    // replaced, needs nothing more: it isn't tried for.
+    vi.resetModules();
+    const page = await load({ answer: missing as any });
+    const [left, stays] = [previewOf(), previewOf()];
+    page.giveShaders(left);
+    page.giveShaders(stays);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    page.dropAsk(left);
+    vi.mocked(fetch).mockImplementation(works as any);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([left.said, stays.said]).toEqual([[notYet], [notYet, given]]);
+    // Nobody waits: nothing more is tried.
+    vi.resetModules();
+    const quiet = await load({ answer: missing as any });
+    const gone = previewOf();
+    quiet.giveShaders(gone);
+    await vi.advanceTimersByTimeAsync(0);
+    quiet.dropAsk(gone);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again at most once per edit, a few seconds apart, and not by itself when no preview waits', async () => {
+    vi.useFakeTimers();
+    const { giveShaders, shaderCode } = await load({ answer: missing as any });
+    expect(await shaderCode()).toBe(null);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(await shaderCode()).toBe(null);
+    expect(await shaderCode()).toBe(null);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    // A preview that's gone doesn't keep it trying.
+    giveShaders({ ...previewOf(), closed: true } as any);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads a preview from a helper of another version again only while it’s still the one on screen', async () => {
+    vi.useFakeTimers();
+    const { withRuntime } = await load({ answer: missing as any });
+    const older = page("'sha256-older='", "'sha256-other-keys='");
+    let onScreen = true;
+    const later = vi.fn();
+    expect(await withRuntime(older, later, () => onScreen)).toBe(older);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    // Another frame, or an edit: it's no longer tried for, and never loaded again.
+    onScreen = false;
+    vi.mocked(fetch).mockImplementation(works as any);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(later).not.toHaveBeenCalled();
+  });
+
+  it('gives up a download that stalls, so the next try can work', async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const stalls = (_: string, { signal }: { signal: AbortSignal }) => new Promise((_done, fail) => {
+      signals.push(signal);
+      signal?.addEventListener('abort', () => fail(new DOMException('The operation was aborted.', 'AbortError')));
+    });
+    const { giveShaders, shaderCode } = await load({ answer: stalls as any });
+    const preview = previewOf();
+    giveShaders(preview);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(signals[0].aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([signals[0].aborted, preview.said]).toEqual([true, [notYet]]);
+    // Tried again 5 s on, with longer to finish, and this time it works.
+    vi.mocked(fetch).mockImplementation(works as any);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(preview.said).toEqual([notYet, given]);
+    expect(await shaderCode()).toBe(code);
+  });
+
+  it('once a try has failed, tells the first to ask in the next try at once, and still gives it the script when it comes', async () => {
+    vi.useFakeTimers();
+    const stalls = (_: string, { signal }: { signal: AbortSignal }) => new Promise((_done, fail) => {
+      signal?.addEventListener('abort', () => fail(new DOMException('The operation was aborted.', 'AbortError')));
+    });
+    const { giveShaders, dropAsk, shaderCode } = await load({ answer: stalls as any });
+    const preview = previewOf();
+    giveShaders(preview);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(preview.said).toEqual([notYet]);
+    // It shows a frame without shaders: nothing is tried while no preview waits.
+    dropAsk(preview);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // Back on a shader frame: the edit starts a new try, slow but working, and
+    // the preview asks. It shows the frame at once, not a second later.
+    vi.mocked(fetch).mockImplementation((() => new Promise((done) => setTimeout(() => done({ ok: true, text: async () => code }), 2000))) as any);
+    void shaderCode();
+    giveShaders(preview);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(preview.said).toEqual([notYet, notYet]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(preview.said).toEqual([notYet, notYet, given]);
+  });
+
+  it('shows a preview from a helper of another version at once without it, and gives its page with it once it’s here', async () => {
+    vi.useFakeTimers();
+    let finish = (_answer: unknown) => {};
+    const { withRuntime } = await load({ answer: (() => new Promise((done) => { finish = done; })) as any });
+    const older = page("'sha256-older='", "'sha256-other-keys='");
+    const later = vi.fn();
+    const shown = withRuntime(older, later);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await shown).toBe(older);
+    expect(later).not.toHaveBeenCalled();
+    finish({ ok: true, text: async () => code });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(later.mock.calls).toEqual([[`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-new=' 'sha256-other-keys=' 'sha256-older='; img-src data:"><body><script>${code}</script></body>`]]);
+  });
+
+  it('keeps the script tag when the page wasn’t built with one, and has nothing to give', async () => {
+    const { withRuntime, giveShaders } = await load({ built: false });
+    expect(await withRuntime(page("'sha256-older='"))).toBe(page("'sha256-older='"));
+    const preview = previewOf();
+    giveShaders(preview);
+    await vi.waitFor(() => expect(preview.said).toEqual([{ mirrorShaders: null }]));
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

@@ -119,8 +119,8 @@ export function cleanComment(raw) {
 }
 
 // keepResolved: whether a resolved comment stays (with the agent's note) until
-// the user has read it. isHeld(taker): whether the agent (its session) or
-// Autopilot that picked a comment up still has it.
+// the user has read it. isHeld(taker, comment): whether the agent (its
+// session) or Autopilot that picked the comment up still has it.
 export function createComments({ store, onSent = () => {}, onChange = () => {}, keepResolved = () => false, isHeld = () => true }) {
   const list = (fileId) => store.comments(fileId).map((comment) => ({ ...comment, file: fileId }));
   const saveFile = (fileId, comments) => store.saveComments(fileId, comments);
@@ -227,18 +227,21 @@ export function createComments({ store, onSent = () => {}, onChange = () => {}, 
     // For the agent: the links of a prototype request, which it resolves.
     // They replace the file's earlier links from these screens; links to a
     // screen that isn't one of them are left out. Returns the file, its
-    // comments and links, or null when the request isn't open (any more).
-    link(requestId, raw) {
-      const request = store.allComments().find((comment) => comment.id === requestId && isRequest(comment) && comment.state === 'sent');
+    // comments and links, or null when the request isn't open (any more), or
+    // isn't the caller's (mine).
+    link(requestId, raw, mine = () => true) {
+      const request = store.allComments().find((comment) => comment.id === requestId && isRequest(comment) && comment.state === 'sent' && mine(comment));
       if (!request) return null;
       const fileId = request.file;
       const screens = new Set(request.screens.map((screen) => screen.node));
       const given = cleanLinks(raw).filter((link) => screens.has(link.screen) && (link.input || link.to === 'back' || screens.has(link.to)));
       const kept = store.links(fileId).filter((link) => !screens.has(link.screen) && !given.some((other) => other.layer === link.layer));
       const links = [...kept, ...given].slice(-MAX_LINKS);
+      // The request leaves the file once its links are saved, not before:
+      // a restart then still has the request, so the links are made again.
       store.saveLinks(fileId, links);
       const comments = list(fileId).filter((comment) => comment.id !== requestId);
-      saveFile(fileId, comments);
+      store.saveComments(fileId, comments, { after: 'links' });
       return { fileId, comments, links, linked: given.length };
     },
     // Undo: a done comment goes back to the agent at once, by itself, asking
@@ -264,31 +267,33 @@ export function createComments({ store, onSent = () => {}, onChange = () => {}, 
       }
       return { comments, sent: 0 };
     },
-    // Takes back the file's sent comments that no agent has picked up: they're
-    // drafts again, and a prototype request goes. Returns the file's comments
-    // and how many came back.
-    cancel(fileId) {
+    // Takes back the file's sent comments that no agent has picked up, and
+    // those picked up that `also` says may come back: they're drafts again, and
+    // a prototype request goes. Returns the file's comments and how many came
+    // back.
+    cancel(fileId, also = () => false) {
       let cancelled = 0;
       const comments = list(fileId).flatMap((comment) => {
-        if (comment.state !== 'sent' || comment.deliveredAt) return [comment];
+        if (comment.state !== 'sent' || (comment.deliveredAt && !also(comment))) return [comment];
         cancelled += 1;
-        return isRequest(comment) ? [] : [{ ...comment, state: 'draft', sentAt: null, undo: null }];
+        const { deliveredTo, ...rest } = comment;
+        return isRequest(comment) ? [] : [{ ...rest, state: 'draft', sentAt: null, deliveredAt: null, undo: null }];
       });
       if (cancelled) store.saveComments(fileId, comments);
       return { comments, cancelled };
     },
     // For the agent: the sent comments it hasn't resolved, across files.
     open: () => store.allComments().filter((comment) => comment.state === 'sent'),
-    // How many sent comments no agent has.
-    unclaimed: () => waiting().length,
     // The sent comments whose taker is gone (an agent that was quit, or
     // Autopilot after the helper restarted) wait for an agent again: the next
     // one gets them, and Cancel can take them back. It's saved, so they stay
     // free when that agent comes back, and agents waiting hear at once.
-    // Returns the files it changed, with their comments.
+    // Returns the files it changed, with their comments, and the comments it
+    // freed.
     release() {
-      const gone = (comment) => comment.state === 'sent' && comment.deliveredAt && comment.deliveredTo && !isHeld(comment.deliveredTo);
-      const files = [...new Set(store.allComments().filter(gone).map((comment) => comment.file))].map((fileId) => {
+      const gone = (comment) => comment.state === 'sent' && comment.deliveredAt && comment.deliveredTo && !isHeld(comment.deliveredTo, comment);
+      const freed = store.allComments().filter(gone);
+      const files = [...new Set(freed.map((comment) => comment.file))].map((fileId) => {
         const comments = list(fileId).map((comment) => {
           if (!gone(comment)) return comment;
           const { deliveredTo, ...rest } = comment;
@@ -298,7 +303,7 @@ export function createComments({ store, onSent = () => {}, onChange = () => {}, 
         return { fileId, comments };
       });
       if (files.length) wake();
-      return files;
+      return { files, freed: freed.map(({ deliveredTo, ...comment }) => ({ ...comment, deliveredAt: null })) };
     },
     // For the agent: waits (up to timeoutMs) for comments to be sent, and
     // picks them up. Comments sent before it asked come back at once.
@@ -315,11 +320,15 @@ export function createComments({ store, onSent = () => {}, onChange = () => {}, 
       const batch = waiting();
       return batch.length ? deliver(batch, to) : [];
     },
-    // Picks up, for to, every sent comment no agent has yet.
-    claim(to) {
-      const batch = waiting();
+    // Picks up, for to, those of these comments that no agent has yet.
+    claim(to, given) {
+      const key = (comment) => `${comment.file}/${comment.id}`;
+      const wanted = new Set((Array.isArray(given) ? given : []).map(key));
+      const batch = waiting().filter((comment) => wanted.has(key(comment)));
       return batch.length ? deliver(batch, to) : [];
     },
+    // The sent comments this taker has, across files.
+    heldBy: (taker) => store.allComments().filter((comment) => comment.state === 'sent' && comment.deliveredAt && comment.deliveredTo === taker),
     // For pmirror mcp's channel: waits for the next send without picking
     // anything up, so a dropped notification loses nothing. Returns how many
     // sent comments are waiting.
@@ -334,11 +343,12 @@ export function createComments({ store, onSent = () => {}, onChange = () => {}, 
     },
     // For the agent: the comments it has handled, each with a short note on
     // what it changed. They're done: they stay as done, with the note, or go
-    // (pins and all) when the user turned that off. Only sent ones: a comment
-    // the user took back or edited since is a draft again, and stays.
-    resolve(ids, notes) {
+    // (pins and all) when the user turned that off. Only sent ones the caller
+    // has (mine): a comment the user took back or edited since is a draft
+    // again, and stays, and sent again it's no agent's until one picks it up.
+    resolve(ids, notes, mine = () => true) {
       const wanted = new Set(Array.isArray(ids) ? ids.filter((value) => typeof value === 'string') : []);
-      const done = (comment) => comment.state === 'sent' && wanted.has(comment.id);
+      const done = (comment) => comment.state === 'sent' && wanted.has(comment.id) && mine(comment);
       const noteFor = (commentId) => (notes && typeof notes === 'object' && !Array.isArray(notes) && Object.hasOwn(notes, commentId) ? text(notes[commentId], MAX_NOTE).trim() : '');
       const files = new Set(store.allComments().filter(done).map((comment) => comment.file));
       const keep = keepResolved();
@@ -358,11 +368,11 @@ export function createComments({ store, onSent = () => {}, onChange = () => {}, 
     },
     // For the agent: the comments it couldn't do, each with a short reason for
     // the user. They go back to the user as drafts, with the reason on them, to
-    // change and send again (a prototype request just goes). Only sent ones.
-    // Returns how many went back.
-    giveBack(reasons) {
+    // change and send again (a prototype request just goes). Only sent ones the
+    // caller has (mine, as for resolve). Returns how many went back.
+    giveBack(reasons, mine = () => true) {
       const given = reasons && typeof reasons === 'object' && !Array.isArray(reasons) ? reasons : {};
-      const back = (comment) => comment.state === 'sent' && Object.hasOwn(given, comment.id) && typeof given[comment.id] === 'string';
+      const back = (comment) => comment.state === 'sent' && Object.hasOwn(given, comment.id) && typeof given[comment.id] === 'string' && mine(comment);
       const files = new Set(store.allComments().filter(back).map((comment) => comment.file));
       let returned = 0;
       for (const fileId of files) {

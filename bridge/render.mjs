@@ -41,7 +41,7 @@ const urlAttribute = /^(src|srcset|href|xlinkhref|poster|background)$/i;
 // - mirror-scroll: restores the scroll position (again once fonts and images
 //   have loaded, unless the viewer has scrolled meanwhile); it reports scrolling
 // It also says when it's drawn ('mirror-drawn'), and when its pictures and fonts are
-// there too ('mirror-ready'): the page loads it out of sight.
+// there too, and its shaders run ('mirror-ready'): the page loads it out of sight.
 const frameKeys = "addEventListener('keydown',e=>{if(!e.repeat&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='z'&&(/Mac|iP/.test(navigator.platform)?e.metaKey:e.ctrlKey)&&!e.target.closest('input:not([readonly]),textarea:not([readonly]),select,[contenteditable]:not([contenteditable=false])')){e.preventDefault();parent.postMessage('mirror-undo','*');return}if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false])'))return;const m=e.shiftKey?{KeyS:'mirror-send'}[e.code]:{Space:'mirror-toggle',KeyR:'mirror-refresh',KeyF:'mirror-fit',KeyC:'mirror-comment',KeyV:'mirror-select'}[e.code];if(m){e.preventDefault();parent.postMessage(m,'*')}});"
   + "{let t=-1e3;for(const n of['pointerdown','keydown','wheel','pointermove'])addEventListener(n,e=>{if(/down/.test(n)||e.timeStamp-t>1e3){t=e.timeStamp;parent.postMessage(n=='pointermove'?'mirror-move':'mirror-activity','*')}},{capture:true,passive:true})}"
   + "for(const t of['enter','leave'])document.documentElement.addEventListener('pointer'+t,e=>e.pointerType==='mouse'&&parent.postMessage('mirror-'+t,'*'));"
@@ -49,7 +49,7 @@ const frameKeys = "addEventListener('keydown',e=>{if(!e.repeat&&!e.shiftKey&&!e.
   + "{let t;addEventListener('scroll',()=>{t||=requestAnimationFrame(()=>{t=0;parent.postMessage({mirrorScroll:[scrollX,scrollY]},'*')})},{passive:true})}"
   + "{const s=document.querySelector('meta[name=mirror-scroll]')?.content.split(',').map(Number);if(s){scrollTo(...s);const a=[scrollX,scrollY];addEventListener('load',()=>{if(scrollX===a[0]&&scrollY===a[1])scrollTo(...s)})}}"
   + "{let o;const f=()=>{const d=document.documentElement,v=d.scrollWidth>d.clientWidth+1;if(v!==o){o=v;parent.postMessage({mirrorOverflow:v},'*')}};for(const t of['load','resize','mirrorupdate'])addEventListener(t,f);new ResizeObserver(f).observe(document.documentElement);f()}"
-  + "{const f=m=>requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage(m,'*')));f('mirror-drawn');addEventListener('load',()=>document.fonts.ready.then(()=>f('mirror-ready')))}";
+  + "{const f=m=>requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage(m,'*')));f('mirror-drawn');addEventListener('load',()=>Promise.all([document.fonts.ready,window.mirrorShading]).then(()=>f('mirror-ready')))}";
 // Comments: the page turns comment mode on and lists the frame's pins
 // ({mirrorComments: {on, pins: [{id, node, at, n, state, active, glow}]}}):
 // active hides a pin while its box stands in for it; glow lights a pin up
@@ -87,18 +87,20 @@ const frameKeys = "addEventListener('keydown',e=>{if(!e.repeat&&!e.shiftKey&&!e.
 // as it's shown again (its box closed with Escape).
 // Out of comment mode, the layers of a prototype (links: ids) show a pointer,
 // and a click on one (or inside it) asks to go where it leads ({mirrorGo: id}).
-// Its fields (fields: [{layer, input, value}]) take typing: the text inside
-// each one is the placeholder, typed text has the frame's main text colour,
-// a password shows dots, and every change is passed up ({mirrorField: {layer,
-// value}}), so it's kept across screens. While commenting they're as designed.
+// Its fields (fields: [{layer, input, value, text}]) take typing: the text
+// inside each one is the placeholder (inside its text layer when what's typed
+// comes after a "$" or under a label), typed text has the frame's main text
+// colour, a password shows dots, and every change is passed up ({mirrorField:
+// {layer, value}}), so it's kept across screens. While commenting they're as designed.
 // A click anywhere else flashes them all, as Figma's prototypes do, to show
 // what can be clicked. A link says where its layer is ({mirrorGo: id, rect}),
 // for a menu to open beside it.
 // The basics work as on a web page, all here, with no agent: links lighten or
 // darken under the pointer and press in (a text link underlines), Tab reaches
 // them and Enter or Space presses them, Enter in a field presses the next link
-// after it, the eye in a password field shows what's typed, a caret drawn in a
-// field blinks (and the field takes focus when you click through to it), and
+// after it (in a box for lines, input 'textarea', it starts a new line, and
+// what's typed wraps inside the box), the eye in a password field shows
+// what's typed, a caret drawn in a field blinks (and the field takes focus when you click through to it), and
 // a spinner (a circle with an arc, or a dashed one) spins.
 // Opened over another screen (<meta name="mirror-overlay" content="sheet",
 // "modal" or "menu:x,y,w,h">), the page is see-through and the frame sits at
@@ -145,15 +147,15 @@ const peek=y=>{const id=y.getAttribute('data-mirror-eye'),F=document.getElementB
 const wake=()=>{if(woke||on||!fields.size)return;woke=true;if(!document.hasFocus())return;for(const id of fields.keys()){const F=document.getElementById(id),T=F&&(F.matches('[data-mirror-field]')?F:F.querySelector('[data-mirror-field]'));if(T&&F.querySelector('[data-mirror-caret]')){caret(T);return}}};
 const follow=l=>{unhint();const r=l.getBoundingClientRect();parent.postMessage({mirrorGo:l.id,rect:[r.left,r.top,r.width,r.height]},'*')};
 const unfield=T=>{const k=kept.get(T);if(!k)return;kept.delete(T);if(document.activeElement===T)T.blur();if(k.made){T.remove();return}T.removeAttribute('contenteditable');delete T.dataset.mirrorField;delete T.dataset.ph;T.style.cssText=k.css;T.innerHTML=k.html};
-const typing=()=>{const all=[...fields.keys()].map(i=>document.getElementById(i)).filter(Boolean);let c=null;for(const F of all){let T=F.matches('[data-mirror-field]')?F:F.querySelector('[data-mirror-field]');if(on){if(T)unfield(T);continue}const f=fields.get(F.id);if(!T){const w=document.createTreeWalker(F,NodeFilter.SHOW_TEXT);let t;while((t=w.nextNode())&&!t.nodeValue.trim());T=t&&t.parentElement;if(T){kept.set(T,{html:T.innerHTML,css:T.style.cssText});T.dataset.ph=T.textContent.trim()}else{T=document.createElement('span');const n=near(F);if(n)for(const k of['fontFamily','fontSize','lineHeight','letterSpacing'])T.style[k]=n[k];F.insertBefore(T,[...F.children].find(bar)||F.firstChild);kept.set(T,{made:1})}const cs=getComputedStyle(T);T.style.setProperty('--mirror-ph',cs.color);T.style.minWidth=Math.max(1,T.offsetWidth)+'px';T.style.minHeight=T.offsetHeight+'px';if(cs.position==='static')T.style.position='relative';c??=inks(all);const v=ink(c,T);if(v)T.style.color=v;T.spellcheck=false;try{T.contentEditable='plaintext-only'}catch{T.contentEditable='true'}T.textContent=''}T.dataset.mirrorField=f.input;if(document.activeElement!==T&&T.textContent!==f.value)T.textContent=f.value}};
+const typing=()=>{const all=[...fields.keys()].map(i=>document.getElementById(i)).filter(Boolean);let c=null;for(const F of all){let T=F.matches('[data-mirror-field]')?F:F.querySelector('[data-mirror-field]');if(on){if(T)unfield(T);continue}const f=fields.get(F.id);if(!T){const at=f.text&&document.getElementById(f.text),w=document.createTreeWalker(at&&F.contains(at)?at:F,NodeFilter.SHOW_TEXT);let t;while((t=w.nextNode())&&!t.nodeValue.trim());T=t&&t.parentElement;if(T){kept.set(T,{html:T.innerHTML,css:T.style.cssText});T.dataset.ph=T.textContent.trim()}else{T=document.createElement('span');const n=near(F);if(n)for(const k of['fontFamily','fontSize','lineHeight','letterSpacing'])T.style[k]=n[k];F.insertBefore(T,[...F.children].find(bar)||F.firstChild);kept.set(T,{made:1})}const cs=getComputedStyle(T);T.style.setProperty('--mirror-ph',cs.color);T.style.minWidth=Math.max(1,T.offsetWidth)+'px';T.style.minHeight=T.offsetHeight+'px';if(f.input==='textarea'){const a=F.getBoundingClientRect(),b=T.getBoundingClientRect(),k=F.offsetWidth?a.width/F.offsetWidth:1;T.style.whiteSpace='pre-wrap';T.style.maxWidth=(a.right+a.left-2*b.left)/k+'px';T.style.maxHeight=(a.bottom+a.top-2*b.top)/k+'px'}if(cs.position==='static')T.style.position='relative';c??=inks(all);const v=ink(c,T);if(v)T.style.color=v;T.spellcheck=false;try{T.contentEditable='plaintext-only'}catch{T.contentEditable='true'}T.textContent=''}T.dataset.mirrorField=f.input;if(document.activeElement!==T&&T.textContent!==f.value)T.textContent=f.value}};
 const caret=T=>{T.focus();const r=document.createRange();r.selectNodeContents(T);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r)};
-addEventListener('input',e=>{const T=e.target instanceof Element&&e.target.closest('[data-mirror-field]'),F=T&&fieldOf(T);if(!F)return;let v=T.textContent.replace(/\\n/g,'');if(!v&&T.innerHTML)T.textContent='';const f=fields.get(F.id);if(f)f.value=v;parent.postMessage({mirrorField:{layer:F.id,value:v.slice(0,500)}},'*')});
-addEventListener('keydown',e=>{if(on||!(e.target instanceof Element))return;const t=e.target;if(e.key==='Enter'&&t.closest('[data-mirror-field]')){e.preventDefault();const F=fieldOf(t),n=F&&[...links].map(i=>document.getElementById(i)).filter(l=>l&&F.compareDocumentPosition(l)&4).sort((a,b)=>a.compareDocumentPosition(b)&4?-1:1)[0];if(n&&!e.isComposing&&!e.repeat)follow(n);return}if(e.key!=='Enter'&&e.key!==' '||e.repeat)return;const y=t.closest('[data-mirror-eye]'),l=!y&&t.matches('[data-mirror-link]')&&t;if(!y&&!l)return;e.preventDefault();e.stopPropagation();if(y)peek(y);else follow(l)},true);
+addEventListener('input',e=>{const T=e.target instanceof Element&&e.target.closest('[data-mirror-field]'),F=T&&fieldOf(T);if(!F)return;let v=T.dataset.mirrorField==='textarea'?T.textContent:T.textContent.replace(/\\n/g,'');if(!v&&T.innerHTML)T.textContent='';const f=fields.get(F.id);if(f)f.value=v;parent.postMessage({mirrorField:{layer:F.id,value:v.slice(0,500)}},'*')});
+addEventListener('keydown',e=>{if(on||!(e.target instanceof Element))return;const t=e.target;if(e.key==='Enter'&&t.closest('[data-mirror-field]:not([data-mirror-field=textarea])')){e.preventDefault();const F=fieldOf(t),n=F&&[...links].map(i=>document.getElementById(i)).filter(l=>l&&F.compareDocumentPosition(l)&4).sort((a,b)=>a.compareDocumentPosition(b)&4?-1:1)[0];if(n&&!e.isComposing&&!e.repeat)follow(n);return}if(e.key!=='Enter'&&e.key!==' '||e.repeat)return;const y=t.closest('[data-mirror-eye]'),l=!y&&t.matches('[data-mirror-link]')&&t;if(!y&&!l)return;e.preventDefault();e.stopPropagation();if(y)peek(y);else follow(l)},true);
 const hints=[],unhint=()=>{for(const h of hints.splice(0))h.remove()};
 const hint=()=>{unhint();const still=matchMedia('(prefers-reduced-motion:reduce)').matches;for(const id of[...links,...fields.keys()]){const el=document.getElementById(id);if(!el)continue;const h=layer.insertBefore(document.createElement('div'),box),s=h.style;h.dataset.mirrorHint='';const r=place(el,s);if(!r.width||!r.height){h.remove();continue}const cs=getComputedStyle(el),k=el.offsetWidth?r.width/el.offsetWidth:1;s.width=r.width+'px';s.height=r.height+'px';s.borderRadius=['TopLeft','TopRight','BottomRight','BottomLeft'].map(c=>{const v=cs['border'+c+'Radius'];return v.endsWith('%')?v:(parseFloat(v)*k||0)+'px'}).join(' ');hints.push(h);if(still)setTimeout(()=>h.remove(),800);else h.animate([{opacity:0,easing:'cubic-bezier(.32,.72,0,1)'},{opacity:1,offset:.1},{opacity:1,offset:.6,easing:'cubic-bezier(.4,0,1,1)'},{opacity:0}],{duration:1000,fill:'forwards'}).onfinish=()=>h.remove()}};
 const hover=t=>{if(t!==base){base=t;up=0}outline(t&&target())};
 const climb=d=>{if(!on||!base)return;up=Math.max(0,up+d);outline(target())};
-const css=document.createElement('style');css.textContent='[data-mirror-field]{outline:0;cursor:text;white-space:pre;overflow:hidden;max-inline-size:100%}[data-mirror-field]:empty::before{content:attr(data-ph);position:absolute;inset:0;padding:inherit;display:inherit;flex-direction:inherit;align-items:inherit;justify-content:inherit;color:var(--mirror-ph);text-align:inherit;white-space:pre;overflow:hidden;pointer-events:none;-webkit-text-security:none}[data-mirror-field=password]{-webkit-text-security:disc}[data-mirror-shown] [data-mirror-field=password],[data-mirror-field=password][data-mirror-shown]{-webkit-text-security:none}[data-mirror-link],[data-mirror-eye]{transition:filter 150ms ease,background-color 150ms ease,scale 150ms ease-out}@media (hover:hover){[data-mirror-link=dark]:hover{filter:brightness(1.15)}[data-mirror-link=light]:hover{filter:brightness(.95)}[data-mirror-link=text]:hover{text-decoration:underline;text-underline-offset:.2em}[data-mirror-link=wash]:hover,[data-mirror-eye]:hover{background-color:var(--mirror-wash)}}[data-mirror-link=dark]:active,[data-mirror-link=light]:active{scale:.98}[data-mirror-eye],[data-mirror-eye] *{cursor:pointer!important}[data-mirror-caret]{animation:mirror-blink 1.06s steps(1,end) infinite}[data-mirror-box]:focus-within [data-mirror-caret]{visibility:hidden}[data-mirror-spin]{animation:mirror-spin .8s linear infinite}@keyframes mirror-blink{50%{opacity:0}}@keyframes mirror-spin{to{rotate:360deg}}@media (prefers-reduced-motion:reduce){[data-mirror-link],[data-mirror-eye]{transition:none}[data-mirror-caret],[data-mirror-spin]{animation:none}}[data-mirror-hint]{position:absolute;pointer-events:none;background:rgb(13 153 255/.2);box-shadow:0 0 0 1.5px #0d99ff}[data-mirror-pin]{position:absolute;display:grid;place-items:center;min-width:28px;height:28px;margin:0;padding:0 9px;box-sizing:border-box;border:0;border-radius:14px 14px 14px 4px;background:rgb(23 23 23/.8);-webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);color:#fafafa;font:600 12px/1 system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;box-shadow:inset 0 1px 0 rgb(255 255 255/.14),inset 0 0 0 1px rgb(255 255 255/.08),0 0 0 .5px rgb(0 0 0/.3),0 4px 12px rgb(0 0 0/.22);cursor:pointer;translate:0 -100%;transform-origin:bottom left;transition:scale 160ms cubic-bezier(.32,.72,0,1)}[data-mirror-pin][data-fx]{translate:-100% -100%;border-radius:14px 14px 4px 14px;transform-origin:bottom right}[data-mirror-pin][data-fy]{translate:0 0;border-radius:4px 14px 14px 14px;transform-origin:top left}[data-mirror-pin][data-fx][data-fy]{translate:-100% 0;border-radius:14px 4px 14px 14px;transform-origin:top right}[data-mirror-pin]:hover{scale:1.12}[data-mirror-pin]:active{scale:1.02}[data-mirror-pin][data-state=sent]{color:#a3a3a3}[data-mirror-pin][data-state=resolved]{padding:0;color:#fff;background:linear-gradient(180deg,rgb(255 255 255/.16),rgb(255 255 255/0) 55%),rgb(18 150 78/.86);box-shadow:inset 0 1px 0 rgb(255 255 255/.34),inset 0 0 0 1px rgb(255 255 255/.14),0 0 0 .5px rgb(0 50 25/.4),0 4px 12px rgb(0 70 35/.25);transition:scale 160ms cubic-bezier(.32,.72,0,1),background-color 240ms cubic-bezier(.4,0,.2,1),box-shadow 240ms cubic-bezier(.4,0,.2,1),color 240ms cubic-bezier(.4,0,.2,1)}[data-mirror-pin] svg{display:block}[data-mirror-pin][data-active],[data-mirror-pin][data-out]{visibility:hidden}[data-mirror-pin]:focus-visible{outline:2px solid #0d99ff;outline-offset:3px}@media (prefers-reduced-motion:reduce){[data-mirror-pin],[data-mirror-pin][data-state=resolved]{transition:none}}';layer.append(css);
+const css=document.createElement('style');css.textContent='[data-mirror-field]{outline:0;cursor:text;white-space:pre;overflow:hidden;max-inline-size:100%}[data-mirror-field]:empty::before{content:attr(data-ph);position:absolute;inset:0;padding:inherit;display:inherit;flex-direction:inherit;align-items:inherit;justify-content:inherit;color:var(--mirror-ph);text-align:inherit;white-space:pre;overflow:hidden;pointer-events:none;-webkit-text-security:none}[data-mirror-field=textarea],[data-mirror-field=textarea]:empty::before{white-space:pre-wrap;overflow-wrap:anywhere}[data-mirror-field=password]{-webkit-text-security:disc}[data-mirror-shown] [data-mirror-field=password],[data-mirror-field=password][data-mirror-shown]{-webkit-text-security:none}[data-mirror-link],[data-mirror-eye]{transition:filter 150ms ease,background-color 150ms ease,scale 150ms ease-out}@media (hover:hover){[data-mirror-link=dark]:hover{filter:brightness(1.15)}[data-mirror-link=light]:hover{filter:brightness(.95)}[data-mirror-link=text]:hover{text-decoration:underline;text-underline-offset:.2em}[data-mirror-link=wash]:hover,[data-mirror-eye]:hover{background-color:var(--mirror-wash)}}[data-mirror-link=dark]:active,[data-mirror-link=light]:active{scale:.98}[data-mirror-eye],[data-mirror-eye] *{cursor:pointer!important}[data-mirror-caret]{animation:mirror-blink 1.06s steps(1,end) infinite}[data-mirror-box]:focus-within [data-mirror-caret]{visibility:hidden}[data-mirror-spin]{animation:mirror-spin .8s linear infinite}@keyframes mirror-blink{50%{opacity:0}}@keyframes mirror-spin{to{rotate:360deg}}@media (prefers-reduced-motion:reduce){[data-mirror-link],[data-mirror-eye]{transition:none}[data-mirror-caret],[data-mirror-spin]{animation:none}}[data-mirror-hint]{position:absolute;pointer-events:none;background:rgb(13 153 255/.2);box-shadow:0 0 0 1.5px #0d99ff}[data-mirror-pin]{position:absolute;display:grid;place-items:center;min-width:28px;height:28px;margin:0;padding:0 9px;box-sizing:border-box;border:0;border-radius:14px 14px 14px 4px;background:rgb(23 23 23/.8);-webkit-backdrop-filter:blur(16px) saturate(1.6);backdrop-filter:blur(16px) saturate(1.6);color:#fafafa;font:600 12px/1 system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;box-shadow:inset 0 1px 0 rgb(255 255 255/.14),inset 0 0 0 1px rgb(255 255 255/.08),0 0 0 .5px rgb(0 0 0/.3),0 4px 12px rgb(0 0 0/.22);cursor:pointer;translate:0 -100%;transform-origin:bottom left;transition:scale 160ms cubic-bezier(.32,.72,0,1)}[data-mirror-pin][data-fx]{translate:-100% -100%;border-radius:14px 14px 4px 14px;transform-origin:bottom right}[data-mirror-pin][data-fy]{translate:0 0;border-radius:4px 14px 14px 14px;transform-origin:top left}[data-mirror-pin][data-fx][data-fy]{translate:-100% 0;border-radius:14px 4px 14px 14px;transform-origin:top right}[data-mirror-pin]:hover{scale:1.12}[data-mirror-pin]:active{scale:1.02}[data-mirror-pin][data-state=sent]{color:#a3a3a3}[data-mirror-pin][data-state=resolved]{padding:0;color:#fff;background:linear-gradient(180deg,rgb(255 255 255/.16),rgb(255 255 255/0) 55%),rgb(18 150 78/.86);box-shadow:inset 0 1px 0 rgb(255 255 255/.34),inset 0 0 0 1px rgb(255 255 255/.14),0 0 0 .5px rgb(0 50 25/.4),0 4px 12px rgb(0 70 35/.25);transition:scale 160ms cubic-bezier(.32,.72,0,1),background-color 240ms cubic-bezier(.4,0,.2,1),box-shadow 240ms cubic-bezier(.4,0,.2,1),color 240ms cubic-bezier(.4,0,.2,1)}[data-mirror-pin] svg{display:block}[data-mirror-pin][data-active],[data-mirror-pin][data-out]{visibility:hidden}[data-mirror-pin]:focus-visible{outline:2px solid #0d99ff;outline-offset:3px}@media (prefers-reduced-motion:reduce){[data-mirror-pin],[data-mirror-pin][data-state=resolved]{transition:none}}';layer.append(css);
 const at=(el,c)=>{const r=el.getBoundingClientRect(),f=Array.isArray(c.at)?c.at:[0,0];return[r.left+f[0]*r.width,r.top+f[1]*r.height]};
 const pointOf=c=>{const el=document.getElementById(c.node),R=!el&&root()?.getBoundingClientRect();if(!el&&!R)return null;if(el)return[...at(el,c),false];const s=Array.isArray(c.spot)&&c.spot.length===2&&c.spot.every(Number.isFinite)?c.spot:null;return s?[R.left+s[0]*R.width,R.top+s[1]*R.height,true]:[R.left+12,R.top+12,true]};
 let fol=null,said='',want=null;const tell=()=>{const P=fol&&pointOf(fol),k=P?P[0]+','+P[1]:'';if(!P||k===said)return;said=k;parent.postMessage({mirrorPoint:{id:fol.id,point:[P[0],P[1]]}},'*')};
@@ -162,7 +164,7 @@ const seen=t=>{const f=document.querySelector('.frame-layout:not(.nested)'),R=ro
 const spot=(x,y)=>{const R=root()?.getBoundingClientRect();return R&&R.width&&R.height?[(x-R.left)/R.width,(y-R.top)/R.height]:null};
 const flip=(x,y)=>{const W=document.documentElement.scrollWidth;return[x+328>W&&x>W/2,y<112]};
 let saidGone='';const draw=()=>{const old=new Map(),keep=new Set(),still=matchMedia('(prefers-reduced-motion:reduce)').matches;for(const p of layer.querySelectorAll('[data-mirror-pin]:not([data-leaving])'))old.set(p.dataset.mirrorPin,p);const gone=[];for(const c of pins){const P=pointOf(c);if(!P)continue;const[x,y,lost]=P;if(lost)gone.push(c.id);let p=old.get(c.id);if(!p){p=document.createElement('button');p.type='button';p.dataset.mirrorPin=c.id;p.dataset.state=c.state;layer.append(p)}keep.add(c.id);p.toggleAttribute('data-gone',lost);const ly=!lost&&document.getElementById(c.node),sh=ly&&showing(ly);p.toggleAttribute('data-out',!!ly&&!(sh&&x>=sh.left-1&&x<=sh.left+sh.width+1&&y>=sh.top-1&&y<=sh.top+sh.height+1));const n=String(c.n),L=x+scrollX+'px',T=y+scrollY+'px';if(p.dataset.state!==c.state)p.dataset.state=c.state;const done=c.state==='resolved',k=done?'done':n;if(p.dataset.k!==k){p.dataset.k=k;if(done)p.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';else p.textContent=n;p.setAttribute('aria-label','Comment '+n+(done?', done':''))}if(p.hasAttribute('data-active')!==!!c.active)p.toggleAttribute('data-active',!!c.active);const[fx,fy]=flip(x+scrollX,y+scrollY);p.toggleAttribute('data-fx',fx);p.toggleAttribute('data-fy',fy);if(p.style.left!==L)p.style.left=L;if(p.style.top!==T)p.style.top=T;if(c.glow&&!still){const b=getComputedStyle(p).boxShadow;const g=a=>({boxShadow:'inset 0 0 10px rgb(255 255 255/'+.5*a+'),inset 0 0 0 1px rgb(255 255 255/'+.4*a+'),'+b,easing:'cubic-bezier(.37,0,.63,1)'});p.animate([g(0),{...g(1),offset:.35},g(0)],{duration:900})}}for(const[id,p]of old){if(keep.has(id))continue;if(!pins.some(c=>c.id===id)&&!p.hasAttribute('data-active')&&!still){p.setAttribute('data-leaving','');p.style.pointerEvents='none';p.animate([{scale:1,opacity:1},{scale:.4,opacity:0}],{duration:200,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'}).onfinish=()=>p.remove()}else p.remove()}let i=0;for(const id of chosen){const el=document.getElementById(id),r=el&&showing(el);if(!r)continue;const m=marks[i]||(marks[i]=layer.insertBefore(document.createElement('div'),box));m.style.cssText='position:absolute;pointer-events:none;box-shadow:0 0 0 1.5px #0d99ff;border-radius:2px';place(el,m.style,r);m.style.width=r.width+'px';m.style.height=r.height+'px';i++}for(;i<marks.length;i++)marks[i].style.display='none';const g=gone.join();if(g!==saidGone){saidGone=g;parent.postMessage({mirrorGone:gone},'*')}aim();tell()};let q=0;const later=()=>{q||=requestAnimationFrame(()=>{q=0;draw()})};addEventListener('message',e=>{const b=e.source===parent&&e.data&&e.data.mirrorScrollBy;if(Number.isFinite(b))scrollBy({top:b,behavior:'instant'})});
-addEventListener('message',e=>{const d=e.source===parent&&e.data&&e.data.mirrorComments;if(!d)return;on=!!d.on;pins=Array.isArray(d.pins)?d.pins:[];const fo=d.follow&&typeof d.follow.node==='string'&&Number.isFinite(d.follow.id)?d.follow:null;if(fo?.id!==fol?.id)said='';fol=fo;chosen=Array.isArray(d.chosen)?d.chosen.filter(x=>typeof x==='string'):[];links=new Set(Array.isArray(d.links)?d.links.filter(x=>typeof x==='string'&&/^[\\w:-]{1,80}$/.test(x)):[]);fields=new Map((Array.isArray(d.fields)?d.fields:[]).filter(f=>f&&typeof f.layer==='string'&&/^[\\w:-]{1,80}$/.test(f.layer)).map(f=>[f.layer,{input:f.input==='password'?'password':'text',value:typeof f.value==='string'?f.value.slice(0,500):''}]));ls.textContent=(links.size?[...links].map(i=>'[id="'+i+'"],[id="'+i+'"] *').join(',')+'{cursor:pointer}':'')+(fields.size?[...fields.keys()].map(i=>'[id="'+i+'"],[id="'+i+'"] *').join(',')+'{cursor:text}':'');names=d.names&&typeof d.names==='object'?d.names:null;document.documentElement.style.cursor=on?'crosshair':'';if(on||!links.size&&!fields.size)unhint();typing();basics();wake();if(!on){base=null;up=0;outline(null)}else if(base&&base.isConnected)outline(target());draw();if(d.seq)requestAnimationFrame(()=>parent.postMessage({mirrorDrawn:d.seq},'*'))});
+addEventListener('message',e=>{const d=e.source===parent&&e.data&&e.data.mirrorComments;if(!d)return;on=!!d.on;pins=Array.isArray(d.pins)?d.pins:[];const fo=d.follow&&typeof d.follow.node==='string'&&Number.isFinite(d.follow.id)?d.follow:null;if(fo?.id!==fol?.id)said='';fol=fo;chosen=Array.isArray(d.chosen)?d.chosen.filter(x=>typeof x==='string'):[];links=new Set(Array.isArray(d.links)?d.links.filter(x=>typeof x==='string'&&/^[\\w:-]{1,80}$/.test(x)):[]);fields=new Map((Array.isArray(d.fields)?d.fields:[]).filter(f=>f&&typeof f.layer==='string'&&/^[\\w:-]{1,80}$/.test(f.layer)).map(f=>[f.layer,{input:f.input==='password'||f.input==='textarea'?f.input:'text',value:typeof f.value==='string'?f.value.slice(0,500):'',text:typeof f.text==='string'?f.text:''}]));ls.textContent=(links.size?[...links].map(i=>'[id="'+i+'"],[id="'+i+'"] *').join(',')+'{cursor:pointer}':'')+(fields.size?[...fields.keys()].map(i=>'[id="'+i+'"],[id="'+i+'"] *').join(',')+'{cursor:text}':'');names=d.names&&typeof d.names==='object'?d.names:null;document.documentElement.style.cursor=on?'crosshair':'';if(on||!links.size&&!fields.size)unhint();typing();basics();wake();if(!on){base=null;up=0;outline(null)}else if(base&&base.isConnected)outline(target());draw();if(d.seq)requestAnimationFrame(()=>parent.postMessage({mirrorDrawn:d.seq},'*'))});
 let mv=0,me;addEventListener('pointermove',e=>{if(!on)return;me=e;mv||=requestAnimationFrame(()=>{mv=0;if(!on)return;if(me.target instanceof Element&&me.target.closest('[data-mirror-pin]'))outline(null);else hover(pick(me))})},{passive:true});
 addEventListener('click',e=>{const p=e.target instanceof Element&&e.target.closest('[data-mirror-pin]');if(p){e.preventDefault();e.stopPropagation();const r=p.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;const fx=p.hasAttribute('data-fx'),fy=p.hasAttribute('data-fy');parent.postMessage({mirrorPin:{id:p.dataset.mirrorPin,rect:[fx?r.right-w:r.left,fy?r.top:r.bottom-h,w,h],flip:[fx,fy],key:document.activeElement===p&&p.matches(':focus-visible')}},'*');return}if(!on){if(ov&&!(root()&&root().contains(e.target))){e.preventDefault();parent.postMessage('mirror-outside','*');return}const y=e.target instanceof Element&&e.target.closest('[data-mirror-eye]');if(y){e.preventDefault();peek(y);return}const F=fieldOf(e.target);if(F){const T=F.querySelector('[data-mirror-field]')||(F.matches('[data-mirror-field]')?F:null);if(T&&!T.contains(e.target))caret(T);return}const l=linked(e.target);if(l){e.preventDefault();follow(l)}else if(links.size||fields.size)hint();return}e.preventDefault();e.stopPropagation();const hit=pick(e),t=hit&&hit===base?target():hit;if(!t)return;outline(t);const r=t.getBoundingClientRect();parent.postMessage({mirrorPick:{node:t.id,rect:[r.left,r.top,r.width,r.height],point:[e.clientX,e.clientY],spot:spot(e.clientX,e.clientY),seen:seen(t),flip:flip(e.clientX+scrollX,e.clientY+scrollY),text:(t.innerText||'').trim().slice(0,300),html:mirrorFits.plain(t).slice(0,4000),name:names&&names[t.id]||'',shift:e.shiftKey}},'*')},true);addEventListener('mousedown',e=>{if(on?e.shiftKey:e.target instanceof Element&&e.target.closest('[data-mirror-eye]'))e.preventDefault()},true);
 addEventListener('keydown',e=>{if(!on)return;if(e.key==='Escape'){e.preventDefault();parent.postMessage('mirror-comment','*')}else if((e.key==='ArrowUp'||e.key==='ArrowDown')&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.target.closest('input,textarea,select,[contenteditable=true]')){e.preventDefault();climb(e.key==='ArrowUp'?1:-1)}});
@@ -177,12 +179,12 @@ const frameUpdates = `{const{update}=${frameUpdate}();addEventListener('message'
 export const scriptHash = (code) => "'sha256-" + createHash('sha256').update(code).digest('base64') + "'";
 // A window narrower than the design. First, so that the others see it fitted.
 const frameFits = `const mirrorFits=${frameNarrow}();{const{fit,edited}=mirrorFits;fit();addEventListener('mirrorupdate',edited);addEventListener('resize',()=>fit());addEventListener('load',()=>fit(true));document.fonts.addEventListener('loadingdone',()=>fit(true));new ResizeObserver(()=>fit()).observe(document.documentElement)}`;
-// Which layers are fields and buttons, when the page asks (a test for now:
-// ?detect in its address). Once as the frame opens, before its fields are made
+// Which layers are fields and buttons, when the page asks (it does for every
+// frame it shows). Once as the frame opens, before its fields are made
 // live, then after each edit, keeping what was found before that's still there.
 const frameDetects = `{const D=(${frameDetect.replace(/^\s*\/\/.*\n/gm, '').replace(/^\s+/gm, '')})();let want=false,names=null,last='',was=[];
 const run=()=>{const r=document.querySelector('[data-preview-root]');if(!want||!r)return;const msg={buttons:[],fields:[]},seen=new Set();
-for(const v of D.detect(r,names).found){if(!v.el.id||v.kind==='eye')continue;seen.add(v.el.id);if(v.kind==='button')msg.buttons.push(v.el.id);else msg.fields.push({layer:v.el.id,input:v.kind==='password'?'password':'text'})}
+for(const v of D.detect(r,names).found){if(!v.el.id||v.kind==='eye')continue;seen.add(v.el.id);if(v.kind==='button')msg.buttons.push(v.el.id);else msg.fields.push({layer:v.el.id,input:v.kind==='password'?'password':v.lines?'textarea':'text',...(v.text?{text:v.text}:{})})}
 for(const f of was)if(!seen.has(f.layer)&&document.getElementById(f.layer))msg.fields.push(f);was=msg.fields;
 const k=JSON.stringify(msg);if(k!==last){last=k;parent.postMessage({mirrorDetected:msg},'*')}};
 addEventListener('message',e=>{const d=e.source===parent&&e.data&&e.data.mirrorDetect;if(!d)return;want=true;names=d.names&&typeof d.names==='object'?d.names:null;last='';run()});
@@ -195,7 +197,7 @@ export const frameKeyHash = scriptHash(frameScript);
 // with /shader-runtime.js, so shaders animate in the browser like in Paper.
 const SHADER_PACKAGE = '@paper-design/shaders-react';
 // The page swaps this tag for the inlined runtime (see web/src/frame-runtime.js).
-const RUNTIME_TAG = '<script src="/shader-runtime.js" data-mirror-runtime defer></script>';
+export const RUNTIME_TAG = '<script src="/shader-runtime.js" data-mirror-runtime defer></script>';
 const MAX_SHADERS = 12;
 // The shaders in the version of that package the preview ships (a test checks
 // the list). Paper can add one before the preview has it: that layer is shown
@@ -215,6 +217,8 @@ const MAX_FONTS = 12;
 // Images a preview may show: inline ones, the blob: URLs image shaders prepare,
 // and Paper's own image hosts.
 const IMAGE_SOURCES = 'data: blob: https://app.paper.design/file-assets/ https://shaders.paper.design/';
+// The only hosts on the internet a preview loads from.
+export const PREVIEW_HOSTS = [FONT_HOST, ...IMAGE_SOURCES.split(' ').filter((source) => source.startsWith('https://'))].map((source) => new URL(source).host);
 
 // What a preview may load and run. It's the same for every frame: it can't change
 // once a preview is loaded, and edits are put into the one on screen, which may
@@ -364,6 +368,18 @@ function allowedImage(value, { shaderHost = false } = {}) {
   const paperAsset = url.host === 'app.paper.design' && url.pathname.startsWith('/file-assets/');
   return paperAsset || (shaderHost && url.host === 'shaders.paper.design') ? url.href : undefined;
 }
+// The host of a picture on the internet the preview leaves out (it isn't
+// Paper's): the check names it, as Paper shows it there.
+function outsideHost(value, options) {
+  if (typeof value !== 'string' || allowedImage(value, options)) return null;
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? url.host : null;
+  } catch { return null; }
+}
+// Pictures a style points at (a background, a mask): the preview's rules
+// load them only from where an image may come from.
+const styleUrls = (style) => Object.values(style).flatMap((value) => typeof value === 'string' ? [...value.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].map((match) => match[2]) : []);
 
 function shaderProps(attributes) {
   const props = {};
@@ -456,6 +472,9 @@ function picture(id, shot, style) {
   return createElement('img', { id, ...image, 'data-mirror-shot': '', style: { ...keep(PLACE, EDGES), display: 'block', objectFit: 'fill' } });
 }
 
+// Notes the host of a picture the preview leaves out.
+const leftOut = (layout, host) => { if (host) layout.leftOut?.add(host); };
+
 // `svg` is true inside a vector, where only SVG elements work.
 function element(node, layout, svg = false) {
   if (node.type === 'JSXText') return text(node.value);
@@ -477,6 +496,8 @@ function element(node, layout, svg = false) {
   const shader = svg ? undefined : layout.shaders.get(source);
   if (shader && SHADERS.has(shader) && layout.shaderCount < MAX_SHADERS) {
     layout.shaderCount++;
+    const image = attributes.find((attr) => attr.type === 'JSXAttribute' && attr.name.name === 'image');
+    if (image?.value) leftOut(layout, outsideHost(jsonValue(image.value), { shaderHost: true }));
     const props = shaderProps(attributes);
     return createElement('div', { style: shaderStyle(node, props), 'data-mirror-shader': shader, 'data-mirror-props': JSON.stringify(props) });
   }
@@ -508,13 +529,19 @@ function element(node, layout, svg = false) {
     // data-mirror-* and data-preview-* belong to the mirror itself (the shader runtime acts on them).
     if (!safeAttribute.test(key) || /^(on|dangerously|suppress|formAction$|is$|ref$|key$|data-(mirror|preview)-)/i.test(key)) continue;
     const value = attr.value === null ? true : literal(attr.value.expression ?? attr.value);
-    if (key === 'style') props.style = styles(attr.value?.expression);
-    else if (urlAttribute.test(key)) {
-      if (key === 'src' && tag === 'img' && allowedImage(value)) props.src = allowedImage(value);
+    if (key === 'style') {
+      props.style = styles(attr.value?.expression);
+      for (const url of styleUrls(props.style)) leftOut(layout, outsideHost(url, { shaderHost: true }));
+    } else if (urlAttribute.test(key)) {
+      if (key === 'src' && tag === 'img') {
+        if (allowedImage(value)) props.src = allowedImage(value);
+        else leftOut(layout, outsideHost(value));
+      }
       if (svgTags.has(tag) && tag !== 'a' && ['href', 'xlinkHref'].includes(key)) {
         // Vectors may point at their own parts. Pictures in them follow the same rule as images.
         const target = typeof value === 'string' && value.startsWith('#') ? value : /^(image|feImage)$/.test(tag) ? allowedImage(value) : undefined;
         if (target) props[key] = target;
+        else if (/^(image|feImage)$/.test(tag)) leftOut(layout, outsideHost(value));
       }
     } else if (value !== undefined) props[key] = value;
   }
@@ -1018,7 +1045,7 @@ function renderTree(ast, { width, height }, tokens, { shaders, source, shots = n
   // as it is: real size, centered, no responsive changes. Only top-level
   // frames adapt to the window.
   const layout = nested ? { root: ast, roles: new Map(), breakpoint: null } : planLayout(ast, width);
-  Object.assign(layout, { shaders, source, shots, missing: [], shaderCount: 0, fonts: new Map(), vars: shellStyle,
+  Object.assign(layout, { shaders, source, shots, missing: [], leftOut: new Set(), shaderCount: 0, fonts: new Map(), vars: shellStyle,
     top: new Set(ast.type === 'JSXElement' ? directElements(ast) : []) });
   const mode = nested ? 'frame-layout nested'
     : layout.breakpoint ? 'frame-layout responsive-shell' : canReflow(ast, width) ? 'frame-layout flexible' : 'frame-layout';
@@ -1090,7 +1117,7 @@ ${layout.breakpoint ? `
 }` : ''}
 </style>
 <body>${body}<script>${frameScript}</script>${runtime ? RUNTIME_TAG : ''}${fonts.online}</body></html>`;
-  return { html, missing: layout.missing, shaders: layout.shaderCount };
+  return { html, missing: layout.missing, shaders: layout.shaderCount, leftOut: [...layout.leftOut] };
 }
 
 // Returns the preview HTML plus the layers that still need a Paper screenshot

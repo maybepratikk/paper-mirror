@@ -144,18 +144,18 @@ Go back to your mirror site. Within a couple of seconds it finds the helper and 
 2. Open your mirror site.
 3. Select a frame (or artboard) in Paper.
 
-The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. It fills your browser window, also when that's wider, narrower or taller than the design ([how](how-it-works.md#adapting-to-the-window)). Select one screen inside a bigger frame (at least 320 × 320) and the preview shows just that screen, adapting to the window like any other. Smaller frames inside a frame (a card, a button) show at their real size. Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Come back with nothing selected in Paper and the mirror shows "Select a frame in Paper". (In Live, both happen by themselves.)
+The preview shows the frame as a real web page, with real text, layout and fonts. Paper shaders animate as they do in Paper. It fills your browser window, also when that's wider, narrower or taller than the design ([how](how-it-works.md#adapting-to-the-window)). Select one screen inside a bigger frame (at least 320 × 320) and the preview shows just that screen, adapting to the window like any other. Smaller frames inside a frame (a card, a button) show at their real size. Its text fields take typing and its buttons react to your pointer, as on a web page: the mirror finds them by itself ([how](how-it-works.md#fields-and-buttons)). To have buttons lead somewhere, [make a prototype](#prototypes). Click text or an icon and the preview stays where it is. Select a different frame, then come back to the mirror tab, and it switches. Come back with nothing selected in Paper and the mirror shows "Select a frame in Paper". (In Live, both happen by themselves.)
 
 The floating toolbar in the corner:
 
 - **Gear:** settings. **Show what changed** (on unless you switch it off) keeps a done comment as a green pin until you've read what the agent did ([below](#comments-for-your-agent)).
-- **Plug:** your agents. Shows who's connected, connects one, and turns on Autopilot ([below](#comments-for-your-agent)). The green dot means an agent is connected or Autopilot is on.
+- **Plug:** your agents. Shows who's connected, and connects one, which Send then runs in the background: Autopilot ([below](#comments-for-your-agent)). The green dot means an agent is connected or Autopilot is on.
 - **Speech bubble** (or <kbd>C</kbd>): turns commenting on and off.
 - **Screen width**: see the frame on a smaller screen. Choose **Phone** (390 px), **Tablet** (768 px) or **Desktop** (1280 px), and the preview takes that width, centred, with the frame reflowing the way it would on that screen. Drag either edge to any width from 320 px: both edges move together and it snaps to the three widths. Double-click an edge, or choose **Window**, to fill the window again. The tab keeps its width when you reload; `?width=375` in the address asks for one. It costs no Paper calls.
 - **Arrows** (or <kbd>F</kbd>): **Show at 1440 px** (with your frame's own width) shows the frame at its exact design width, centered on wider screens and scrolling sideways on narrower ones; **Fit to window** fits it to the window again. Its tip also says how wide the window is now. The button is hidden when both look the same. The mirror remembers it for each frame.
 - **Leaf or bolt:** the current mode. Click it to choose **Saver** (leaf) or **Live** (bolt), below, or **Refresh now** (or press <kbd>R</kbd>).
 - **Send to agent:** appears when you have comments to send, and says who gets them.
-- **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames.
+- **Frame menu:** appears when you select several frames in Paper (Shift-click). It shows the frame on screen; open it to switch to another of the selected frames, or to **Make a prototype** of them ([below](#prototypes)).
 - **Pause / Resume:** stops reading Paper and keeps the current preview on screen. You can also press <kbd>Space</kbd>.
 - **At the left end, one hint at a time** (the download icon first, then the ⓘ). Each tip opens from its icon.
   - **Download icon:** appears when an update is waiting and couldn't be applied by itself (you've kept the mirror open for over an hour, or an automatic update failed). Its tip says what's new. Click it to update: it turns into a ring that fills as the new version downloads, and the preview stays on screen while the helper restarts. This works the same whether the helper is installed or running in a terminal.
@@ -201,34 +201,39 @@ The names cost 1 Paper call when you start commenting on a frame, and one more a
 
 #### Who takes the comments
 
-Click the plug. It lists Autopilot and the agents on your computer, and the Send button says where your comments will go:
+Click the plug. It lists the agents on your computer, and the Send button says where your comments will go:
 
 | The button says | It means |
 |---|---|
 | **Connect an agent** | Nobody can take them yet. Clicking opens the Agents menu. |
-| **Send 2 to Autopilot** | Autopilot is on |
-| **Send 2 to agent** | An agent is waiting for comments, or one is connected and Autopilot is off |
+| **Send 2 to Codex** (or the agent you connected) | Autopilot runs that agent in the background |
+| **Send 2 to agent** | An agent is waiting for comments, or one is connected that doesn't run in the background (Cursor) |
 
 An agent that's waiting always goes first, so Autopilot never works on the same comments. A connected agent that isn't waiting gets them when you next ask it to.
 
 #### Autopilot
 
-Turn it on in the Agents menu, where it's listed if [Claude Code](https://claude.com/claude-code)'s `claude` command is installed. It needs Claude Code 2.0.31 or newer, and you need to have signed in to it once. After that, **Send** runs it in the background, and you don't need a chat or a terminal open. Paper Desktop does need to be open.
+In the Agents menu, click **Connect** next to [Claude Code](https://claude.com/claude-code), [Codex](https://github.com/openai/codex) or [Gemini CLI](https://github.com/google-gemini/gemini-cli). They're listed when their command is installed (`claude`, `codex` or `gemini`; for Codex, the ChatGPT app's own counts too). After that, **Send** runs it in the background, and you don't need a chat or a terminal open. Paper Desktop does need to be open.
 
-- It runs only when you send, and uses your Claude plan.
-- It can use Paper's tools and Paper Mirror's, and it changes your design without asking first. It has no commands, files or web of its own. [Exactly what it can and can't do](security.md#what-autopilot-can-and-cant-do).
+One agent runs at a time: connecting another switches to it, and **Disconnect** turns it off. You need to be signed in to it. If you aren't, **Connect** on Claude Code or Codex opens its own sign-in in your browser too, in the same click. The row says **Finish signing in in your browser** until you're done, then it's on. If its sign-in runs out later, its row says **Sign in to Codex first** (or that agent): click **Sign in**. Gemini CLI can only sign in in a terminal, so its row says **Sign in to Gemini CLI first**, and **Sign in** opens a Terminal window. Paper Mirror never sees your password. Claude Code needs 2.0.31 or newer.
+
+- It runs only when you send, and uses your own plan with that agent: your Claude plan, your ChatGPT plan, or your Google account.
+- It can use Paper's tools and Paper Mirror's, and it changes your design without asking first. It gets as few of the agent's own tools as that agent can be limited to: no commands, files or web. [Exactly what each can and can't do](security.md#what-autopilot-can-and-cant-do).
 - The Agents menu shows what it's doing.
-- Comments it couldn't do come back as drafts, and the reason is in the Send button's tooltip. A run stops after 15 minutes.
-- To stop it sooner, click the Send button while it says **Iterating** (it reads **Cancel**). What it had already changed in Paper stays, and the comments it hadn't resolved come back as drafts.
+- A comment you edit and send again while it works is done by its next run, with your new words.
+- Comments it couldn't do come back as drafts, and the reason is in the Send button's tooltip. It stays there while Autopilot goes on with comments you sent meanwhile, until you send again or cancel. A run stops after 15 minutes.
+- To stop it sooner, click the Send button while it says **Iterating** (it reads **Cancel**). What it had already changed in Paper stays, and this file's comments it hadn't resolved come back as drafts. If it also has another file's, it goes on with those.
 
 #### Your own agent
 
-1. In the Agents menu, click **Connect** next to Claude Code, Codex or Cursor. This adds Paper Mirror to that agent's settings file, and keeps a copy of the old file next to it (ending in `.bak-pmirror`).
+1. In the Agents menu, click **Connect** next to Claude Code, Codex, Gemini CLI or Cursor. This adds Paper Mirror to that agent's settings file, and keeps a copy of the old file next to it (ending in `.bak-pmirror`). For all but Cursor, it also turns on Autopilot with that agent; an agent that's waiting still gets the comments first.
 2. Restart the agent if it was open. It shows as **Connected**.
 3. Make sure it also has [Paper's MCP server](https://paper.design/docs/mcp), so it can edit the design.
 4. Ask it: *"Wait for my Paper Mirror comments, make the changes, then keep waiting."*
 
 **Disconnect** takes Paper Mirror out of the agent's settings again. An agent that's open keeps it until you restart it.
+
+After Paper Mirror updates, restart agents that were open, so they use the new version too.
 
 For any other agent that supports MCP, add a server with the command `npx pmirror mcp`. In a terminal, Claude Code can also be connected with `claude mcp add pmirror -- npx pmirror mcp`.
 
@@ -243,6 +248,22 @@ This uses Claude Code's channels, a research preview, so the flag may change. Au
 #### Where comments are kept
 
 On your computer, per Paper file, until you've read what the agent did (or, with **Show what changed** off, until it's done), or you delete them. They survive reloads, and every open mirror tab shows the same ones. See [Privacy](privacy.md#what-an-agent-sees) for what an agent sees.
+
+### Prototypes
+
+Click through a flow of your screens in the mirror, as you would in the app.
+
+1. Select the screens in Paper (Shift-click), and a smaller frame too if one opens over them, like a sheet, a modal or a menu.
+2. Open the frame menu and choose **Make a prototype**. It goes to your agent like comments do: Autopilot, or the agent you have open and waiting. With neither, the Agents menu opens.
+3. Until it's made, the frame menu's button says **Waiting for agent**, then **Iterating**, in place of the frame's name. Click it while it waits to take the request back. Then the name comes back.
+
+Your agent reads an outline of each screen and decides what its main button, back arrow and text fields do: one way on per screen, in the order a person would go through them. It doesn't change your design. Then, out of comment mode:
+
+- A linked button goes to its screen. A sheet, modal or menu opens over the screen under it; click outside it to close it. Back goes to the screen you came from.
+- Fields take typing, with a caret, and <kbd>↵</kbd> in one presses the next button. The eye in a password field shows it. What you type is kept in the tab, to put back when you come back to a screen, and goes nowhere else.
+- A click anywhere else shows where the links are for a second.
+
+The links are kept on your computer, per Paper file (ids only), until you make that prototype again.
 
 ### Saver and Live
 

@@ -1,5 +1,5 @@
 import { gunzipBase64 } from './relay-codec.js';
-import { withRuntime } from './frame-runtime.js';
+import { dropAsk, giveShaders, withRuntime } from './frame-runtime.js';
 
 const POLL_MS = 2000;
 const id = location.hash.slice(1);
@@ -39,7 +39,11 @@ async function poll() {
       const { etag: next, data } = await response.json();
       const html = await gunzipBase64(data);
       etag = next;
-      frame.srcdoc = await withRuntime(html);
+      // From a helper of another version, it can come again with the shaders' script.
+      const page = await withRuntime(html, (ready) => { frame.srcdoc = ready; }, () => etag === next);
+      // The preview it replaces needs nothing more: this one asks for itself.
+      dropAsk(frame.contentWindow);
+      frame.srcdoc = page;
       frame.hidden = false;
       status.hidden = true;
       shown = true;
@@ -62,6 +66,14 @@ async function poll() {
     timer = setTimeout(poll, POLL_MS);
   }
 }
+
+// The preview asks for the shaders' script: this page keeps it, so a new
+// frame doesn't download it again.
+addEventListener('message', (event) => {
+  if (event.source !== frame.contentWindow) return;
+  if (event.data === 'mirror-need-shaders') giveShaders(event.source);
+  if (event.data === 'mirror-no-shaders') dropAsk(event.source);
+});
 
 if (!/^[\w-]{43}$/.test(id)) {
   show('This link is incomplete. Scan the QR code from the mirror tab on your computer.', 'stopped');

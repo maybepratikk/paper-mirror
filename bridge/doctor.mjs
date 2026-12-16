@@ -14,7 +14,8 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { agentCommand, agentFiles, KNOWN, scanAgents, settingsProblem } from './agents.mjs';
-import { CLAUDE_NEEDED, claudeCandidates } from './autopilot.mjs';
+import { CLAUDE_NEEDED, chosenAgent, claudeCandidates } from './autopilot.mjs';
+import { RUNNERS } from './runners.mjs';
 import { LABEL } from './install.mjs';
 import { ChangedError, ClosedError, findPaperCli, PaperClient } from './paper.mjs';
 import { describeProblem } from './paper-tools.mjs';
@@ -171,6 +172,15 @@ function autopilotCheck({ enabled, helperFinds, here, checked, version, sure, up
   return { status: 'ok', text: sure ? `Autopilot is on, with Claude Code ${version}` : `Autopilot is on, and the Claude Code found here (${version}) can run it` };
 }
 
+// Autopilot on with another agent than Claude Code: whether the helper finds
+// its command, and whether it's signed in, as far as the helper knows.
+function backgroundCheck({ name, found, signedIn, agents = true }) {
+  const meanwhile = agents ? ' Until then, comments go to your connected agents.' : '';
+  if (!found) return { status: 'warn', text: `Autopilot is on with ${name}, but the helper can’t find ${name}`, fix: `Install ${name}, or connect another agent in the mirror’s Agents menu.${meanwhile}` };
+  if (signedIn === false) return { status: 'warn', text: `Autopilot is on with ${name}, but ${name} isn’t signed in`, fix: `Click Sign in on ${name} in the mirror’s Agents menu.${meanwhile}` };
+  return { status: 'ok', text: `Autopilot is on, with ${name}` };
+}
+
 // A path as itself, following links, to tell two names for one file apart.
 function real(path) {
   try { return realpathSync(path); } catch { return resolve(path); }
@@ -219,7 +229,7 @@ function unreadable(agent, problem, home) {
 // The agents that pick up comments: set up in their own settings, and
 // connected right now (known only while the helper runs). any: whether one
 // takes the comments.
-function agentChecks({ agents, others }, { home, helperRuns, autopilot, claudeFound }) {
+function agentChecks({ agents, others }, { home, helperRuns, autopilot }) {
   const results = [];
   let any = Boolean(others.length);
   const problems = new Map(agents.map((agent) => [agent.key, settingsProblem(agent.key, home)]));
@@ -244,8 +254,8 @@ function agentChecks({ agents, others }, { home, helperRuns, autopilot, claudeFo
   // there needs no installing: its own line says what to do.
   const ready = agents.filter((agent) => agent.installed && !problems.get(agent.key)).map((agent) => agent.name);
   const none = { status: 'warn', text: 'No agent is connected to Paper Mirror' };
-  if (ready.length) none.fix = `Connect ${either(ready)} in the mirror’s Agents menu${claudeFound ? ', or turn on Autopilot' : ''}.`;
-  else if (![...problems.values()].some(Boolean)) none.fix = 'Install Claude Code, Codex or Cursor, or add Paper Mirror’s MCP server to your agent.';
+  if (ready.length) none.fix = `Connect ${either(ready)} in the mirror’s Agents menu.`;
+  else if (![...problems.values()].some(Boolean)) none.fix = 'Install Claude Code, Codex, Gemini CLI or Cursor, or add Paper Mirror’s MCP server to your agent.';
   return { results: [...results, none], any };
 }
 
@@ -319,7 +329,16 @@ async function helperChecks({ version, port, dataDir, platform, home, fetch, cla
   const autopilot = async () => {
     const answer = helperRuns ? await ask(fetch, `${helperUrl}/autopilot`, timeout) : null;
     const said = answer && typeof answer === 'object' && typeof answer.enabled === 'boolean' ? answer : null;
-    const enabled = said ? said.enabled : (await savedSettings(dataDir)).autopilot === true;
+    // Which agent is on: a helper from 0.8 says (agent); before, on was Claude Code.
+    const agent = !said ? chosenAgent(await savedSettings(dataDir))
+      : 'agent' in said ? (typeof said.agent === 'string' && Object.hasOwn(RUNNERS, said.agent) ? said.agent : null)
+      : said.enabled ? 'claude' : null;
+    const signedIn = said && typeof said.signedIn === 'boolean' ? said.signedIn : null;
+    if (agent && agent !== 'claude') {
+      const found = said && 'bin' in said ? typeof said.bin === 'string' && Boolean(said.bin) : Boolean(RUNNERS[agent].find());
+      return { agent, name: RUNNERS[agent].name, found, signedIn, enabled: false, helperFinds: null, here: Boolean(claudes()[0]), local: claudes()[0] ?? null };
+    }
+    const enabled = agent === 'claude';
     const found = claudes();
     const local = found[0] ?? null;
     const tells = Boolean(said) && 'claude' in said; // helpers before 0.7.7 only say whether they found one
@@ -327,7 +346,7 @@ async function helperChecks({ version, port, dataDir, platform, home, fetch, cla
     const theirs = tells ? foundHere(said.claude, found) : null;
     const bin = theirs ?? (helperFinds === false ? null : local);
     const version = bin ? await within(timeout, claudeVersion(bin, timeout)).catch(() => null) : null;
-    return { enabled, helperFinds, here: Boolean(local), checked: Boolean(bin), version, sure: !said || Boolean(theirs), update: updateCommand(bin, local), local };
+    return { agent, signedIn, enabled, helperFinds, here: Boolean(local), checked: Boolean(bin), version, sure: !said || Boolean(theirs), update: updateCommand(bin, local), local };
   };
   // Agents: their own settings are only read here, never changed.
   const agentsAnswer = async () => (helperRuns ? ask(fetch, `${helperUrl}/agents`, timeout) : null);
@@ -337,8 +356,13 @@ async function helperChecks({ version, port, dataDir, platform, home, fetch, cla
   const scan = Array.isArray(asked?.agents) ? null : scanAgents({ home, claudeBin: () => pilot.local });
   const agents = scan ? { agents: KNOWN.map(({ key, name }) => ({ key, name, ...scan[key], live: [] })), others: [] }
     : { agents: asked.agents, others: Array.isArray(asked.others) ? asked.others : [] };
-  const agentLines = agentChecks(agents, { home, helperRuns: helperRuns && !scan, autopilot: pilot.enabled && claudeFound, claudeFound });
-  results.push(autopilotCheck({ ...pilot, agents: agentLines.any }), ...agentLines.results);
+  const background = pilot.agent === 'claude' ? claudeFound : Boolean(pilot.agent) && pilot.found;
+  const agentLines = agentChecks(agents, { home, helperRuns: helperRuns && !scan, autopilot: background });
+  results.push(pilot.agent && pilot.agent !== 'claude' ? backgroundCheck({ ...pilot, agents: agentLines.any }) : autopilotCheck({ ...pilot, agents: agentLines.any }));
+  if (pilot.agent === 'claude' && claudeFound && pilot.signedIn === false) {
+    results.push({ status: 'warn', text: 'Claude Code isn’t signed in', fix: 'Click Sign in on Claude Code in the mirror’s Agents menu.' });
+  }
+  results.push(...agentLines.results);
 
   // Starting at login (macOS and Windows).
   const loginItem = platform === 'darwin' ? join(home, 'Library', 'LaunchAgents', `${LABEL}.plist`)

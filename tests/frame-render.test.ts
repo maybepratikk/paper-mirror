@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderFrame } from '../bridge/render.mjs';
+import { renderFrame, renderFrameDetailed } from '../bridge/render.mjs';
 
 describe('Paper frame rendering', () => {
   it('renders live text and vectors at the authored CSS size with file tokens', () => {
@@ -56,6 +56,22 @@ describe('Paper frame rendering', () => {
     expect(html).toContain('width:390px;height:844px');
     expect(html).not.toContain('min-height:844px" data-preview-root');
     expect(html).not.toContain('html{background');
+  });
+
+  it('names the hosts of the pictures it leaves out, but not Paper’s own or inline ones', () => {
+    const { html, leftOut } = renderFrameDetailed(`(<div style={{ width: '320px', height: '200px', backgroundImage: 'url("https://images.example.org/bg.jpg")', maskImage: 'url(https://app.paper.design/file-assets/m/n.png)' }}>
+      <img src="https://upload.wikimedia.org/a.png" />
+      <img src="https://upload.wikimedia.org/b.png" />
+      <img src="https://app.paper.design/file-assets/a/b.png" />
+      <img src="https://app.paper.design/elsewhere.png" />
+      <img src="data:image/png;base64,AAAA" />
+      <img src="/relative.png" />
+      <svg><image href="https://cdn.example.net/x.png" /><image href="https://app.paper.design/file-assets/c/d.png" /><use href="#part" /></svg>
+    </div>)`, { width: 320, height: 200 });
+    expect(leftOut.sort()).toEqual(['app.paper.design', 'cdn.example.net', 'images.example.org', 'upload.wikimedia.org']);
+    expect(html).not.toContain('upload.wikimedia.org');
+    expect(html).not.toContain('cdn.example.net');
+    expect(renderFrameDetailed(`(<div><img src="https://app.paper.design/file-assets/a/b.png" /></div>)`, { width: 320, height: 200 }).leftOut).toEqual([]);
   });
 
   it('reflows a Paper desktop shell wrapped in an authored-width frame', () => {

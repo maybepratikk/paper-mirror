@@ -23,12 +23,26 @@ import { AUTOPILOT_AGENT } from './autopilot.mjs';
 const PROTOCOL = '2025-06-18';
 const WAIT_SECONDS = 240; // some agents time out long tool calls; it says to call again
 
-const INSTRUCTIONS = `Paper Mirror shows the user's Paper Desktop design live in a browser, where they leave comments for you on parts of the design.
-The loop: call wait_for_comments. When the user presses "Send to agent" (or Shift+S) in the mirror, it returns their comments. Each one has the user's words, the Paper file and frame, and the layer it's on: its Paper node id and name, its HTML and text, and where on the layer they clicked. A comment about several layers also has otherLayers, the same for each of the others: change them together. seenInMirror says how the mirror showed the frame when they commented: the window's width, whether it fit the window, the width the frame was laid out at against its design width, and the layer's size there. Paper only shows the design width, so when those widths differ, the comment may be about how the layer looks at that width, like a title wrapping onto two lines.
-Make the changes in Paper with Paper's MCP tools (the node ids are Paper's). A comment with "undo" asks you to undo an earlier change on that layer: put back what was there before, as undo.note says (the values before each →), or undo what undo.comment asked for when there is no note. Then call resolve_comments with the ids you handled and, for each, a note: one short line on what you changed, with before → after where it helps (for example "Button 40 → 48px tall"). The user reads it on the comment in the mirror. A comment you couldn't do goes in couldNotDo instead, with one short line on why, in plain words for the user (for example "This frame has no layer named Header"): it goes back to them as a draft with your reason, to change and send again. Then call wait_for_comments again to keep going.
-A comment with kind "prototype" asks for a clickable prototype of its screens (frames), not a change to the design: don't edit anything for it. Each screen comes with layers, an outline of it: a layer a line, as name, node id and size, with text in quotes and icons as icon. Work from those alone, without screenshots or Paper's tools; only if a screen has no layers, read the screens with one get_tree_summary call. Decide what each button, link, tab, card or back arrow opens (opensAs only for a short frame that opens over the screen: sheet, modal or menu), and which layers are text fields to type in. Keep to one action per screen: link only its main action, the one that moves the flow on (the primary button, or the card or row that's the obvious next step), plus a back arrow or close where the design has one, and its text fields. Link a second action only when a selected screen, like a menu or sheet that opens from it, would otherwise be left out. And make the flow make sense: order the screens the way a person would go through them, so each link leads to the screen that would really come next, every screen can be reached from the first, and none is a dead end. Call link_screens once, with its id, the links and the fields. That resolves it. The mirror does the rest by itself: every screen comes in at once, with hover and press states, a caret, the eye that shows a password, spinners that spin, and Enter to go on.
+const ABOUT = `Paper Mirror shows the user's Paper Desktop design live in a browser, where they leave comments for you on parts of the design.`;
+// What a comment has, how to handle it, and prototype requests: the same for
+// your agents and for Autopilot.
+const COMMENT = `Each one has the user's words, the Paper file and frame, and the layer it's on: its Paper node id and name, its HTML and text, and where on the layer they clicked. A comment about several layers also has otherLayers, the same for each of the others: change them together. seenInMirror says how the mirror showed the frame when they commented: the window's width, whether it fit the window, the width the frame was laid out at against its design width, and the layer's size there. Paper only shows the design width, so when those widths differ, the comment may be about how the layer looks at that width, like a title wrapping onto two lines.`;
+const WORK = `Make the changes in Paper with Paper's MCP tools (the node ids are Paper's). A comment with "undo" asks you to undo an earlier change on that layer: put back what was there before, as undo.note says (the values before each →), or undo what undo.comment asked for when there is no note. Then call resolve_comments with the ids you handled and, for each, a note: one short line on what you changed, with before → after where it helps (for example "Button 40 → 48px tall"). The user reads it on the comment in the mirror. A comment you couldn't do goes in couldNotDo instead, with one short line on why, in plain words for the user (for example "This frame has no layer named Header"): it goes back to them as a draft with your reason, to change and send again.`;
+const PROTOTYPE = `A comment with kind "prototype" asks for a clickable prototype of its screens (frames), not a change to the design: don't edit anything for it. Each screen comes with layers, an outline of it: a layer a line, as name, node id and size, with text in quotes and icons as icon. Work from those alone, without screenshots or Paper's tools; only if a screen has no layers, read the screens with one get_tree_summary call. Decide what each button, link, tab, card or back arrow opens (opensAs only for a short frame that opens over the screen: sheet, modal or menu), and which layers are text fields to type in. Keep to one action per screen: link only its main action, the one that moves the flow on (the primary button, or the card or row that's the obvious next step), plus a back arrow or close where the design has one, and its text fields. Link a second action only when a selected screen, like a menu or sheet that opens from it, would otherwise be left out. And make the flow make sense: order the screens the way a person would go through them, so each link leads to the screen that would really come next, every screen can be reached from the first, and none is a dead end. Call link_screens once, with its id, the links and the fields. That resolves it. The mirror does the rest by itself: every screen comes in at once, with hover and press states, a caret, the eye that shows a password, spinners that spin, and Enter to go on.`;
+
+const INSTRUCTIONS = `${ABOUT}
+The loop: call wait_for_comments. When the user presses "Send to agent" (or Shift+S) in the mirror, it returns their comments. ${COMMENT}
+${WORK} Then call wait_for_comments again to keep going.
+${PROTOTYPE}
 If wait_for_comments returns nothing yet, call it again: the user may still be reviewing.
 If you receive a <channel source="pmirror"> event, the user just sent comments: call list_comments to get them, handle them, and resolve them. When events come this way you don't need to keep waiting between sends.`;
+
+// Autopilot's Claude Code works once, on what it was handed: no loop, nothing
+// to wait for, no channel.
+const AUTOPILOT_INSTRUCTIONS = `${ABOUT}
+You're its Autopilot, run for the comments the user just sent: call list_comments to get them. ${COMMENT}
+${WORK} When each one is resolved or given back, you're done.
+${PROTOTYPE}`;
 
 const TOOLS = [
   {
@@ -157,11 +171,27 @@ function forAgent(comment) {
   };
 }
 
-export function createMcp({ port, version, fetch = globalThis.fetch, onInitialize = () => {}, session: given = null }) {
+// helperId: for Autopilot's, the start of the helper that started its run.
+export function createMcp({ port, version, fetch = globalThis.fetch, onInitialize = () => {}, session: given = null, helperId = '' }) {
   const helper = `http://127.0.0.1:${port}`;
   // Who this is, so the mirror can show which agents are connected, and which
   // comments are this one's. Autopilot's runs as Autopilot.
   const session = typeof given === 'string' && /^[\w-]{6,64}$/.test(given) ? given : randomUUID();
+  // Autopilot's run has only what it was handed, all at once: it's done when
+  // they are, and never waits for more.
+  const own = session === AUTOPILOT_AGENT;
+  const keepGoing = own ? '' : ' Call wait_for_comments to keep going.';
+  // Autopilot's asks for its comments as the run of that start of the helper:
+  // a run the helper lost gets nothing of a new start's.
+  const as = `agent=${session}${own ? `&helper=${encodeURIComponent(helperId)}` : ''}`;
+  // The same, for what it resolves: only what it has counts.
+  const who = { agent: session, ...(own ? { helper: helperId } : {}) };
+  // Which send of each comment it read (id -> sentAt): what it finishes is for
+  // that one, so the helper turns it down for one you changed and sent again
+  // since, also after the helper restarted.
+  const read = new Map();
+  const reading = (comments) => { for (const comment of comments) read.set(comment.id, comment.sentAt ?? null); };
+  const sendsOf = (ids) => Object.fromEntries(ids.filter((id) => read.has(id)).map((id) => [id, read.get(id)]));
   let client = null;
   const hello = () => ask('/agent/hello', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: session, client }) }).catch(() => {});
   async function ask(path, options = {}) {
@@ -184,13 +214,15 @@ export function createMcp({ port, version, fetch = globalThis.fetch, onInitializ
     if (name === 'wait_for_comments') {
       // The helper knows who's waiting before the wait (it may have restarted).
       await hello();
-      const { comments } = await ask(`/agent/wait?timeout=${WAIT_SECONDS}&agent=${session}`, { signal });
-      if (!comments.length) return text('No comments yet. The user may still be reviewing: call wait_for_comments again to keep waiting.');
+      const { comments } = await ask(`/agent/wait?timeout=${WAIT_SECONDS}&${as}`, { signal });
+      reading(comments);
+      if (!comments.length) return text(keepGoing ? 'No comments yet. The user may still be reviewing: call wait_for_comments again to keep waiting.' : 'No open comments: you\'re done.');
       const prototype = comments.some((comment) => comment.kind === 'prototype') ? ' A prototype request is done with link_screens instead.' : '';
-      return listing(comments, `The user sent ${comments.length} comment${comments.length === 1 ? '' : 's'}. Make the changes in Paper, then call resolve_comments with the ids, then wait_for_comments again.${prototype}`);
+      return listing(comments, `The user sent ${comments.length} comment${comments.length === 1 ? '' : 's'}. Make the changes in Paper, then call resolve_comments with the ids${keepGoing ? ', then wait_for_comments again' : ''}.${prototype}`);
     }
     if (name === 'list_comments') {
-      const { comments } = await ask(`/agent/comments?agent=${session}`, { signal });
+      const { comments } = await ask(`/agent/comments?${as}`, { signal });
+      reading(comments);
       return comments.length ? listing(comments, `${comments.length} open comment${comments.length === 1 ? '' : 's'}.`) : text('No open comments.');
     }
     if (name === 'link_screens') {
@@ -201,11 +233,11 @@ export function createMcp({ port, version, fetch = globalThis.fetch, onInitializ
         ...(Array.isArray(args.fields) ? args.fields : []).filter((field) => field && typeof field === 'object').map((field) => ({ screen: field.screen, layer: field.layer, input: field.kind })),
       ];
       const { linked } = await ask('/agent/links', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: args.id, links }), signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: args.id, links, ...who, sends: sendsOf([args.id]) }), signal,
       });
       if (linked === null || linked === undefined) return text('That isn\'t an open prototype request: the user may have cancelled it.');
       const skipped = links.length - linked;
-      return text(`Saved the prototype: ${linked} layer${linked === 1 ? '' : 's'} (links and fields); the user can click through the screens now.${skipped ? ` ${skipped} left out: each needs one of the request's screens as screen, a link's goesTo is another of them (or "back"), and a field's kind is text or password.` : ''} Call wait_for_comments to keep going.`);
+      return text(`Saved the prototype: ${linked} layer${linked === 1 ? '' : 's'} (links and fields); the user can click through the screens now.${skipped ? ` ${skipped} left out: each needs one of the request's screens as screen, a link's goesTo is another of them (or "back"), and a field's kind is text or password.` : ''}${keepGoing}`);
     }
     if (name === 'resolve_comments') {
       // The ones it couldn't do, with their reasons (only text); they're not done.
@@ -217,14 +249,14 @@ export function createMcp({ port, version, fetch = globalThis.fetch, onInitializ
       const given = args.notes && typeof args.notes === 'object' && !Array.isArray(args.notes) ? args.notes : {};
       const notes = Object.fromEntries(ids.filter((id) => Object.hasOwn(given, id) && typeof given[id] === 'string').map((id) => [id, given[id]]));
       const { resolved = 0, returned = 0 } = await ask('/agent/resolve', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, notes, reasons }), signal,
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, notes, reasons, ...who, sends: sendsOf([...ids, ...Object.keys(reasons)]) }), signal,
       });
-      if (!resolved && !returned) return text('Nothing to resolve: those ids aren\'t open comments. The user may have taken them back or changed them.');
+      if (!resolved && !returned) return text('Nothing to resolve: those ids aren\'t open comments as you read them. The user may have taken them back, or changed them and sent them again.');
       const said = [
         resolved ? `Resolved ${resolved} comment${resolved === 1 ? '' : 's'}.` : '',
         returned ? `Gave ${returned} back to the user with your reason${returned === 1 ? '' : 's'}.` : '',
       ].filter(Boolean).join(' ');
-      return text(`${said} Call wait_for_comments to keep going.`);
+      return text(`${said}${keepGoing}`);
     }
     throw new Error(`Unknown tool: ${name}`);
   }
@@ -244,12 +276,13 @@ export function createMcp({ port, version, fetch = globalThis.fetch, onInitializ
         onInitialize();
         return reply({
           protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : PROTOCOL,
-          capabilities: { tools: {}, experimental: { 'claude/channel': {} } },
+          // Autopilot's isn't a channel: it's handed what to do.
+          capabilities: own ? { tools: {} } : { tools: {}, experimental: { 'claude/channel': {} } },
           serverInfo: { name: 'pmirror', title: 'Paper Mirror', version },
-          instructions: INSTRUCTIONS,
+          instructions: own ? AUTOPILOT_INSTRUCTIONS : INSTRUCTIONS,
         });
       case 'ping': return reply({});
-      case 'tools/list': return reply({ tools: TOOLS });
+      case 'tools/list': return reply({ tools: own ? TOOLS.filter((tool) => tool.name !== 'wait_for_comments') : TOOLS });
       case 'tools/call': {
         const controller = new AbortController();
         running.set(id, controller);
@@ -267,8 +300,10 @@ export function createMcp({ port, version, fetch = globalThis.fetch, onInitializ
   }
   // The channel: waits for the user to press Send, without picking anything
   // up, and calls notify. If the agent isn't listening as a channel the
-  // event is dropped and the comments stay for wait_for_comments.
+  // event is dropped and the comments stay for wait_for_comments. Autopilot's
+  // Claude Code hears of no Sends: it works on what it was handed.
   async function watchSends(notify, signal) {
+    if (own) return;
     while (!signal?.aborted) {
       try {
         await hello(); // again each time, in case the helper restarted
@@ -354,7 +389,7 @@ export function runMcp({ port, version }) {
   const stop = new AbortController();
   guardAutopilot({ port });
   let watching = false;
-  const server = createMcp({ port, version, session: process.env.PMIRROR_AGENT, onInitialize: () => {
+  const server = createMcp({ port, version, session: process.env.PMIRROR_AGENT, helperId: process.env.PMIRROR_HELPER_ID, onInitialize: () => {
     // Watching starts once the agent has said who it is.
     if (watching) return;
     watching = true;

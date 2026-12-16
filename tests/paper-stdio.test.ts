@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,13 +6,13 @@ import { ClosedError, findPaperCli, PaperClient } from '../bridge/paper.mjs';
 import { paperTools } from './fake-paper';
 
 // A stand-in for Paper's `paper mcp` relay: JSON-RPC, one message per line.
-// `onEnd` is what it does when the client hangs up.
+// `onEnd` is what it does when the client hangs up. A .cjs file, so it's run
+// with Node.js, on Windows too.
 function fakeCli(noFile: boolean | string = false, onEnd = '') {
   const closedText = typeof noFile === 'string' ? noFile : 'Open a Paper file to use this tool.';
   const dir = mkdtempSync(join(tmpdir(), 'pm-cli-'));
-  const path = join(dir, 'paper');
-  writeFileSync(path, `#!/usr/bin/env node
-if (process.argv[2] !== 'mcp') process.exit(2);
+  const path = join(dir, 'paper.cjs');
+  writeFileSync(path, `if (process.argv[2] !== 'mcp') process.exit(2);
 let buffer = '';
 process.stdin.on('end', () => { ${onEnd} });
 process.stdin.on('data', (chunk) => {
@@ -33,7 +33,6 @@ process.stdin.on('data', (chunk) => {
   }
 });
 `);
-  chmodSync(path, 0o755);
   return path;
 }
 

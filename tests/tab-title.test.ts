@@ -81,7 +81,7 @@ describe('the tab title', () => {
       return new Function('arg', 'document', 'frameName', `
         const { frames, target, shown, picked } = arg;
         const $ = (selector) => document.querySelector(selector), picker = $('#picker'), frameButton = $('#frame-button'), frameOptions = $('#frame-options');
-        const setFrameMenu = () => {}, CHECK = '', frameLabel = (frame) => frameName(frame.name);
+        const setFrameMenu = () => {}, CHECK = '', frameLabel = (frame) => frameName(frame.name), frameState = null;
         ${code}
         renderFrames(picked);
         return [$('#frame-name').textContent, [...frameOptions.children].map((option) => option.getAttribute('aria-checked'))];`)(arg, document, frameName);

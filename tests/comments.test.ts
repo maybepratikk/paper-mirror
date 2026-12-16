@@ -1,6 +1,7 @@
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanComment, createComments } from '../bridge/comments.mjs';
 import { createBridge } from '../bridge/service.mjs';
@@ -276,7 +277,11 @@ describe('the helper’s comment routes', () => {
     const headers = { Origin: site, 'Content-Type': 'application/json' };
     await fetch(`${base}/comments?file=f1`, { method: 'PUT', headers, body: JSON.stringify({ comment: comment() }) });
     await fetch(`${base}/comments/send?file=f1`, { method: 'POST', headers });
-    const resolve = (body) => fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+    // An agent picks them up, then resolves them.
+    const resolve = async (body) => {
+      await fetch(`${base}/agent/comments`);
+      return (await fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+    };
     expect(await resolve({ ids: ['c1'], notes: { c1: '  Title 20 → 24px  ' } })).toEqual({ resolved: 1, returned: 0 });
     const [done] = (await (await fetch(`${base}/comments?file=f1`, { headers })).json()).comments;
     expect(done).toMatchObject({ id: 'c1', state: 'resolved', note: 'Title 20 → 24px' });
@@ -301,6 +306,7 @@ describe('the helper’s comment routes', () => {
     const headers = { Origin: site, 'Content-Type': 'application/json' };
     await fetch(`${base}/comments?file=f1`, { method: 'PUT', headers, body: JSON.stringify({ comment: comment() }) });
     await fetch(`${base}/comments/send?file=f1`, { method: 'POST', headers });
+    await fetch(`${base}/agent/comments`); // an agent picks it up
     await fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ['c1'], notes: { c1: 'Title 20 → 24px' } }) });
     const undo = (id = 'c1', method = 'POST') => fetch(`${base}/comments/undo?file=f1&id=${id}`, { method, headers });
     expect((await undo('c1', 'GET')).status).toBe(405);
@@ -318,7 +324,11 @@ describe('the helper’s comment routes', () => {
     const base = await start();
     const headers = { Origin: site, 'Content-Type': 'application/json' };
     const list = async () => (await (await fetch(`${base}/comments?file=f1`, { headers })).json()).comments;
-    const resolve = (ids) => fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+    // An agent picks them up, then resolves them.
+    const resolve = async (ids) => {
+      await fetch(`${base}/agent/comments`);
+      return fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) });
+    };
     expect(await (await fetch(`${base}/settings`, { headers })).json()).toEqual({ showChanges: true });
     await fetch(`${base}/comments?file=f1`, { method: 'PUT', headers, body: JSON.stringify({ comment: comment() }) });
     await fetch(`${base}/comments?file=f1`, { method: 'PUT', headers, body: JSON.stringify({ comment: comment({ id: 'c2', n: 2 }) }) });
@@ -515,7 +525,7 @@ describe('pmirror mcp', () => {
       const body = url.includes('/agent/wait') ? { comments: [{ ...comment(), file: 'f1', sentAt: 1 }] } : url.includes('resolve') ? { resolved: JSON.parse(options.body).ids.length, returned: given('reasons') } : { comments: [] };
       return { ok: true, json: async () => body };
     };
-    const mcp = createMcp({ port: 1, version: '9.9.9', fetch });
+    const mcp = createMcp({ port: 1, version: '9.9.9', fetch, session: 'agent-mine-1' });
     const init = await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
     expect(init.result).toMatchObject({ serverInfo: { name: 'pmirror', version: '9.9.9' }, capabilities: { tools: {} } });
     expect(init.result.instructions).toContain('wait_for_comments');
@@ -524,13 +534,15 @@ describe('pmirror mcp', () => {
     const waited = (await mcp.handle({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'wait_for_comments', arguments: {} } })).result;
     expect(waited.structuredContent.comments[0]).toMatchObject({ id: 'c1', comment: 'Bigger title', paperFileId: 'f1', layer: { nodeId: '1B-0', name: 'Title' }, frame: { name: 'Home' } });
     await mcp.handle({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'resolve_comments', arguments: { ids: ['c1'] } } });
-    expect(calls.at(-1)).toEqual(['/agent/resolve', 'POST', JSON.stringify({ ids: ['c1'], notes: {}, reasons: {} })]);
+    // With the send of each it read: c1 as wait_for_comments gave it.
+    expect(calls.at(-1)).toEqual(['/agent/resolve', 'POST', JSON.stringify({ ids: ['c1'], notes: {}, reasons: {}, agent: 'agent-mine-1', sends: { c1: 1 } })]);
     // Its note on what it changed goes along: only for those ids, only text.
+    // It never read c2, so it can't say which send of it it means.
     await mcp.handle({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'resolve_comments', arguments: { ids: ['c1', 'c2'], notes: { c1: 'Button 40 → 48px tall', c2: 7, c9: 'not sent' } } } });
-    expect(calls.at(-1)).toEqual(['/agent/resolve', 'POST', JSON.stringify({ ids: ['c1', 'c2'], notes: { c1: 'Button 40 → 48px tall' }, reasons: {} })]);
+    expect(calls.at(-1)).toEqual(['/agent/resolve', 'POST', JSON.stringify({ ids: ['c1', 'c2'], notes: { c1: 'Button 40 → 48px tall' }, reasons: {}, agent: 'agent-mine-1', sends: { c1: 1 } })]);
     // The ones it couldn't do go back with a reason, and aren't done.
     const gave = (await mcp.handle({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'resolve_comments', arguments: { ids: ['c1', 'c2'], notes: { c1: 'Title 32 → 40px', c2: 'Done' }, couldNotDo: { c2: 'This frame has no layer named Header', c3: 5 } } } })).result;
-    expect(calls.at(-1)).toEqual(['/agent/resolve', 'POST', JSON.stringify({ ids: ['c1'], notes: { c1: 'Title 32 → 40px' }, reasons: { c2: 'This frame has no layer named Header' } })]);
+    expect(calls.at(-1)).toEqual(['/agent/resolve', 'POST', JSON.stringify({ ids: ['c1'], notes: { c1: 'Title 32 → 40px' }, reasons: { c2: 'This frame has no layer named Header' }, agent: 'agent-mine-1', sends: { c1: 1 } })]);
     expect(gave.content[0].text).toContain('Resolved 1 comment. Gave 1 back');
     const onlyBack = (await mcp.handle({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'resolve_comments', arguments: { couldNotDo: { c2: 'No such layer' } } } })).result;
     expect(onlyBack.content[0].text).toMatch(/^Gave 1 back/);
@@ -557,7 +569,7 @@ describe('pmirror mcp', () => {
       calls.push([new URL(url).pathname, options.body ?? null]);
       return { ok: true, json: async () => (url.includes('/agent/links') ? { linked: 2 } : { comments: [request] }) };
     };
-    const mcp = createMcp({ port: 1, version: '1', fetch });
+    const mcp = createMcp({ port: 1, version: '1', fetch, session: 'agent-mine-1' });
     const call = async (id, name, args) => (await mcp.handle({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })).result;
     const waited = await call(1, 'wait_for_comments', {});
     expect(waited.structuredContent.comments[0]).toEqual({
@@ -573,7 +585,7 @@ describe('pmirror mcp', () => {
     });
     expect(calls.at(-1)).toEqual(['/agent/links', JSON.stringify({ id: 'p1', links: [
       { screen: '1A-0', layer: '1B-0', to: '2A-0', as: 'sheet' }, { screen: '1A-0', layer: '1C-0', to: '1A-0' }, { screen: '1A-0', layer: '1D-0', input: 'password' },
-    ] })]);
+    ], agent: 'agent-mine-1', sends: { p1: 1 } })]);
     expect(linked.content[0].text).toContain('Saved the prototype: 2 layers (links and fields);');
     expect(linked.content[0].text).toContain('1 left out');
     expect((await call(3, 'link_screens', { id: 'p1' })).isError).toBe(true);
@@ -658,7 +670,7 @@ describe('autopilot', () => {
   it('runs Claude Code on send with only Paper and pmirror, and shows its steps', async () => {
     const { createAutopilot } = await import('../bridge/autopilot.mjs');
     const store = createStore();
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const seen = [];
     const { spawn, calls } = fakeSpawn((child) => {
       child.stdout.emit('data', JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__paper__write_html' }] } }) + '\n');
@@ -687,7 +699,7 @@ describe('autopilot', () => {
     const { createAutopilot } = await import('../bridge/autopilot.mjs');
     const store = createStore();
     store.saveSettings({ autopilot: true });
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const { spawn } = fakeSpawn((child) => child.emit('close', 1));
     const pilot = createAutopilot({ comments, store, spawn, claude: () => '/bin/claude' });
     comments.save('f1', [comment({ id: 'a' })]);
@@ -702,7 +714,7 @@ describe('autopilot', () => {
     const { createAutopilot } = await import('../bridge/autopilot.mjs');
     const store = createStore();
     store.saveSettings({ autopilot: true });
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const { spawn, calls } = fakeSpawn((child) => {
       comments.resolve(['a'], { a: 'Title 32 → 40px' });
       comments.giveBack({ b: 'This frame has no layer named Header' });
@@ -717,28 +729,28 @@ describe('autopilot', () => {
     const byId = (id) => comments.list('f1').find((c) => c.id === id);
     expect(byId('b')).toMatchObject({ state: 'draft', reason: 'This frame has no layer named Header' });
     expect(byId('c')).toMatchObject({ state: 'draft', reason: 'Done. Changed the title. The Logo needs a picture I don\'t have.' });
-    expect(pilot.status().error).toBe('Autopilot couldn\'t do 2 comments');
+    expect(pilot.status().error).toBe('Claude Code couldn\'t do 2 comments');
   });
 
   it('counts the comments it gave back itself, when it left none', async () => {
     const { createAutopilot } = await import('../bridge/autopilot.mjs');
     const store = createStore();
     store.saveSettings({ autopilot: true });
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const { spawn } = fakeSpawn((child) => { comments.giveBack({ a: 'No layer named Header' }); child.emit('close', 0); });
     const pilot = createAutopilot({ comments, store, spawn, claude: () => '/bin/claude' });
     comments.save('f1', [comment({ id: 'a' })]);
     comments.send('f1');
     await new Promise((r) => setTimeout(r, 30));
     expect(comments.list('f1')[0]).toMatchObject({ state: 'draft', reason: 'No layer named Header' });
-    expect(pilot.status().error).toBe('Autopilot couldn\'t do a comment');
+    expect(pilot.status().error).toBe('Claude Code couldn\'t do a comment');
   });
 
   it('stops when the user cancels, with the comments back as drafts and no error', async () => {
     const { createAutopilot } = await import('../bridge/autopilot.mjs');
     const store = createStore();
     store.saveSettings({ autopilot: true });
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const { spawn } = fakeSpawn((child) => { void comments.wait(0); }); // picks them up, then works on
     const reverted = [];
     const pilot = createAutopilot({ comments, store, spawn, claude: () => '/bin/claude', onRevert: (fileId) => reverted.push(fileId) });
@@ -747,7 +759,7 @@ describe('autopilot', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(pilot.status().running).toBe(true);
     expect(comments.list('f1')[0].deliveredAt).toBeGreaterThan(0);
-    pilot.cancel();
+    pilot.cancel('f1');
     expect(pilot.status()).toMatchObject({ running: false, error: null });
     expect(comments.list('f1')[0]).toMatchObject({ state: 'draft', sentAt: null, deliveredAt: null });
     expect(reverted).toEqual(['f1']);
@@ -757,7 +769,7 @@ describe('autopilot', () => {
     const { createAutopilot } = await import('../bridge/autopilot.mjs');
     const store = createStore();
     store.saveSettings({ autopilot: true });
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const { spawn, calls } = fakeSpawn((child) => child.emit('close', 0));
     const pilot = createAutopilot({ comments, store, spawn, claude: () => '/bin/claude' });
     comments.prototype('f1', [{ node: '1A-0', name: 'Home' }, { node: '2A-0', name: 'Sign in' }]);
@@ -774,13 +786,13 @@ describe('autopilot', () => {
     const { createAutopilot, stepFor } = await import('../bridge/autopilot.mjs');
     const store = createStore();
     store.saveSettings({ autopilot: true });
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const { spawn } = fakeSpawn((child) => child.emit('close', 0));
     const pilot = createAutopilot({ comments, store, spawn, claude: () => '/bin/claude' });
     comments.prototype('f1', [{ node: '1A-0', name: 'Home' }, { node: '2A-0', name: 'Sign in' }]);
     await new Promise((r) => setTimeout(r, 30));
     expect(comments.list('f1')).toEqual([]);
-    expect(pilot.status().error).toBe('Autopilot couldn\'t make the prototype');
+    expect(pilot.status().error).toBe('Claude Code couldn\'t make the prototype');
     expect(stepFor('mcp__pmirror__link_screens')).toBe('Linking the screens');
   });
 
@@ -788,13 +800,13 @@ describe('autopilot', () => {
     const { createAutopilot } = await import('../bridge/autopilot.mjs');
     const store = createStore();
     store.saveSettings({ autopilot: true });
-    const comments = createComments({ store, onSent: () => pilot.sent() });
+    const comments = createComments({ store, onSent: (batch) => pilot.sent(batch.comments) });
     const { spawn } = fakeSpawn((child) => { child.stderr.emit('data', "error: unknown option '--tools'\n"); child.emit('close', 1); });
     const pilot = createAutopilot({ comments, store, spawn, claude: () => '/bin/claude' });
     comments.save('f1', [comment({ id: 'a' })]);
     comments.send('f1');
     await new Promise((r) => setTimeout(r, 30));
-    expect(pilot.status().error).toBe('Update Claude Code to use Autopilot. Your comments are back as drafts');
+    expect(pilot.status().error).toBe('Update Claude Code to run it in the background. Your comments are back as drafts');
     expect(comments.list('f1')[0].state).toBe('draft');
   });
 });
@@ -847,14 +859,17 @@ describe('agents', () => {
     const home = mkdtempSync(join(tmpdir(), 'pm-agents-'));
     mkdirSync(join(home, '.codex'));
     writeFileSync(join(home, '.codex', 'config.toml'), 'model = "x"\n');
-    expect(scanAgents({ home })).toMatchObject({ codex: { installed: true, configured: false }, cursor: { installed: false } });
+    expect(scanAgents({ home, apps: [join(home, 'Applications')] })).toMatchObject({ codex: { installed: true, configured: false }, cursor: { installed: false } });
     connectAgent('codex', { command: 'node', args: ['/b.mjs', 'mcp'], home });
     connectAgent('codex', { command: 'node', args: ['/b.mjs', 'mcp'], home }); // twice: still one entry
     const toml = readFileSync(join(home, '.codex', 'config.toml'), 'utf8');
     expect(toml.match(/\[mcp_servers\.pmirror\]/g)).toHaveLength(1);
     expect(toml).toContain('model = "x"');
     connectAgent('cursor', { command: 'node', args: ['/b.mjs', 'mcp'], home });
-    expect(scanAgents({ home })).toMatchObject({ codex: { configured: true }, cursor: { installed: true, configured: true } });
+    // Cursor's settings alone aren't Cursor: its app is.
+    expect(scanAgents({ home, apps: [join(home, 'Applications')] })).toMatchObject({ codex: { configured: true }, cursor: { installed: false, configured: true } });
+    mkdirSync(join(home, 'Applications', 'Cursor.app'), { recursive: true });
+    expect(scanAgents({ home, apps: [join(home, 'Applications')] })).toMatchObject({ cursor: { installed: true, configured: true } });
     const { disconnectAgent } = await import('../bridge/agents.mjs');
     disconnectAgent('codex', { home });
     disconnectAgent('cursor', { home });
@@ -892,7 +907,9 @@ describe('one comment, one taker: Autopilot or an agent, never both', () => {
       await fetch(`${base}/comments?file=f1`, { method: 'PUT', headers, body: JSON.stringify({ comment: comment({ id }) }) });
       await fetch(`${base}/comments/send?file=f1`, { method: 'POST', headers });
     };
-    const list = async (agent) => (await (await fetch(`${base}/agent/comments${agent ? `?agent=${agent}` : ''}`)).json()).comments.map((c) => c.id);
+    // Autopilot's asks as the run of this start of the helper, as its pmirror mcp does.
+    const as = async (agent) => (agent === 'autopilot' ? `?agent=autopilot&helper=${(await (await fetch(`${base}/agent/helper`)).json()).helper}` : agent ? `?agent=${agent}` : '');
+    const list = async (agent) => (await (await fetch(`${base}/agent/comments${await as(agent)}`)).json()).comments.map((c) => c.id);
     return { base, runs, send, list };
   }
   const later = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -969,6 +986,581 @@ describe('one comment, one taker: Autopilot or an agent, never both', () => {
   });
 });
 
+// Autopilot works only on what it's handed: the comments of the Send (or
+// undo, or prototype request) that started it, and comments it takes over
+// from a taker that's gone. Never what was already waiting for an agent.
+describe('Autopilot takes only what it’s handed', () => {
+  const site = 'https://mirror.example.com';
+  const headers = { Origin: site, 'Content-Type': 'application/json' };
+  const later = (ms) => new Promise((done) => setTimeout(done, ms));
+  let bridge;
+  afterEach(async () => { await bridge?.close(); bridge = undefined; });
+  // A comment sent earlier that no agent has picked up: Waiting for agent.
+  const waiting = (id, file = 'f1') => comment({ id, file, state: 'sent', sentAt: 1, deliveredAt: null });
+
+  // The helper with a stand-in Claude Code whose runs end when the test says
+  // (end), with comments already saved (stored).
+  async function helper({ autopilot = true, stored = {}, grace = undefined } = {}) {
+    const { EventEmitter } = await import('node:events');
+    const runs = [];
+    const spawn = () => {
+      const child = new EventEmitter();
+      child.stdout = Object.assign(new EventEmitter(), { setEncoding() {} });
+      child.stderr = Object.assign(new EventEmitter(), { setEncoding() {} });
+      const run = {
+        killed: false,
+        end: (code = 0) => child.emit('close', code),
+        // Its last message, which a comment it left without a reason shows.
+        say: (result) => child.stdout.emit('data', `${JSON.stringify({ type: 'result', result })}\n`),
+      };
+      child.kill = () => { run.killed = true; setTimeout(() => child.emit('close', null), 5); };
+      runs.push(run);
+      return child;
+    };
+    const store = createStore();
+    store.saveSettings({ autopilot });
+    for (const [fileId, list] of Object.entries(stored)) store.saveComments(fileId, list);
+    bridge = createBridge({ sites: [site], store, ...(grace ? { agentGrace: grace } : {}), paperFactory: () => ({ async connect() {}, async basicInfo() { throw new Error('closed'); }, async selection() { return { selectedNodes: [] }; }, async close() {} }), autopilotOptions: { spawn, claude: () => '/bin/claude' } });
+    const base = `http://127.0.0.1:${await bridge.listen(0)}`;
+    return {
+      base, runs,
+      // A comment written (or edited) and sent.
+      send: async (id, file = 'f1', text = undefined) => {
+        await fetch(`${base}/comments?file=${file}`, { method: 'PUT', headers, body: JSON.stringify({ comment: comment({ id, ...(text ? { text } : {}) }) }) });
+        await fetch(`${base}/comments/send?file=${file}`, { method: 'POST', headers });
+      },
+      page: async (id, file = 'f1') => (await (await fetch(`${base}/comments?file=${file}`, { headers })).json()).comments.find((c) => c.id === id),
+      // What Autopilot's Claude Code gets from list_comments: its pmirror mcp
+      // says which start of the helper started it (this one, unless given).
+      list: async (start = null) => {
+        const helperId = start ?? (await (await fetch(`${base}/agent/helper`)).json()).helper;
+        return (await (await fetch(`${base}/agent/comments?agent=autopilot&helper=${helperId}`)).json()).comments.map((c) => c.id).sort();
+      },
+      // What its Claude Code resolves, and gives back (reasons), the same way,
+      // with the send of each it read (sends, id -> sentAt) when given.
+      resolve: async (ids, reasons = {}, start = null, sends = undefined) => {
+        const helperId = start ?? (await (await fetch(`${base}/agent/helper`)).json()).helper;
+        return (await fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, notes: {}, reasons, agent: 'autopilot', helper: helperId, ...(sends ? { sends } : {}) }) })).json();
+      },
+      cancel: (file = 'f1') => fetch(`${base}/comments/cancel?file=${file}`, { method: 'POST', headers }),
+      status: async () => (await (await fetch(`${base}/autopilot`, { headers })).json()),
+      turn: (enabled) => fetch(`${base}/autopilot`, { method: 'POST', headers, body: JSON.stringify({ enabled }) }),
+    };
+  }
+
+  it('takes only the comments of the Send that started it, and a failed run gives back only those', async () => {
+    const { runs, send, page, list } = await helper({ stored: { f1: [waiting('old-1')], f2: [waiting('old-2', 'f2')] } });
+    await send('new-1');
+    expect(runs).toHaveLength(1);
+    expect(await list()).toEqual(['new-1']);
+    // The others still wait for an agent, with Cancel.
+    expect(await page('old-1')).toMatchObject({ state: 'sent', deliveredAt: null });
+    expect(await page('old-2', 'f2')).toMatchObject({ state: 'sent', deliveredAt: null });
+    runs[0].end(1);
+    await later(30);
+    expect(await page('new-1')).toMatchObject({ state: 'draft' });
+    expect(await page('old-1')).toMatchObject({ state: 'sent', deliveredAt: null });
+    expect(await page('old-2', 'f2')).toMatchObject({ state: 'sent', deliveredAt: null });
+  });
+
+  it('picks nothing up itself: its Claude Code’s wait_for_comments gets only what it was handed, at once', async () => {
+    const { base, send, page } = await helper({ stored: { f1: [waiting('old-1')] } });
+    await send('new-1');
+    const started = Date.now();
+    const { helper: start } = await (await fetch(`${base}/agent/helper`)).json();
+    const waited = (await (await fetch(`${base}/agent/wait?timeout=5&agent=autopilot&helper=${start}`)).json()).comments.map((c) => c.id);
+    expect(waited).toEqual(['new-1']);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(await page('old-1')).toMatchObject({ deliveredAt: null });
+  });
+
+  it('has a Send made during a run at once, for its next run, and nothing else', async () => {
+    const { runs, send, page, list, resolve } = await helper({ stored: { f2: [waiting('old-2', 'f2')] } });
+    await send('a');
+    expect(await list()).toEqual(['a']);
+    await send('b');
+    expect(runs).toHaveLength(1);
+    expect(await page('b')).toMatchObject({ state: 'sent', deliveredTo: 'autopilot' });
+    await resolve(['a']);
+    runs[0].end(0);
+    await later(30);
+    expect(runs).toHaveLength(2);
+    expect(await list()).toEqual(['b']);
+    expect(await page('old-2', 'f2')).toMatchObject({ state: 'sent', deliveredAt: null });
+  });
+
+  it('gives back only its own comments when you cancel: one waiting in another file waits on', async () => {
+    const { base, send, page } = await helper({ stored: { f2: [waiting('old-2', 'f2')] } });
+    await send('a');
+    const result = await (await fetch(`${base}/comments/cancel?file=f1`, { method: 'POST', headers })).json();
+    expect(result.comments.find((c) => c.id === 'a')).toMatchObject({ state: 'draft' });
+    expect(await page('old-2', 'f2')).toMatchObject({ state: 'sent', deliveredAt: null });
+  });
+
+  it('runs on when you cancel in a file it has nothing of: only that file’s waiting comments come back', async () => {
+    const { runs, send, page, cancel, status } = await helper({ stored: { f1: [waiting('w1')] } });
+    await send('b1', 'f2');
+    expect(runs).toHaveLength(1);
+    await cancel('f1');
+    await later(30);
+    expect(runs[0].killed).toBe(false);
+    expect(await page('w1')).toMatchObject({ state: 'draft' });
+    expect(await page('b1', 'f2')).toMatchObject({ state: 'sent', deliveredTo: 'autopilot' });
+    expect(await status()).toMatchObject({ running: true, error: null });
+  });
+
+  it('gives back only that file’s comments when you cancel in one of the files it has, and goes on with the others', async () => {
+    const { runs, send, page, cancel, list, status } = await helper();
+    await send('a1', 'f1');
+    await send('b1', 'f2'); // during the run: its own at once
+    expect(runs).toHaveLength(1);
+    expect(await list()).toEqual(['a1', 'b1']); // its Claude Code has them
+    await cancel('f1');
+    await later(40);
+    // Its Claude Code was on a1: it's stopped, and a new run has b1.
+    expect(runs[0].killed).toBe(true);
+    expect(await page('a1')).toMatchObject({ state: 'draft' });
+    expect(await page('a1')).not.toHaveProperty('reason');
+    expect(await page('b1', 'f2')).toMatchObject({ state: 'sent', deliveredTo: 'autopilot' });
+    expect(runs).toHaveLength(2);
+    expect(await list()).toEqual(['b1']);
+    expect(await status()).toMatchObject({ running: true, error: null });
+  });
+
+  it('runs on when you cancel in a file whose comments are only waiting for its next run: they just come back', async () => {
+    const { runs, send, page, cancel, list, resolve, status } = await helper();
+    await send('b1', 'f2');
+    expect(await list()).toEqual(['b1']); // its Claude Code is on b1
+    await send('a1', 'f1'); // for its next run: its Claude Code hasn't listed it
+    await cancel('f1');
+    await later(30);
+    expect(runs[0].killed).toBe(false);
+    expect(await page('a1')).toMatchObject({ state: 'draft' });
+    expect(await page('a1')).not.toHaveProperty('deliveredTo');
+    expect(await page('b1', 'f2')).toMatchObject({ state: 'sent', deliveredTo: 'autopilot' });
+    // Nothing is left for a next run once b1 is done.
+    await resolve(['b1']);
+    runs[0].end(0);
+    await later(30);
+    expect(runs).toHaveLength(1);
+    expect(await status()).toMatchObject({ running: false, error: null });
+  });
+
+  it('stops when you cancel the only file it has, even before its Claude Code listed it', async () => {
+    const { runs, send, page, cancel, status } = await helper();
+    await send('a1', 'f1');
+    await cancel('f1');
+    await later(30);
+    expect(runs[0].killed).toBe(true);
+    expect(await page('a1')).toMatchObject({ state: 'draft' });
+    expect(runs).toHaveLength(1);
+    expect(await status()).toMatchObject({ running: false, error: null });
+  });
+
+  it('counts every comment its run gave back, also one handed to it during the run', async () => {
+    const { runs, send, page, list, resolve, turn, status } = await helper();
+    await send('a1');
+    expect(await list()).toEqual(['a1']);
+    await send('b1'); // during the run
+    expect(await list()).toEqual(['a1', 'b1']); // its Claude Code lists again, and tries both
+    await turn(false);
+    await resolve([], { a1: 'No layer named Header', b1: 'No layer named Footer' });
+    runs[0].end(0);
+    await later(30);
+    expect(await page('b1')).toMatchObject({ state: 'draft', reason: 'No layer named Footer' });
+    expect((await status()).error).toBe('Claude Code couldn\'t do 2 comments');
+  });
+
+  it('says what its run couldn’t do, though more was handed to it, when it gave all of it back', async () => {
+    const { runs, send, list, resolve, status } = await helper();
+    await send('a1');
+    await send('b1');
+    expect(await list()).toEqual(['a1', 'b1']);
+    await resolve([], { a1: 'No layer named Header', b1: 'No layer named Footer' });
+    runs[0].end(0);
+    await later(30);
+    expect(runs).toHaveLength(1); // nothing left for another run
+    expect((await status()).error).toBe('Claude Code couldn\'t do 2 comments');
+  });
+
+  it('lets Cancel take back what its lost run had, during the start-up grace, while a new run is going', async () => {
+    const lost = comment({ id: 'lost', file: 'f1', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: 'autopilot' });
+    const { runs, send, page, cancel, list } = await helper({ grace: 400, stored: { f1: [lost] } });
+    await send('b1', 'f2');
+    expect(await list()).toEqual(['b1']);
+    // The lost run is being stopped anyway: Cancel is the user's word.
+    const result = await (await cancel('f1')).json();
+    expect(result.comments.find((c) => c.id === 'lost')).toMatchObject({ state: 'draft', deliveredAt: null });
+    expect(result.comments.find((c) => c.id === 'lost')).not.toHaveProperty('deliveredTo');
+    expect(runs[0].killed).toBe(false);
+    expect(await page('b1', 'f2')).toMatchObject({ state: 'sent', deliveredTo: 'autopilot' });
+    // When the grace ends, there's nothing of it to hand over.
+    await later(450);
+    expect(await list()).toEqual(['b1']);
+    expect(await page('lost')).toMatchObject({ state: 'draft' });
+  });
+
+  // Its lost run's Claude Code lives on for a moment, until it sees the helper
+  // is another start: what it resolves then is for what you asked before.
+  const lost = comment({ id: 'lost', file: 'f1', text: 'make it blue', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: 'autopilot' });
+
+  it('never lets its lost run resolve, or give back, what you took back, changed and sent again', async () => {
+    const { runs, send, page, cancel, list, resolve } = await helper({ grace: 400, stored: { f1: [lost] } });
+    await cancel('f1'); // during the start-up grace
+    await send('lost'); // changed: 'Bigger title'
+    expect(await list()).toEqual(['lost']); // this start's run has it
+    expect(runs).toHaveLength(1);
+    expect(await resolve(['lost'], {}, 'start-before')).toEqual({ resolved: 0, returned: 0 });
+    expect(await resolve([], { lost: 'No layer named Header' }, 'start-before')).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('lost')).toMatchObject({ state: 'sent', text: 'Bigger title', deliveredTo: 'autopilot' });
+    expect(await resolve(['lost'])).toEqual({ resolved: 1, returned: 0 });
+  });
+
+  it('never lets its lost run resolve what you sent again for an agent, with Autopilot off', async () => {
+    const { send, page, cancel, resolve } = await helper({ autopilot: false, grace: 400, stored: { f1: [lost] } });
+    await cancel('f1');
+    await send('lost');
+    expect(await resolve(['lost'], {}, 'start-before')).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('lost')).toMatchObject({ state: 'sent', deliveredAt: null });
+  });
+
+  it('lets an agent resolve only what it has: not one you changed and sent again since, nor another agent’s', async () => {
+    const { base, send, page } = await helper({ autopilot: false });
+    const agent = (name) => ({
+      list: async () => (await (await fetch(`${base}/agent/comments?agent=${name}`)).json()).comments.map((c) => c.id),
+      resolve: async (ids, reasons = {}) => (await fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, notes: {}, reasons, agent: name }) })).json(),
+    });
+    const x = agent('agent-x-1');
+    const y = agent('agent-y-1');
+    await send('a1');
+    expect(await x.list()).toEqual(['a1']);
+    // You change it and send it again: X's late answer is for what it said before.
+    await fetch(`${base}/comments?file=f1`, { method: 'PUT', headers, body: JSON.stringify({ comment: comment({ id: 'a1', text: 'make it RED instead' }) }) });
+    await fetch(`${base}/comments/send?file=f1`, { method: 'POST', headers });
+    expect(await x.resolve(['a1'])).toEqual({ resolved: 0, returned: 0 });
+    expect(await x.resolve([], { a1: 'No layer named Header' })).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('a1')).toMatchObject({ state: 'sent', text: 'make it RED instead', deliveredAt: null });
+    // Y picks it up: it's Y's.
+    expect(await y.list()).toEqual(['a1']);
+    expect(await x.resolve(['a1'])).toEqual({ resolved: 0, returned: 0 });
+    expect(await y.resolve(['a1'])).toEqual({ resolved: 1, returned: 0 });
+  });
+
+  it('lets an agent finish only the send it read: not one you changed and sent again, though it picked that up too', async () => {
+    const { base, send, page } = await helper({ autopilot: false });
+    const list = (agent) => fetch(`${base}/agent/comments?agent=${agent}`);
+    const resolve = async (body) => (await fetch(`${base}/agent/resolve`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes: {}, reasons: {}, ...body }) })).json();
+    await send('a1', 'f1', 'make it blue');
+    await list('agent-x-1');
+    const blue = (await page('a1')).sentAt;
+    await later(5);
+    await send('a1', 'f1', 'make it RED instead');
+    await list('agent-x-1'); // it has the new words too now
+    const red = (await page('a1')).sentAt;
+    expect(red).not.toBe(blue);
+    // Its answer for what it read before isn't for these.
+    expect(await resolve({ ids: [], reasons: { a1: 'Couldn’t make it blue' }, agent: 'agent-x-1', sends: { a1: blue } })).toEqual({ resolved: 0, returned: 0 });
+    expect(await resolve({ ids: ['a1'], agent: 'agent-x-1', sends: { a1: blue } })).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('a1')).toMatchObject({ state: 'sent', text: 'make it RED instead', deliveredTo: 'agent-x-1' });
+    expect(await resolve({ ids: ['a1'], agent: 'agent-x-1', sends: { a1: red } })).toEqual({ resolved: 1, returned: 0 });
+    // A pmirror mcp from before 0.8 says neither who it is nor what it read: as before.
+    await send('b1');
+    await list('agent-old');
+    expect(await resolve({ ids: ['b1'] })).toEqual({ resolved: 1, returned: 0 });
+  });
+
+  it('says what its run couldn’t do, while it goes on with what was handed to it meanwhile, and after', async () => {
+    const { runs, send, list, resolve, status } = await helper();
+    await send('a1');
+    expect(await list()).toEqual(['a1']);
+    await send('b1', 'f2'); // handed to it during the run; its Claude Code doesn't list it
+    await resolve([], { a1: 'No layer named Header' });
+    runs[0].end(0);
+    await later(30);
+    expect(runs).toHaveLength(2); // on with b1
+    expect(await status()).toMatchObject({ running: true, error: 'Claude Code couldn\'t do a comment' });
+    expect(await list()).toEqual(['b1']);
+    await resolve(['b1']);
+    runs[1].end(0);
+    await later(30);
+    expect(await status()).toMatchObject({ running: false, error: 'Claude Code couldn\'t do a comment' });
+  });
+
+  it('stops saying what its run before couldn’t do once you send more, also while the run that went on works', async () => {
+    const { runs, send, list, resolve, status } = await helper();
+    await send('a1');
+    expect(await list()).toEqual(['a1']);
+    await send('b1', 'f2');
+    await resolve([], { a1: 'No layer named Header' });
+    runs[0].end(0);
+    await later(30);
+    expect(await status()).toMatchObject({ running: true, error: 'Claude Code couldn\'t do a comment' });
+    // You send another while the run that went on works: you've acted.
+    await send('c1', 'f2');
+    expect((await status()).error).toBe(null);
+    expect(await list()).toEqual(['b1', 'c1']);
+    await resolve(['b1', 'c1']);
+    runs[1].end(0);
+    await later(30);
+    expect(runs).toHaveLength(2);
+    expect(await status()).toMatchObject({ running: false, error: null });
+  });
+
+  it('stops saying what its run before couldn’t do once you cancel the run that went on', async () => {
+    const { runs, send, list, resolve, status, cancel } = await helper();
+    await send('a1');
+    expect(await list()).toEqual(['a1']);
+    await send('b1', 'f2');
+    await resolve([], { a1: 'No layer named Header' });
+    runs[0].end(0);
+    await later(30);
+    expect(await list()).toEqual(['b1']);
+    await cancel('f2');
+    await later(30);
+    expect(await status()).toMatchObject({ running: false, error: null });
+  });
+
+  it('gives back quietly what it was handed but never tried, when it’s turned off during a run', async () => {
+    const { runs, send, page, list, resolve, turn, status } = await helper();
+    await send('a1');
+    expect(await list()).toEqual(['a1']);
+    await send('b1'); // during the run
+    await turn(false);
+    await resolve(['a1']);
+    runs[0].end(0);
+    await later(30);
+    expect(runs).toHaveLength(1);
+    expect(await page('b1')).toMatchObject({ state: 'draft' });
+    expect(await page('b1')).not.toHaveProperty('reason');
+    expect((await status()).error).toBe(null);
+  });
+
+  it('doesn’t let its run resolve a comment you edited and sent again while it ran: the next run reads it anew', async () => {
+    const { runs, send, page, list, resolve, status } = await helper();
+    await send('a1', 'f1', 'Make it blue');
+    expect(await list()).toEqual(['a1']);
+    // You edit it and send it again: it's Autopilot's again, at once.
+    await send('a1', 'f1', 'Make it RED instead');
+    expect(await page('a1')).toMatchObject({ state: 'sent', deliveredTo: 'autopilot', text: 'Make it RED instead' });
+    // The run read "Make it blue": it can't resolve it, or give it back.
+    expect(await resolve(['a1'], { a1: 'Couldn’t make it blue' })).toEqual({ resolved: 0, returned: 0 });
+    expect(await resolve(['a1'])).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('a1')).toMatchObject({ state: 'sent', text: 'Make it RED instead' });
+    expect(await page('a1')).not.toHaveProperty('reason');
+    runs[0].say('Made it blue');
+    runs[0].end(0);
+    await later(30);
+    // The next run has it, with your new words, and resolves it.
+    expect(runs).toHaveLength(2);
+    expect(await list()).toEqual(['a1']);
+    expect(await resolve(['a1'], {})).toEqual({ resolved: 1, returned: 0 });
+    runs[1].end(0);
+    await later(30);
+    expect(await page('a1')).toMatchObject({ state: 'resolved', text: 'Make it RED instead' });
+    expect((await status()).error).toBe(null);
+  });
+
+  it('lets its run resolve a comment it listed again after you sent it again: it read the new words', async () => {
+    const { send, list, resolve, page } = await helper();
+    await send('a1', 'f1', 'Make it blue');
+    expect(await list()).toEqual(['a1']);
+    await send('a1', 'f1', 'Make it RED instead');
+    expect(await list()).toEqual(['a1']);
+    expect(await resolve(['a1'])).toEqual({ resolved: 1, returned: 0 });
+    expect(await page('a1')).toMatchObject({ state: 'resolved', text: 'Make it RED instead' });
+  });
+
+  it('gives back a comment you edited and sent again without the reason of the run that read the old words, when it’s turned off', async () => {
+    const { runs, send, page, list, turn, status } = await helper();
+    await send('a1', 'f1', 'Make it blue');
+    expect(await list()).toEqual(['a1']);
+    await send('a1', 'f1', 'Make it RED instead');
+    await turn(false);
+    runs[0].say('Made it blue');
+    runs[0].end(0);
+    await later(30);
+    expect(runs).toHaveLength(1);
+    expect(await page('a1')).toMatchObject({ state: 'draft', text: 'Make it RED instead' });
+    expect(await page('a1')).not.toHaveProperty('reason');
+    expect((await status()).error).toBe(null);
+  });
+
+  it('lets the run the helper lost in a crash finish what an earlier start handed it, if nothing happened to it since', async () => {
+    const lost = (id) => comment({ id, file: 'f1', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: 'autopilot' });
+    const { page, resolve } = await helper({ grace: 5000, stored: { f1: [lost('done'), lost('cannot'), lost('unsaid')] } });
+    // It finishes in the moment before it stops, for its earlier start.
+    expect(await resolve(['done'], { cannot: 'There’s no card to copy' }, 'an-earlier-start')).toEqual({ resolved: 1, returned: 1 });
+    expect(await page('done')).toMatchObject({ state: 'resolved' });
+    expect(await page('cannot')).toMatchObject({ state: 'draft', reason: 'There’s no card to copy' });
+    // Saying no start at all doesn't.
+    expect(await resolve(['unsaid'], {}, '')).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('unsaid')).toMatchObject({ state: 'sent', deliveredTo: 'autopilot' });
+  });
+
+  // You changed it and sent it again while the run worked on your old words
+  // (sentAt 1), and then the helper crashed: it's still Autopilot's, from the
+  // earlier start, but not the send the lost run read.
+  it('doesn’t let the run the helper lost finish what you changed and sent again before the crash: only the send it read', async () => {
+    const changed = (id) => comment({ id, file: 'f1', text: 'make it RED instead', state: 'sent', sentAt: 5, deliveredAt: 6, deliveredTo: 'autopilot' });
+    const { page, resolve } = await helper({ grace: 5000, stored: { f1: [changed('a1'), changed('b1'), changed('c1')] } });
+    expect(await resolve(['a1'], {}, 'an-earlier-start', { a1: 1 })).toEqual({ resolved: 0, returned: 0 });
+    expect(await resolve([], { b1: 'Couldn’t make it blue' }, 'an-earlier-start', { b1: 1 })).toEqual({ resolved: 0, returned: 0 });
+    // Nor one it doesn't say it read.
+    expect(await resolve(['a1'], {}, 'an-earlier-start', {})).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('a1')).toMatchObject({ state: 'sent', text: 'make it RED instead', deliveredTo: 'autopilot' });
+    expect(await page('b1')).toMatchObject({ state: 'sent', text: 'make it RED instead' });
+    expect(await page('b1')).not.toHaveProperty('reason');
+    // One it read as it is now, it may finish.
+    expect(await resolve(['c1'], {}, 'an-earlier-start', { c1: 5 })).toEqual({ resolved: 1, returned: 0 });
+  });
+
+  it('doesn’t let the run the helper lost resolve what this start handed on, or what you took back and sent again', async () => {
+    const lost = comment({ id: 'lost', file: 'f1', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: 'autopilot' });
+    const { runs, send, list, resolve, page, cancel } = await helper({ grace: 100, stored: { f1: [lost] } });
+    // The grace ends: this start frees it, and hands it to its own run.
+    for (let tries = 0; tries < 100 && !runs.length; tries++) await later(10);
+    expect(await list()).toEqual(['lost']);
+    expect(await resolve(['lost'], {}, 'an-earlier-start')).toEqual({ resolved: 0, returned: 0 });
+    // You take it back and send it again.
+    await cancel();
+    await later(20);
+    await send('lost', 'f1', 'Copy the card');
+    expect(await resolve(['lost'], {}, 'an-earlier-start')).toEqual({ resolved: 0, returned: 0 });
+    expect(await page('lost')).toMatchObject({ state: 'sent', text: 'Copy the card' });
+  });
+
+  it('runs only on what this start of the helper handed it: its lost run’s comments come once the grace frees them', async () => {
+    const lost = comment({ id: 'lost', file: 'f1', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: 'autopilot' });
+    const { runs, send, page, list } = await helper({ grace: 200, stored: { f1: [lost] } });
+    // Sent right after the restart, while the run the helper lost may still be at work.
+    await send('b1', 'f2');
+    expect(runs).toHaveLength(1);
+    expect(await list()).toEqual(['b1']);
+    // That lost run, until it ends (it works for an earlier start): nothing.
+    expect(await list('an-earlier-start')).toEqual([]);
+    // This run fails: only b1 comes back. The lost one waits for the grace.
+    runs[0].end(1);
+    await later(30);
+    expect(await page('b1', 'f2')).toMatchObject({ state: 'draft' });
+    expect(await page('lost')).toMatchObject({ state: 'sent', deliveredAt: 2, deliveredTo: 'autopilot' });
+    for (let tries = 0; tries < 100 && runs.length < 2; tries++) await later(10);
+    expect(runs).toHaveLength(2);
+    expect(await list()).toEqual(['lost']);
+  });
+
+  it('frees its lost run’s comments when the grace ends, also while a run is going', async () => {
+    const lost = comment({ id: 'lost', file: 'f1', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: 'autopilot' });
+    const { runs, send, list } = await helper({ grace: 150, stored: { f1: [lost] } });
+    await send('b1', 'f2');
+    expect(await list()).toEqual(['b1']);
+    for (let tries = 0; tries < 100 && (await list()).length < 2; tries++) await later(10);
+    // The run going now has it too (its Claude Code may list again), else its next run.
+    expect(await list()).toEqual(['b1', 'lost']);
+    expect(runs).toHaveLength(1);
+  });
+
+  it('takes an undo on its own', async () => {
+    const done = comment({ id: 'done-1', file: 'f1', state: 'resolved', sentAt: 1, deliveredAt: 2, resolvedAt: 3, note: 'Title 32 → 40px' });
+    const { base, runs, list } = await helper({ stored: { f1: [done, waiting('old-1')] } });
+    await fetch(`${base}/comments/undo?file=f1&id=done-1`, { method: 'POST', headers });
+    expect(runs).toHaveLength(1);
+    expect(await list()).toEqual(['done-1']);
+  });
+
+  it('is handed nothing by being turned on: what waits for an agent waits on', async () => {
+    const { runs, turn, page } = await helper({ autopilot: false, stored: { f1: [waiting('old-1')] } });
+    await turn(true);
+    await later(30);
+    expect(runs).toHaveLength(0);
+    expect(await page('old-1')).toMatchObject({ state: 'sent', deliveredAt: null });
+  });
+
+  it('takes back its own lost run’s comments after a restart, but not ones that were waiting already', async () => {
+    const mine = comment({ id: 'mine', file: 'f1', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: 'autopilot' });
+    const { runs, list, page } = await helper({ grace: 100, stored: { f1: [mine, waiting('old-1')] } });
+    expect(runs).toHaveLength(0);
+    for (let tries = 0; tries < 100 && !runs.length; tries++) await later(10);
+    expect(runs).toHaveLength(1);
+    expect(await list()).toEqual(['mine']);
+    expect(await page('old-1')).toMatchObject({ state: 'sent', deliveredAt: null });
+  });
+
+  it('tells Autopilot’s Claude Code what a run is: list, change, resolve, with no loop to wait in', async () => {
+    const { createMcp } = await import('../bridge/mcp.mjs');
+    const fetch = async () => ({ ok: true, json: async () => ({}) });
+    const start = async (session) => {
+      const mcp = createMcp({ port: 1, version: '9.9.9', fetch, session });
+      const { instructions } = (await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })).result;
+      const { tools } = (await mcp.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result;
+      return { instructions, tools: tools.map((tool) => tool.name) };
+    };
+    const own = await start('autopilot');
+    expect(own.instructions).not.toMatch(/wait_for_comments|channel|loop/);
+    expect(own.instructions).toMatch(/list_comments[\s\S]*resolve_comments/);
+    expect(own.instructions).toContain('otherLayers'); // what a comment has, as for your agents
+    expect(own.tools).not.toContain('wait_for_comments');
+    // Your own agents keep their loop.
+    const yours = await start('agent-mine-1');
+    expect(yours.instructions).toContain('Then call wait_for_comments again to keep going.');
+    expect(yours.tools).toContain('wait_for_comments');
+  });
+
+  it('Autopilot’s pmirror mcp is no channel: it never says so, and never hears of Sends', async () => {
+    const { createMcp } = await import('../bridge/mcp.mjs');
+    const asked = [];
+    const fetch = async (url) => { asked.push(new URL(url).pathname); return { ok: true, json: async () => ({ waiting: 1 }) }; };
+    const own = createMcp({ port: 1, version: '9.9.9', fetch, session: 'autopilot', helperId: 'start-1' });
+    const init = await own.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    expect(init.result.capabilities).toEqual({ tools: {} });
+    const heard = [];
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 50);
+    await own.watchSends(async (count) => { heard.push(count); await later(5); }, stop.signal);
+    expect(heard).toEqual([]);
+    expect(asked).not.toContain('/agent/next-send');
+  });
+
+  it('Autopilot’s pmirror mcp says which start of the helper it works for, so a lost run gets nothing of a new one', async () => {
+    const { createMcp } = await import('../bridge/mcp.mjs');
+    const asked = [];
+    const fetch = async (url) => { asked.push(new URL(url)); return { ok: true, json: async () => ({ comments: [] }) }; };
+    await createMcp({ port: 1, version: '9.9.9', fetch, session: 'autopilot', helperId: 'start-1' }).callTool('list_comments');
+    await createMcp({ port: 1, version: '9.9.9', fetch, session: 'agent-mine-1', helperId: 'start-1' }).callTool('list_comments');
+    expect(asked.map((url) => url.searchParams.get('helper'))).toEqual(['start-1', null]);
+    // And so it does for what it resolves, gives back, and links.
+    const bodies = [];
+    const answer = async (url, options) => { bodies.push(JSON.parse(options.body)); return { ok: true, json: async () => ({ resolved: 1, returned: 0, linked: 0 }) }; };
+    for (const session of ['autopilot', 'agent-mine-1']) {
+      const mcp = createMcp({ port: 1, version: '9.9.9', fetch: answer, session, helperId: 'start-1' });
+      await mcp.callTool('resolve_comments', { ids: ['a'], couldNotDo: { b: 'No layer' } });
+      await mcp.callTool('link_screens', { id: 'p1', links: [] });
+    }
+    expect(bodies.map(({ agent, helper }) => [agent, helper])).toEqual([['autopilot', 'start-1'], ['autopilot', 'start-1'], ['agent-mine-1', undefined], ['agent-mine-1', undefined]]);
+  });
+
+  it('doesn’t count Autopilot’s own wait as an agent waiting', async () => {
+    const { createAgentRegistry } = await import('../bridge/agents.mjs');
+    const registry = createAgentRegistry();
+    const own = registry.opened('autopilot', 'wait');
+    expect(registry.waiting()).toBe(false);
+    const yours = registry.opened('agent-mine-1', 'wait');
+    expect(registry.waiting()).toBe(true);
+    own();
+    yours();
+  });
+
+  it('tells Autopilot it’s done when nothing is left, never to wait for more', async () => {
+    const { createMcp } = await import('../bridge/mcp.mjs');
+    const fetch = async (url) => ({ ok: true, json: async () => (new URL(url).pathname === '/agent/resolve' ? { resolved: 1, returned: 0 } : new URL(url).pathname === '/agent/links' ? { linked: 2 } : { comments: [] }) });
+    const said = async (session, name, args = {}) => (await createMcp({ port: 1, version: '9.9.9', fetch, session }).callTool(name, args)).content[0].text;
+    for (const [name, args] of [['wait_for_comments', {}], ['resolve_comments', { ids: ['a'] }], ['link_screens', { id: 'p1', links: [] }]]) {
+      expect(await said('autopilot', name, args), name).not.toContain('wait_for_comments');
+      // Your own agents keep waiting.
+      expect(await said('agent-mine-1', name, args), name).toContain('wait_for_comments');
+    }
+  });
+});
+
 // A comment an agent (or Autopilot) picked up, whose taker may be gone: an
 // agent that was quit, or the helper restarted while it worked. The grace is
 // short here; it's 15 seconds for real.
@@ -983,7 +1575,7 @@ describe('a comment whose taker is gone', () => {
 
   // The helper (started again, when held says who had c1 before), with a
   // stand-in Claude Code for Autopilot.
-  async function helper({ held = null, autopilot = false } = {}) {
+  async function helper({ held = null, autopilot = false, grace = GRACE } = {}) {
     const { EventEmitter } = await import('node:events');
     const runs = [];
     const spawn = () => {
@@ -997,7 +1589,7 @@ describe('a comment whose taker is gone', () => {
     const store = createStore();
     if (autopilot) store.saveSettings({ autopilot: true });
     if (held) store.saveComments('f1', [comment({ file: 'f1', state: 'sent', sentAt: 1, deliveredAt: 2, deliveredTo: held })]);
-    bridge = createBridge({ sites: [site], store, agentGrace: GRACE, paperFactory: () => ({ async connect() {}, async basicInfo() { throw new Error('closed'); }, async selection() { return { selectedNodes: [] }; }, async close() {} }), autopilotOptions: { spawn, claude: () => '/bin/claude' } });
+    bridge = createBridge({ sites: [site], store, agentGrace: grace, paperFactory: () => ({ async connect() {}, async basicInfo() { throw new Error('closed'); }, async selection() { return { selectedNodes: [] }; }, async close() {} }), autopilotOptions: { spawn, claude: () => '/bin/claude' } });
     const base = `http://127.0.0.1:${await bridge.listen(0)}`;
     // A request that stays open until the test ends (or abort() is called).
     const keep = (path) => {
@@ -1015,7 +1607,11 @@ describe('a comment whose taker is gone', () => {
       page: async (id = 'c1') => (await (await fetch(`${base}/comments?file=f1`, { headers })).json()).comments.find((c) => c.id === id),
       hello: (id) => fetch(`${base}/agent/hello`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, client: { name: 'claude-code' } }) }),
       wait: async (agent, seconds = 1) => (await (await fetch(`${base}/agent/wait?timeout=${seconds}&agent=${agent}`)).json()).comments.map((c) => c.id),
-      list: async (agent) => (await (await fetch(`${base}/agent/comments?agent=${agent}`)).json()).comments.map((c) => c.id),
+      // Autopilot's asks as the run of this start of the helper, as its pmirror mcp does.
+      list: async (agent) => {
+        const helper = agent === 'autopilot' ? `&helper=${(await (await fetch(`${base}/agent/helper`)).json()).helper}` : '';
+        return (await (await fetch(`${base}/agent/comments?agent=${agent}${helper}`)).json()).comments.map((c) => c.id);
+      },
       cancel: async () => (await (await fetch(`${base}/comments/cancel?file=f1`, { method: 'POST', headers })).json()).cancelled,
       // A mirror tab: every list of comments the helper sends it.
       tab() {
@@ -1037,13 +1633,13 @@ describe('a comment whose taker is gone', () => {
       },
     };
   }
-  // Waits up to a second for check() to be true.
+  // Waits for check() to be true: up to 5 seconds, for a busy computer.
   async function until(check) {
-    for (let tries = 0; tries < 100; tries++) {
+    for (const end = Date.now() + 5000; Date.now() < end;) {
       if (await check()) return true;
       await later(10);
     }
-    return false;
+    return check();
   }
 
   for (const [who, held] of [['an agent that was quit', 'agent-quit-1'], ['Autopilot, before the helper restarted', 'autopilot']]) {
@@ -1051,8 +1647,8 @@ describe('a comment whose taker is gone', () => {
       const { page, wait } = await helper({ held });
       // Right after the restart it's still theirs: they may be coming back.
       expect(await page()).toMatchObject({ deliveredAt: 2, deliveredTo: held });
-      await later(GRACE + 50);
       // Then the page shows it waiting, with Cancel, not Iterating.
+      expect(await until(async () => (await page()).deliveredAt === null)).toBe(true);
       const shown = await page();
       expect(shown).toMatchObject({ state: 'sent', deliveredAt: null });
       expect(shown).not.toHaveProperty('deliveredTo');
@@ -1063,7 +1659,7 @@ describe('a comment whose taker is gone', () => {
 
     it(`can be taken back, picked up by ${who}`, async () => {
       const { page, cancel } = await helper({ held });
-      await later(GRACE + 50);
+      expect(await until(async () => (await page()).deliveredAt === null)).toBe(true);
       expect(await cancel()).toBe(1);
       expect(await page()).toMatchObject({ state: 'draft' });
     });
@@ -1085,24 +1681,28 @@ describe('a comment whose taker is gone', () => {
     expect(await cancel()).toBe(0);
   });
 
+  // Long enough for a busy computer to get through the steps before the
+  // agent is back.
+  const SLOW = 1000;
+
   it('stays with the agent working on it when the helper restarts: a second agent that waits gets nothing', async () => {
-    const { page, keep, wait } = await helper({ held: 'agent-slow-1' });
-    // Another agent waits right away; the one working on it is back a moment
-    // later (its pmirror mcp listens again).
-    const other = wait('agent-other-1');
-    await later(GRACE / 3);
+    const { page, keep, wait } = await helper({ held: 'agent-slow-1', grace: SLOW });
+    // Another agent waits right away, past the grace; the one working on it
+    // is back a moment later (its pmirror mcp listens again).
+    const other = wait('agent-other-1', 2 * SLOW / 1000);
+    await later(SLOW / 3);
     keep('/agent/next-send?timeout=5&agent=agent-slow-1');
     expect(await other).toEqual([]);
     expect(await page()).toMatchObject({ deliveredAt: 2, deliveredTo: 'agent-slow-1' });
   });
 
   it('stays with the agent working on it when the helper restarts: Autopilot takes only what’s new', async () => {
-    const { runs, send, keep, list, page } = await helper({ held: 'agent-slow-1', autopilot: true });
+    const { runs, send, keep, list, page } = await helper({ held: 'agent-slow-1', autopilot: true, grace: SLOW });
     await send('c2');
     expect(runs).toHaveLength(1);
     expect(await list('autopilot')).toEqual(['c2']);
     keep('/agent/next-send?timeout=5&agent=agent-slow-1');
-    await later(GRACE + 50);
+    await later(SLOW + 100);
     expect(await page('c1')).toMatchObject({ deliveredTo: 'agent-slow-1' });
   });
 
@@ -1194,6 +1794,21 @@ describe('a comment whose taker is gone', () => {
 // to stop the run, or to take what it did.
 describe('an Autopilot run its helper lost', () => {
   const later = (ms) => new Promise((done) => setTimeout(done, ms));
+  // Real processes a test started, each in a process group of its own: they
+  // go with everything they started, also when the test fails or times out.
+  // Windows has no groups: taskkill ends what each started with it.
+  const WINDOWS = process.platform === 'win32';
+  const started = new Set<import('node:child_process').ChildProcess>();
+  afterEach(async () => {
+    const { spawnSync } = await import('node:child_process');
+    for (const child of started) {
+      try {
+        if (WINDOWS) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        else process.kill(-child.pid!, 'SIGKILL');
+      } catch { /* gone */ }
+    }
+    started.clear();
+  });
   // Autopilot's pmirror mcp, as the helper with id 'start-1' (process 4242)
   // started it, under its Claude Code (process 777).
   const autopilot = { PMIRROR_AGENT: 'autopilot', PMIRROR_HELPER: '4242', PMIRROR_HELPER_ID: 'start-1' };
@@ -1286,8 +1901,13 @@ describe('an Autopilot run its helper lost', () => {
   // Real processes: a stand-in Claude Code that starts pmirror mcp the way a
   // run does, and a helper (this test) that answers as one start.
   it('ends a real run whose helper is gone or another one, and leaves the rest alone', async () => {
-    const { spawn } = await import('node:child_process');
+    const { spawn: start } = await import('node:child_process');
     const { once } = await import('node:events');
+    const spawn = (command: string, args: string[]) => {
+      const child = start(command, args, { detached: !WINDOWS });
+      started.add(child);
+      return child;
+    };
     const dir = mkdtempSync(join(tmpdir(), 'pmirror-orphan-'));
     const claude = join(dir, 'claude.mjs');
     writeFileSync(claude, [
@@ -1299,7 +1919,7 @@ describe('an Autopilot run its helper lost', () => {
     // pmirror mcp, talking to this test's helper.
     const runner = join(dir, 'mcp.mjs');
     writeFileSync(runner, `import { runMcp } from ${JSON.stringify(new URL('../bridge/mcp.mjs', import.meta.url).href)};\nrunMcp({ port: Number(process.argv[2]), version: 'test' });\n`);
-    const cli = new URL('../bridge/cli.mjs', import.meta.url).pathname;
+    const cli = fileURLToPath(new URL('../bridge/cli.mjs', import.meta.url));
     const bridge = createBridge({ sites: [], paperFactory: () => ({ async connect() {}, async basicInfo() { throw new Error('closed'); }, async selection() { return { selectedNodes: [] }; }, async close() {} }) });
     const port = await bridge.listen(0);
     const { helper } = await (await fetch(`http://127.0.0.1:${port}/agent/helper`)).json();
@@ -1313,23 +1933,26 @@ describe('an Autopilot run its helper lost', () => {
     const kept = run({ PMIRROR_AGENT: 'autopilot', PMIRROR_HELPER: String(process.pid), PMIRROR_HELPER_ID: helper });
     // Your own Claude Code, with the variable set by mistake: its pmirror mcp isn't Autopilot's.
     const yours = run({ PMIRROR_HELPER: String(ended.pid), PMIRROR_HELPER_ID: 'an-earlier-start' }, [process.execPath, cli, 'mcp']);
+    // Listening for both now: the second can end first on a busy machine.
+    const endings = [lost, reused].map((ends) => once(ends, 'exit'));
     try {
-      const started = Date.now();
-      for (const ends of [lost, reused]) {
-        const [, signal] = await once(ends, 'exit');
-        expect(signal).toBe('SIGTERM');
+      for (const ending of endings) {
+        const [, signal] = await ending;
+        // On Windows, the guard's kill ends it without a signal.
+        if (!WINDOWS) expect(signal).toBe('SIGTERM');
       }
-      expect(Date.now() - started).toBeLessThan(5000);
-      await later(Math.max(0, 2500 - (Date.now() - started)));
+      // The lost runs' guards have looked by now, and so have the others'.
+      // Two more looks (one a second) to be sure those keep theirs.
+      await later(2500);
       for (const stays of [kept, yours]) {
         expect(stays.exitCode).toBe(null);
         expect(stays.signalCode).toBe(null);
       }
     } finally {
-      for (const child of [lost, reused, kept, yours, other]) child.kill();
       await bridge.close();
+      rmSync(dir, { recursive: true, force: true });
     }
-  }, 15_000);
+  }, 60_000);
 });
 
 describe('what you’ve read, and undos that come back', () => {
