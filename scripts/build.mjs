@@ -140,7 +140,7 @@ export async function buildAll({ quiet = false } = {}) {
     files: ['bridge.mjs', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md'],
     engines: { node: '>=20' },
     repository: { type: 'git', url: 'git+https://github.com/maybepratikk/paper-mirror.git' },
-    homepage: 'https://github.com/maybepratikk/paper-mirror#readme',
+    homepage: 'https://www.p-mirror.com',
     keywords: ['paper', 'design', 'preview', 'mirror', 'mcp'],
     // Read by installed helpers for the update tip.
     ...(note && { whatsNew: note }),
