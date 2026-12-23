@@ -6,7 +6,7 @@
 
 Select a frame in Paper Desktop, and Paper Mirror shows it in your browser as real HTML and CSS: real text, real layout, at your window's size. It follows your edits, including Paper shaders and fonts. Comment on it, and your own AI agent makes the changes in Paper.
 
-[Website](https://www.p-mirror.com) · [Full guide](https://github.com/maybepratikk/paper-mirror#readme) · [Changelog](https://github.com/maybepratikk/paper-mirror/blob/main/CHANGELOG.md)
+[Website](https://www.p-mirror.com) · [Docs](https://www.p-mirror.com/docs) · [FAQ](https://www.p-mirror.com/faq) · [Full guide](https://github.com/maybepratikk/paper-mirror#readme) · [Changelog](https://github.com/maybepratikk/paper-mirror/blob/main/CHANGELOG.md)
 
 You need [Paper Desktop](https://paper.design) and Node.js 20 or newer, on macOS or Windows. Paper in a browser tab doesn't work yet.
 
@@ -62,7 +62,7 @@ Details: [Security](https://github.com/maybepratikk/paper-mirror/blob/main/docs/
 
 ## Help
 
-- Something not working? [Troubleshooting](https://github.com/maybepratikk/paper-mirror/blob/main/docs/troubleshooting.md) has a fix for each message the mirror shows.
+- Something not working? [Troubleshooting](https://github.com/maybepratikk/paper-mirror/blob/main/docs/troubleshooting.md) has a fix for each message the mirror shows. Short answers are on the [FAQ](https://www.p-mirror.com/faq).
 - Found a bug? [Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml).
 - Have an idea? [Suggest a feature](https://github.com/maybepratikk/paper-mirror/issues/new?template=feature_request.yml).
 

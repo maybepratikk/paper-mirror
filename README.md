@@ -14,13 +14,15 @@
 </p>
 
 <p align="center">
+  <a href="https://www.p-mirror.com">Website</a> ·
+  <a href="https://www.p-mirror.com/docs">Docs</a> ·
+  <a href="https://www.p-mirror.com/faq">FAQ</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#whats-new">What's new</a> ·
   <a href="#features">Features</a> ·
   <a href="docs/getting-started.md">Guide</a> ·
   <a href="docs/troubleshooting.md">Troubleshooting</a> ·
-  <a href="#get-help">Get help</a> ·
-  <a href="https://www.p-mirror.com">Website</a>
+  <a href="#get-help">Get help</a>
 </p>
 
 ---
@@ -277,7 +279,7 @@ Read more: [Security](docs/security.md) · [Privacy](docs/privacy.md)
 
 ## Get help
 
-- **Something isn't working?** Run `npx pmirror doctor`: it checks everything and says what to fix. [Troubleshooting](docs/troubleshooting.md) covers each message the mirror shows.
+- **Something isn't working?** Run `npx pmirror doctor`: it checks everything and says what to fix. [Troubleshooting](docs/troubleshooting.md) covers each message the mirror shows. Short answers are on the [FAQ](https://www.p-mirror.com/faq).
 - **Found a bug?** [Open a bug report](https://github.com/maybepratikk/paper-mirror/issues/new?template=bug_report.yml).
 - **Tried it on your setup?** [Tell us how it went](https://github.com/maybepratikk/paper-mirror/issues/new?template=setup_report.yml), especially with Codex, Cursor, or any agent on Windows.
 - **Have an idea?** [Suggest a feature](https://github.com/maybepratikk/paper-mirror/issues/new?template=feature_request.yml).
